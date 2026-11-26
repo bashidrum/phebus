@@ -1160,6 +1160,7 @@ static void ui_timers(void)
 static void vis_draw(void);                     /* ui_vis.c */
 static int boot_draw(void);                     /* ui_vis.c: the boot animation */
 static int vis_shown(void);
+static int vis_over_lock(void);                 /* ui_input.c */
 static uint8_t vis_on, vis_shown_last, vis_name_t;   /* the visualiser (ui_vis.c): on, drawn last frame, its name's time */
 static void ui_draw(void)
 {
@@ -1194,6 +1195,21 @@ static void ui_draw(void)
         er_flash = 0;
         if (!ui.msg_t)
             ui_message("ERASED");
+    }
+    if (vis_over_lock()) {                              /* (Ben, 26 Nov 2026) the screensaver over a layer kept open (PERFORM's
+                                                         * pads live under it): the picture only; REC's screen as ever */
+        if (layer_shown)
+            layer_shown = 0, ui.force = 1;
+        if (rec_wait) {
+            rec_screen_draw();
+        } else {
+            if (rec_shown)
+                rec_shown = 0, ui.force = 1;
+            vis_draw();
+        }
+        ui_timers();
+        ui.force = 0;
+        return;
     }
     if (!ui.menu && (ui.layer != LY_PLAY || ui.hold_kind)) {   /* a layer held / a hold to confirm */
         if (ui.hold_kind)

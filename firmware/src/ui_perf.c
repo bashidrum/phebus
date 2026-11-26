@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* PERFORM on the screen and the knobs (PHEBUS wave 6; wave 13: the PERFORM set). Included by ui_layers.c: it is the FX layer
- * (hold FX; held 0.7 s untouched and let go, it stays, as GLO's mixer does; FX again or any page button leaves). The engine
+ * (hold FX; held 0.9 s untouched and let go, it stays, as GLO's mixer does; FX again or any page button leaves). The engine
  * and the pads: punch.c perf_*.
  *   header    (wave 7: every screen's) FX, PERFORM (PERF and how many while pads are latched), the tempo, the transport
  *   caption   under it: the last pad pressed, in words, and its state; LOCK while it stays open; a message

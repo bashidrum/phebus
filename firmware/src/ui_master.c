@@ -154,6 +154,12 @@ static void master_in(int32_t pot)
     if (pot - a < MP_NOISE && a - pot < MP_NOISE)
         return;
     mp_pot = (int16_t)pot;
+    ui.idle_t0 = fm1_ms;                                /* (Ben, 26 Nov 2026: a turn is a touch: the screensaver waits) */
+    if (vis_on & VIS_AUTO) {                            /* (the automatic screensaver: the turn only wakes it, the level stays) */
+        vis_on = 0;
+        ui.force = 1;
+        return;
+    }
     l = master_layer();
     if (l == LY_PLAY) {                                 /* the volume, from where it is (no jump after a pair) */
         uint32_t k10;

@@ -569,9 +569,10 @@ enum { V_TYPE = 0xF0, V_M1, V_M2, V_M3, V_M4, V_M5,
 _Static_assert(P_COUNT < V_LEARN && G_COUNT < V_LEARN, "V_LEARN above every parameter");
 /* (review U5, Ben 26 Nov 2026: "Redraw in the GLO frame") GLO > DEVICE's settings as knobs of normal GLO pages: the FM-1's own
  * settings (kept with the settings, not a project: ui_menu.c dev_desc, dev_edit); and (MIDI 3) LEARN's CLEAR beside LEARN */
-enum { V_COLOR = 0xD0, V_ZOOM, V_DISCO, V_LIGHTS, V_KEYS, V_NOTES, V_LOWCUT, V_USB, V_SERIAL, V_CALIB, V_ABOUT, V_LCLEAR };
+enum { V_COLOR = 0xD0, V_ZOOM, V_DISCO, V_LIGHTS, V_KEYS, V_NOTES, V_LOWCUT, V_USB, V_SERIAL, V_CALIB, V_ABOUT, V_LCLEAR,
+       V_SAVER };              /* (Ben, 26 Nov 2026) SCREEN > SAVER: the screensaver after 30 s untouched, or OFF */
 #define V_DEV0 V_COLOR
-#define V_DEVN V_LCLEAR
+#define V_DEVN V_SAVER
 _Static_assert(P_COUNT < V_DEV0 && G_COUNT < V_DEV0 && V_DEVN < 0xE8u, "the DEVICE ids above every parameter, below 0xE8");
 _Static_assert(P_COUNT <= V_TYPE, "the virtual knob ids above every parameter");
 
@@ -656,7 +657,7 @@ static const page_t PAGES[] = {
     {"PROJECT", FAM_SAVE, SC_GLOBAL, GR_PROJ, {0xFF, 0xFF, 0xFF, 0xFF}, SEL_NONE, CT_PROJ},
     /* (review U5) GLO > DEVICE: the FM-1's settings, four GLO pages (they were the old menu's sections; last, so no
      * page before moves its index) */
-    {"SCREEN", FAM_GLO, SC_GLOBAL, GR_NONE, {V_COLOR, V_ZOOM, 0xFF, 0xFF}, SEL_NONE, CT_DEVICE},
+    {"SCREEN", FAM_GLO, SC_GLOBAL, GR_NONE, {V_COLOR, V_ZOOM, V_SAVER, 0xFF}, SEL_NONE, CT_DEVICE},
     {"LIGHTS", FAM_GLO, SC_GLOBAL, GR_NONE, {V_DISCO, V_LIGHTS, V_KEYS, V_NOTES}, SEL_NONE, CT_DEVICE},
     {"AUDIO", FAM_GLO, SC_GLOBAL, GR_NONE, {V_LOWCUT, V_USB, V_SERIAL, 0xFF}, SEL_NONE, CT_DEVICE},
     {"TOOLS", FAM_GLO, SC_GLOBAL, GR_NONE, {V_CALIB, V_ABOUT, 0xFF, 0xFF}, SEL_NONE, CT_DEVICE},

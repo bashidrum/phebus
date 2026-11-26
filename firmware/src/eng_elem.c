@@ -113,7 +113,7 @@ static const preset_t ELEM_PRESETS[] = {
      * beside two other tracks; a project with it keeps its sound (its values are saved), named as the last one here */
     /* (PHEBUS wave 4) a plain start for the Type list (vtype.c: an engine's INIT is its last preset): a plucked bar, no
      * sends. Last, so the other presets keep their numbers and level trims */
-    {"INIT", {EM_PICK, 64, 80, 80, 20, 90, 50, 0}, {0, 0, 127, 40}, 0, 0, FX(0, 0, 0, 0)},
+    {"INIT ELEMNT", {EM_PICK, 64, 80, 80, 20, 90, 50, 0}, {0, 0, 127, 40}, 0, 0, FX(0, 0, 0, 0)},
 };
 
 static const engine_t ENG_ELEM = {

@@ -277,6 +277,7 @@ static void fm1_main(void)
                 ota_session();                          /* returns only if nothing was committed */
             lcd_fill(0, 0, 240, 240, C_BLACK);
             ui.force = 1;
+            ui.idle_t0 = fm1_ms;                        /* (no screensaver the moment an update ends) */
         }
 #endif
         if (usb.uboot_req) {                            /* SysEx F0 22 24 35 7D F7 from the host */

@@ -22,7 +22,7 @@
 :root {
   --bg: #0b0b10; --panel: #14141b; --line: #2a2a36; --fg: #ecebf3; --muted: #a09eb3;
   --v1: #8c76f0; --v2: #28a0f5; --v3: #ff806c; --v4: #14c4aa;
-  --on-accent: #0b0b10;
+  --go: #ffc428; --on-accent: #0b0b10;
   --f-body: "Chivo", "Helvetica Neue", Arial, sans-serif;
   --f-mono: "Chivo Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --f-pixel: "DotGothic16", "Chivo Mono", ui-monospace, monospace;
@@ -69,7 +69,7 @@ p { margin: 0; }
 .btn { display: inline-flex; flex-direction: column; gap: .15rem; text-decoration: none; padding: .8rem 1.1rem .7rem; border: 2px solid var(--fg); font-family: var(--f-pixel); letter-spacing: .06em; font-size: 1.05rem; line-height: 1.1; transition: transform .12s ease; }
 .btn small { font-family: var(--f-mono); font-size: .72rem; letter-spacing: 0; opacity: .8; }
 .btn:hover { transform: translateY(-2px); }
-.btn.go { background: var(--v4); border-color: var(--v4); color: var(--on-accent); }
+.btn.go { background: var(--go); border-color: var(--go); color: var(--on-accent); }   /* (yellow: the one action, as the installer's key) */
 .btn.alt { border-color: var(--v1); color: var(--v1); }
 @media (prefers-reduced-motion: reduce) { .btn { transition: none; } .btn:hover { transform: none; } }
 .screen { background: #000; border: 1px solid var(--line); padding: clamp(10px, 2vw, 18px); box-shadow: 0 28px 50px rgba(0,0,0,.45); }

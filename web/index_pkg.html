@@ -4,96 +4,355 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PHEBUS installer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 fill=%22%230b0b10%22/%3E%3Crect x=%222%22 y=%222%22 width=%225%22 height=%225%22 fill=%22%238c76f0%22/%3E%3Crect x=%229%22 y=%222%22 width=%225%22 height=%225%22 fill=%22%2328a0f5%22/%3E%3Crect x=%222%22 y=%229%22 width=%225%22 height=%225%22 fill=%22%23ff806c%22/%3E%3Crect x=%229%22 y=%229%22 width=%225%22 height=%225%22 fill=%22%2314c4aa%22/%3E%3C/svg%3E">
 <style>
-  :root { --bg: #000; --fg: #f2f2f2; --dim: #8a8a92; --tile: #16161a; --line: #2a2a30;
-          --blue: #287cff; --green: #1ecc70; --yellow: #ffc618; --orange: #ff621a; --red: #ff2c34; }
-  :root[data-theme="light"] { --bg: #f4f4f2; --fg: #111; --dim: #666; --tile: #e6e6e2; --line: #d0d0cc; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg);
-         font: 15px/1.6 "Helvetica Neue", -apple-system, BlinkMacSystemFont, Arial, sans-serif; }
-  main { max-width: 560px; margin: 0 auto; padding: 32px 16px 48px; }
-  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .logo svg { display: block; width: 220px; height: auto; }
-  .logo rect:first-child { fill: transparent; }
-  .lang { font-size: 12px; color: var(--dim); cursor: pointer; text-decoration: underline; background: none;
-          border: 0; padding: 0; text-transform: lowercase; }
-  .strip { display: flex; height: 4px; margin: 20px 0 24px; }
-  .strip i { flex: 1; } .strip i:nth-child(1) { background: var(--blue); } .strip i:nth-child(2) { background: var(--green); }
-  .strip i:nth-child(3) { background: var(--yellow); } .strip i:nth-child(4) { background: var(--orange); }
-  h1 { font-size: 13px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 0 0 8px; }
-  .lead { font-size: 20px; line-height: 1.35; margin: 0 0 24px; }
-  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 28px; }
-  .tile { background: var(--tile); padding: 10px 10px 12px; border-top: 3px solid var(--c); min-height: 92px; }
-  .tile b { display: block; font-size: 22px; font-weight: 600; color: var(--c); line-height: 1.1; }
-  .tile span { display: block; font-size: 12px; color: var(--dim); text-transform: lowercase; margin-top: 4px; }
-  p { margin: 0 0 14px; }
-  button#go { font: 600 15px/1 inherit; font-family: inherit; background: var(--orange); color: #000; border: 0;
-              padding: 16px 0; width: 100%; cursor: pointer; letter-spacing: .08em; text-transform: uppercase; }
-  button#go:disabled { background: var(--tile); color: var(--dim); cursor: default; }
-  #status { margin-top: 14px; min-height: 1.6em; font-variant-numeric: tabular-nums; }
-  #help { background: var(--tile); border-left: 3px solid var(--orange); padding: 12px 14px 4px; margin: 0 0 14px; }
-  #help p { margin: 0 0 8px; font-weight: 600; } #help ol { margin: 0 0 10px 20px; padding: 0; } #help li { margin: 0 0 6px; }
-  #help.found { border-left-color: var(--green); } #help.found p { color: var(--green); }
-  .small { color: var(--dim); font-size: 12.5px; }
-  .small a, a { color: inherit; }
-  progress { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; margin-top: 16px; border: 0; background: var(--tile); }
-  progress::-webkit-progress-bar { background: var(--tile); }
-  progress::-webkit-progress-value { background: var(--orange); }
-  progress::-moz-progress-bar { background: var(--orange); }
-  pre { color: var(--dim); font-size: 11px; white-space: pre-wrap; margin-top: 12px; max-height: 160px; overflow: auto; }
-  hr { border: 0; border-top: 1px solid var(--line); margin: 28px 0 18px; }
-  .ed { display: inline-block; margin: 8px 0 0; padding: 10px 14px; background: var(--tile); text-decoration: none; }
-  details { margin: 22px 0 0; } summary { cursor: pointer; font-weight: 600; }
-  @media (max-width: 420px) { .tiles { grid-template-columns: repeat(2, 1fr); } .logo svg { width: 170px; } }
+/* DotGothic16 (SIL OFL 1.1), cut to printable ASCII, inline (the page is one file): the pixel labels, as on the
+   landing page (web/landing) */
+@font-face { font-family: "DotGothic16"; src: url("data:font/woff;base64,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") format("woff"); font-display: swap; }
+
+/* The look of the FM-1's screen under PHEBUS: black, a voice's colour only for that voice's things (1 purple,
+   2 blue, 3 coral, drums teal), white for the whole mix, yellow for the one action, red only for the danger. */
+:root {
+  --bg: #0b0b10; --panel: #14141b; --line: #2a2a36; --fg: #ecebf3; --muted: #a09eb3;
+  --v1: #8c76f0; --v2: #28a0f5; --v3: #ff806c; --v4: #14c4aa;
+  --go: #ffc428; --ice: #a8dcff; --danger: #ff4a4a; --on-accent: #0b0b10;
+  --f-body: "Chivo", "Helvetica Neue", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Hiragino Sans", "Yu Gothic", sans-serif;
+  --f-mono: "Chivo Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --f-pixel: "DotGothic16", "Chivo Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* type: four sizes; space: one 8 px scale */
+  --s-1: .8125rem; --s0: 1rem; --s1: 1.25rem; --s3: clamp(1.9rem, 4.2vw, 2.75rem);
+  --u1: .5rem; --u2: 1rem; --u3: 1.5rem; --u4: 2rem; --u6: 3rem; --u8: 4rem;
+  --wrap: 72rem;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: var(--s0); line-height: 1.6; overflow-x: hidden; }
+a { color: var(--ice); text-underline-offset: .18em; }
+a:hover { color: var(--fg); }
+:focus-visible { outline: 2px solid var(--go); outline-offset: 3px; }
+p { margin: 0; }
+.wrap { max-width: var(--wrap); margin: 0 auto; padding-left: max(var(--u2), env(safe-area-inset-left, 0px)); padding-right: max(var(--u2), env(safe-area-inset-right, 0px)); }
+
+/* top bar: as the landing page's */
+.bar { border-bottom: 1px solid var(--line); }
+.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: var(--u2); padding-block: .8rem; }
+.bar .id { font-family: var(--f-pixel); letter-spacing: .08em; display: flex; gap: .6rem; align-items: center; color: var(--fg); text-decoration: none; }
+.beat { display: inline-flex; gap: 3px; } .beat i { width: .5rem; height: .5rem; display: block; }
+.beat i:nth-child(1) { background: var(--v1); } .beat i:nth-child(2) { background: var(--v2); }
+.beat i:nth-child(3) { background: var(--v3); } .beat i:nth-child(4) { background: var(--v4); }
+.lang { font-family: var(--f-pixel); font-size: var(--s-1); letter-spacing: .06em; line-height: 1; color: var(--muted); background: none;
+        border: 1px solid var(--line); padding: .45em .6em .4em; cursor: pointer; text-transform: uppercase; }
+.lang:hover { color: var(--fg); border-color: var(--muted); }
+
+/* hero: the console (left) and THIRD EYE (right) */
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 30rem) minmax(0, 1fr); gap: clamp(var(--u4), 5vw, 4.5rem); align-items: center; padding-block: clamp(var(--u4), 5vw, var(--u8)); }
+.console { display: flex; flex-direction: column; gap: var(--u3); min-width: 0; }
+.logo { color: var(--fg); }
+.logo svg { display: block; width: min(100%, 22rem); height: auto; }
+.logo rect:first-child { fill: transparent; }
+h1 { margin: 0; font-family: var(--f-pixel); font-weight: 400; font-size: var(--s-1); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); line-height: 1.3; }
+.intro { color: var(--muted); }
+.intro p + p { margin-top: var(--u1); }
+
+/* the deck: a screen with the version (and the progress) over the one key */
+.deck { display: grid; gap: 0; }
+.screen { position: relative; background: #000; border: 1px solid var(--line); border-bottom: 0; padding: var(--u2) var(--u2) calc(var(--u2) + 6px); }
+#status { margin: 0; min-height: 1.35em; font-family: var(--f-pixel); font-size: var(--s1); line-height: 1.35; letter-spacing: .04em; color: var(--fg); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#status.long { font-family: var(--f-body); font-size: var(--s0); font-weight: 600; letter-spacing: 0; line-height: 1.5; }
+progress { position: absolute; left: 0; right: 0; bottom: 0; -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 6px; margin: 0; border: 0; background: #1c1c25; }
+progress::-webkit-progress-bar { background: #1c1c25; }
+progress::-webkit-progress-value { background: var(--go); }
+progress::-moz-progress-bar { background: var(--go); }
+.go { margin: 0; }
+button#go { display: block; width: 100%; font-family: var(--f-pixel); font-size: var(--s1); font-weight: 400; line-height: 1; letter-spacing: .12em; text-transform: uppercase;
+            background: var(--go); color: var(--on-accent); border: 2px solid var(--go); padding: 1.1rem var(--u2) 1rem; cursor: pointer; transition: background-color .12s ease, color .12s ease; }
+button#go:hover:not(:disabled) { background: #ffd666; border-color: #ffd666; }
+button#go:disabled { background: transparent; color: var(--muted); border-color: var(--line); cursor: default; }
+.warn { display: flex; gap: .7rem; align-items: baseline; margin-top: var(--u2); font-weight: 600; color: var(--fg); }
+.warn::before { content: ""; flex: none; width: .6rem; height: .6rem; background: var(--danger); transform: translateY(-.05em); }
+#help { background: var(--panel); border-left: 3px solid var(--go); padding: var(--u2) var(--u2) var(--u1); margin-top: var(--u2); }
+#help p { margin: 0 0 var(--u1); font-weight: 600; }
+#help ol { margin: 0 0 var(--u1) 1.2rem; padding: 0; } #help li { margin: 0 0 .4rem; color: var(--muted); }
+#help.found { border-left-color: var(--v4); } #help.found p { color: var(--v4); }
+#log { margin: var(--u2) 0 0; padding: var(--u1) .75rem; background: #000; border: 1px solid var(--line); color: var(--muted); font: .6875rem/1.5 var(--f-mono); white-space: pre-wrap; max-height: 160px; overflow: auto; }
+#log:empty { display: none; }
+
+/* THIRD EYE: FLOW for a sky, the great black eye for a sun, four strata of dunes (a voice each), the four dancing */
+.scene { position: relative; margin: 0; aspect-ratio: 6 / 5; max-height: 34rem; background: #000; overflow: hidden; border: 1px solid var(--line); }
+.scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+.dancers { position: absolute; left: 0; right: 0; bottom: 4%; display: flex; justify-content: center; gap: 0; --k: 2; pointer-events: none; }
+.dancers i { display: block; width: calc(56px * var(--k)); height: calc(52px * var(--k)); image-rendering: pixelated;
+  background-image: url("data:image/png;base64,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"); /*dancers*/
+  background-repeat: no-repeat; background-size: calc(224px * var(--k)) calc(208px * var(--k));
+  background-position: 0 calc(-52px * var(--k) * var(--r)); animation: dance 2s steps(4) infinite; }
+.dancers i:nth-child(1) { --r: 0; animation-delay: -.5s; }
+.dancers i:nth-child(2) { --r: 1; animation-delay: -1.5s; }
+.dancers i:nth-child(3) { --r: 2; animation-delay: -1s; }
+.dancers i:nth-child(4) { --r: 3; animation-delay: 0s; }
+@keyframes dance { to { background-position-x: calc(-224px * var(--k)); } }
+
+/* what it is */
+.about { border-top: 1px solid var(--line); }
+.about .wrap { display: grid; grid-template-columns: minmax(0, 30rem) minmax(0, 1fr); gap: clamp(var(--u4), 5vw, 4.5rem); padding-block: clamp(var(--u4), 5vw, var(--u6)); align-items: start; }
+.lead { font-size: var(--s1); line-height: 1.45; color: var(--fg); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.tile { background: var(--bg); padding: var(--u2) var(--u2) var(--u3); display: grid; gap: var(--u1); align-content: start; position: relative; }
+.tile::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--c); }
+.tile.three::before { background: linear-gradient(90deg, var(--v1) 0 33.33%, var(--v2) 0 66.66%, var(--v3) 0); }
+.tile b { display: block; font-family: var(--f-pixel); font-weight: 400; font-size: var(--s3); line-height: 1; color: var(--c, var(--fg)); }
+.tile span { display: block; font-size: var(--s-1); line-height: 1.45; color: var(--muted); }
+
+/* after installing, good to know */
+.more { border-top: 1px solid var(--line); }
+.more .wrap { display: grid; grid-template-columns: minmax(0, 30rem) minmax(0, 1fr); gap: clamp(var(--u4), 5vw, 4.5rem); padding-block: clamp(var(--u4), 5vw, var(--u6)); align-items: start; }
+.backup { display: grid; gap: var(--u2); justify-items: start; }
+.ed { display: block; padding: var(--u2) 1.1rem; border: 2px solid var(--fg); color: var(--fg); text-decoration: none; font-weight: 600; line-height: 1.4; }
+.ed:hover { background: var(--fg); color: var(--on-accent); }
+.small { color: var(--muted); font-size: var(--s-1); line-height: 1.55; }
+.small a { color: var(--ice); }
+.notes { display: grid; gap: var(--u2); }
+.notes a { white-space: nowrap; }
+details { border-top: 1px solid var(--line); padding-top: var(--u2); }
+summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: var(--u2); }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; font-family: var(--f-pixel); color: var(--muted); }
+details[open] summary::after { content: "\2013"; }
+details ol { margin: var(--u2) 0 var(--u2) 1.2rem; padding: 0; display: grid; gap: var(--u1); }
+
+footer { border-top: 1px solid var(--line); }
+footer .wrap { padding-block: var(--u3) var(--u6); }
+footer .small { max-width: 64ch; }
+
+@media (max-width: 900px) {
+  .hero .wrap, .about .wrap, .more .wrap { grid-template-columns: minmax(0, 1fr); }
+  .scene { order: -1; aspect-ratio: auto; max-height: none; height: clamp(16rem, 72vw, 26rem); }
+  .logo svg { width: min(100%, 14rem); }
+  .dancers { --k: 1.5; bottom: 2%; }
+}
+@media (max-width: 560px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero .wrap { padding-top: var(--u2); gap: var(--u3); }
+  .scene { margin-inline: calc(-1 * max(var(--u2), env(safe-area-inset-left, 0px))); border-inline: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dancers i { animation: none; background-position-x: 0; }
+  button#go { transition: none; }
+}
 </style>
 </head>
 <body>
-<main>
-  <div class="top"><div class="logo"><!--LOGO--></div><button class="lang" id="lang"></button></div>
-  <div class="strip"><i></i><i></i><i></i><i></i></div>
-  <!--STUDIO_GUIDE-->
-  <!--BANNER-->
-  <h1>Firmware for the M-VAVE FM-1</h1>
-  <p class="lead">Free, open-source firmware for the FM-1: melodic voices that work like the Arturia MiniFreak, drums that work like the Elektron Analog Rytm and effect pads that work like the Akai MPC.</p>
-  <div class="tiles">
-    <div class="tile" style="--c: var(--blue)"><b>3</b><span>synth voices, the MiniFreak's way</span></div>
-    <div class="tile" style="--c: var(--green)"><b>16</b><span>drum sounds, the Rytm's way</span></div>
-    <div class="tile" style="--c: var(--yellow)"><b>22</b><span>effect pads on the whole mix</span></div>
-    <div class="tile" style="--c: var(--orange)"><b>USB</b><span>audio, six stems, MIDI, DAW sync</span></div>
+<header class="bar">
+  <div class="wrap">
+    <a class="id" href="../../"><span class="beat" aria-hidden="true"><i></i><i></i><i></i><i></i></span>PHEBUS / FM-1</a>
+    <button class="lang" id="lang"></button>
   </div>
-  <p data-t="intro"></p>
-  <p id="dev-note" hidden><span id="dev-text"></span> <a id="dev-link" href="https://fm-1.drewr.dev/fm-switch/" target="_blank" rel="noopener" hidden>FM-SWITCH ↗</a></p>
-  <p data-t="warn"></p>
-  <p><button id="go" disabled data-t="install"></button></p>
-  <progress id="bar" max="100" value="0"></progress>
-  <p id="status"></p>
-  <div id="help" hidden><p id="help-head"></p><ol id="help-list"></ol></div>
-  <pre id="log"></pre>
-  <a class="ed" href="../editor/" data-t="editor"></a>
-  <p class="small"><a href="../editor/phebus-editor.html" download="phebus-editor.html" data-t="edOffline"></a></p>
-  <hr>
-  <p class="small" data-t="direct"></p>
-  <p class="small" data-t="beta"></p>
-  <p class="small"><span data-t="brick"></span>
-    <a href="https://github.com/kurogedelic/FM-1-transporter" target="_blank" rel="noopener">FM-1-transporter</a></p>
-  <details>
-    <summary data-t="stockTitle"></summary>
-    <ol class="small">
-      <li><span data-t="stock1"></span> <a href="../editor/" data-t="stockEditor"></a></li>
-      <li><span data-t="stock2"></span> <a href="https://www.m-vave.com/download" target="_blank" rel="noopener">www.m-vave.com/download</a></li>
-      <li data-t="stock3"></li>
-      <li data-t="stock4"></li>
-    </ol>
-    <p class="small" data-t="stockNote"></p>
-  </details>
+</header>
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div class="console">
+      <div class="logo"><!--LOGO--></div>
+      <!--STUDIO_GUIDE-->
+      <!--BANNER-->
+      <h1>Firmware for the M-VAVE FM-1</h1>
+      <div class="intro">
+        <p data-t="intro"></p>
+        <p id="dev-note" hidden><span id="dev-text"></span> <a id="dev-link" href="https://fm-1.drewr.dev/fm-switch/" target="_blank" rel="noopener" hidden>FM-SWITCH ↗</a></p>
+      </div>
+      <div class="deck">
+        <div class="screen">
+          <p id="status"></p>
+          <progress id="bar" max="100" value="0"></progress>
+        </div>
+        <p class="go"><button id="go" disabled data-t="install"></button></p>
+        <p class="warn" data-t="warn"></p>
+        <div id="help" hidden><p id="help-head"></p><ol id="help-list"></ol></div>
+        <pre id="log"></pre>
+      </div>
+    </div>
+    <figure class="scene" aria-hidden="true">
+      <canvas id="scene" width="240" height="240"></canvas>
+      <div class="dancers"><i></i><i></i><i></i><i></i></div>
+    </figure>
+  </div>
+</div>
+
+<div class="about">
+  <div class="wrap">
+    <p class="lead">Free, open-source firmware for the FM-1: melodic voices that work like the Arturia MiniFreak, drums that work like the Elektron Analog Rytm and effect pads that work like the Akai MPC.</p>
+    <div class="tiles">
+      <div class="tile three"><b>3</b><span>synth voices, the MiniFreak's way</span></div>
+      <div class="tile" style="--c: var(--v4)"><b>16</b><span>drum sounds, the Rytm's way</span></div>
+      <div class="tile" style="--c: var(--fg)"><b>22</b><span>effect pads on the whole mix</span></div>
+      <div class="tile" style="--c: var(--muted)"><b>USB</b><span>audio, six stems, MIDI, DAW sync</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="more">
+  <div class="wrap">
+    <div class="backup">
+      <a class="ed" href="../editor/" data-t="editor"></a>
+      <p class="small"><a href="../editor/phebus-editor.html" download="phebus-editor.html" data-t="edOffline"></a></p>
+    </div>
+    <div class="notes">
+      <p class="small" data-t="direct"></p>
+      <p class="small" data-t="beta"></p>
+      <p class="small"><span data-t="brick"></span>
+        <a href="https://github.com/kurogedelic/FM-1-transporter" target="_blank" rel="noopener">FM-1-transporter</a></p>
+      <details>
+        <summary data-t="stockTitle"></summary>
+        <ol class="small">
+          <li><span data-t="stock1"></span> <a href="../editor/" data-t="stockEditor"></a></li>
+          <li><span data-t="stock2"></span> <a href="https://www.m-vave.com/download" target="_blank" rel="noopener">www.m-vave.com/download</a></li>
+          <li data-t="stock3"></li>
+          <li data-t="stock4"></li>
+        </ol>
+        <p class="small" data-t="stockNote"></p>
+      </details>
+    </div>
+  </div>
+</div>
+</main>
+<footer>
+  <div class="wrap">
   <p class="small">PHEBUS is built on other people's open work: <a href="https://github.com/bashidrum/phebus#credits" target="_blank" rel="noopener">credits</a>.<br>
     Hold OCT− alone while switching on for USB rescue.<br>
-    Font: Terminus (Dimitar Toshkov Zhekov, SIL OFL 1.1).<br>
+    Font: Terminus (Dimitar Toshkov Zhekov, SIL OFL 1.1). This page's pixel labels: DotGothic16 (SIL OFL 1.1).<br>
     M-VAVE and FM-1 are trademarks of their respective owners; PHEBUS is not affiliated with them.<br>
     <span data-t="license"></span> <a href="https://github.com/bashidrum/phebus" target="_blank" rel="noopener">github.com/bashidrum/phebus</a></p>
-</main>
+  </div>
+</footer>
+<script>
+/* THIRD EYE, after the firmware's screensaver (firmware/src/ui_vis.c: flow_row, desert_prep / desert_row,
+   third_prep): FLOW's banded field for a sky, a great black eye as the sun on the horizon, its iris rings the four
+   voices flowing outward, four strata of dunes (purple farthest, the drums' teal nearest), flat shapes, no outlines.
+   Decoration only: it reads nothing but the progress bar (to slow down while writing) and stops when hidden. */
+(() => {
+  const cv = document.getElementById("scene");
+  if (!cv || !cv.getContext) return;
+  const ctx = cv.getContext("2d", { alpha: false });
+  if (!ctx) return;
+  const COL = [[140, 118, 240], [40, 160, 245], [255, 128, 108], [20, 196, 170]];   /* TE_COL */
+  const MID = [[92, 78, 158], [26, 106, 162], [168, 84, 71], [13, 129, 112]];       /* TE_MID */
+  const DIM = [[48, 40, 82], [14, 54, 83], [87, 44, 37], [7, 67, 58]];              /* TE_DIM */
+  const px = (c) => (255 << 24) | (c[2] << 16) | (c[1] << 8) | c[0];
+  const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+  const BLACK = px([0, 0, 0]), BG = px([11, 11, 16]), WHITE = px([236, 236, 240]);
+  const SIN = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) SIN[i] = Math.sin(i * Math.PI / 512);
+  const S = (a) => SIN[(a | 0) & 1023], C = (a) => SIN[((a | 0) + 256) & 1023];   /* a turn: 1024 */
+  const LUT = new Uint32Array(256);                 /* FLOW's bands: a voice each, dark edges, a light vein, black between */
+  {
+    let p = 0;
+    for (let j = 0; j < 4; j++) {
+      const w = 54, edge = 9, lit = mix(COL[j], [255, 255, 255], 0.38);
+      for (let q = 0; q < w; q++)
+        LUT[(p + q) & 255] = px(q < edge || q >= w - edge ? MID[j] : q >= w / 2 - 1 && q < w / 2 + 1 ? lit : COL[j]);
+      p += w;
+      for (let q = 0; q < 10; q++) LUT[(p + q) & 255] = BLACK;
+      p += 10;
+    }
+  }
+  const DLIT = COL.map(px), DSH = COL.map((c, i) => px(mix(c, MID[i], 0.55))), IRIS = COL.map(px);   /* (a soft shadow: calm, flat)*/
+  const SP = [1, 2, 4, 7];
+  let W = 0, H = 0, img = null, buf = null, crest = null, lit = null;
+
+  function size() {
+    const r = cv.getBoundingClientRect();
+    const k = r.width > 560 ? 2 : 1.5;               /* css px a pixel: the dancers' scale (.dancers --k) */
+    const w = Math.max(60, Math.round(r.width / k)), h = Math.max(60, Math.round(r.height / k));
+    if (w === W && h === H) return false;
+    W = cv.width = w; H = cv.height = h;
+    img = ctx.createImageData(W, H);
+    buf = new Uint32Array(img.data.buffer);
+    crest = new Float32Array(5 * W); lit = new Uint8Array(5 * W);
+    return true;
+  }
+
+  function draw(sec) {
+    const T = sec * 14;                              /* the field's clock (the firmware's T, slowed) */
+    const u = 240 / Math.max(W, 120);   /* device units a pixel: never busier than the device */
+    const Hu = H * u, HOR = Hu * 0.5, below = Hu - HOR;
+    const BASE = [HOR + below * 0.06, HOR + below * 0.2, HOR + below * 0.36, HOR + below * 0.53, HOR + below * 0.68];
+    for (let s = 0; s < 5; s++) {                    /* the strata's crests (the 5th: the ground the dancers stand on) */
+      const amp = s < 4 ? 7 + s * 4 : 4, sp = s < 4 ? SP[s] : 0;
+      for (let x = 0; x < W; x++) {
+        const i = x * u / 2, ph = i * (9 - Math.min(s, 3) * 1.6) + T * sp / 2 + s * 300, p2 = ph * 2 + 170 + T / 3;
+        crest[s * W + x] = BASE[s] - amp * (S(ph) + S(p2) / 2 + 0.5);
+        lit[s * W + x] = -(C(ph) + C(p2)) > 0 ? 1 : 0;
+      }
+    }
+    /* the eye: a lens where two circles cross, black; the iris rings flowing outward; a glint */
+    const ex = W * u / 2, hw = 74, blink = Math.max(0, 1 - Math.max(0, Math.sin(sec * 0.9) - 0.985) * 66);
+    const hh = Math.max(1.5, 34 * blink), ey = HOR - 14, R = (hw * hw + hh * hh) / (2 * hh), off = R - hh;
+    const gx = ex + S(T * 1.2) * 14, gy = ey + S(T * 0.7 + 200) * 4, ri = 27, rp = 11 + 2 * S(T * 0.9);
+    const flow = T * 0.35;
+    let o = 0;
+    for (let y = 0; y < H; y++) {
+      const sy = y * u;
+      const ra = S(sy * 5 + T * 3) * 150;
+      for (let x = 0; x < W; x++, o++) {
+        const ux = x * u;
+        let c = 0, s;
+        for (s = 4; s >= 0; s--) {                   /* the nearest stratum whose crest is above */
+          const cy = crest[s * W + x];
+          if (sy >= cy) {
+            if (s === 4) { c = BG; break; }
+            const xl = Math.min(W - 1, x + (((sy - cy) / 2 / u) | 0));
+            c = lit[s * W + xl] ? DLIT[s] : DSH[s];
+            break;
+          }
+        }
+        if (!c) {
+          const dx = ux - ex, dy = sy - ey;
+          if (dx * dx + (dy + off) * (dy + off) < R * R && dx * dx + (dy - off) * (dy - off) < R * R) {
+            const ix = ux - gx, iy = sy - gy, r = Math.sqrt(ix * ix + iy * iy);
+            const g = (ix + rp * 0.55) * (ix + rp * 0.55) + (iy + rp * 0.6) * (iy + rp * 0.6);
+            c = r < rp ? (g < 6.5 ? WHITE : BLACK) : r < ri ? IRIS[(((r - flow) / 3.2) | 0) & 3] : BLACK;
+          } else {                                   /* FLOW, liquid marble */
+            let a = ux * 2 + ra;
+            const b = sy * 2 + S(a + T * 2) * 110;
+            a += S(b + T * 5) * 90;
+            const v = (S(a) + S(b + a / 2)) * 512;
+            c = LUT[((v + T * 4) >> 2) & 255];
+          }
+        }
+        buf[o] = c;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  const still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)");
+  const bar = document.getElementById("bar");
+  let raf = 0, last = 0, seen = true;
+  const t0 = performance.now() - 40000;
+  function tick(now) {
+    raf = 0;
+    if (document.hidden || !seen || (still && still.matches)) return;
+    const busy = bar && bar.value > 0 && bar.value < 100;   /* writing: a frame every 300 ms */
+    if (now - last >= (busy ? 300 : 66)) { last = now; draw((now - t0) / 1000); }
+    raf = requestAnimationFrame(tick);
+  }
+  const go = () => { if (!raf) raf = requestAnimationFrame(tick); };
+  const redraw = () => { size(); draw((performance.now() - t0) / 1000); if (!(still && still.matches)) go(); };
+  const st = document.getElementById("status");   /* a long message reads better in the body type than in pixels */
+  if (st && window.MutationObserver)
+    new MutationObserver(() => st.classList.toggle("long", st.textContent.length > 28)).observe(st, { childList: true, characterData: true, subtree: true });
+  try {
+    redraw();
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) go(); });
+    if (window.ResizeObserver) new ResizeObserver(() => { if (size()) draw((performance.now() - t0) / 1000); }).observe(cv);
+    if (window.IntersectionObserver) new IntersectionObserver((e) => { seen = e[0].isIntersecting; if (seen) go(); }).observe(cv);
+    if (still && still.addEventListener) still.addEventListener("change", redraw);
+  } catch (e) { /* (decoration: never in the installer's way) */ }
+})();
+</script>
 <script type="module">
 /*LIB*/
 const $ = (id) => document.getElementById(id);

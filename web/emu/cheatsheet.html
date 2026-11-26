@@ -177,7 +177,8 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
     <tr><td>SEL</td><td>PAGE: the next page of the category shown (round). Held: nothing</td></tr>
     <tr><td>GLO</td><td><b>global</b> · GLOBAL (K1 BPM) · SYSTEM (SYNC, USB, CPU) · MIDI (SEL: MIDI 2 with OUT / IN, MIDI 3 with LEARN and CLEAR) · DEVICE (SCREEN, LIGHTS, AUDIO, TOOLS) · hold: the mixer · MASTER: TEMPO</td></tr>
     <tr><td>SAVE</td><td><b>keep, confirm</b> · PROJECT (live and bank: KEEP, SWAP, NEW) · PRESETS · USER · KITS (your drum kits) · PATTERNS (store A-D) · TOOLS (drums: PROJECT, KITS, PATTERNS, TOOLS) · hold: keys 1-4 store A-D, OCT- undo, OCT+ redo; a question showing: the ring</td></tr>
-    <tr><td>HOME</td><td>HOME · the screensaver (SEL: the next one) · hold: nothing</td></tr>
+    <tr><td>HOME</td><td>HOME · the screensaver (SEL: the next one; from a page or PERFORM kept open, HOME HOME: drawn over it, the keys and pads still live, HOME takes it away) · hold: nothing</td></tr>
+    <tr><td>screensaver</td><td>By itself after 30 s with no knob, OCT or button (keys, MIDI and playing don't count; GLO &gt; DEVICE &gt; SCREEN &gt; SAVER: 30S or OFF). Fades up over the page; the keys stay live (on steps they play notes). Any knob, OCT or button wakes it and does nothing else; PLAY and REC work as always</td></tr>
     <tr><td>REC</td><td><b>record</b> only: tap to record or arm (a synth's steps, stopped: STEP REC). Held: nothing more</td></tr>
     <tr><td>OCT- / OCT+</td><td><b>minus, plus</b> of the screen (the legend at the tab row's right says what). Twice quickly: the octave. With something held: minus removes it</td></tr>
     <tr><td>SELECT</td><td>Knob 5: the TYPE of a synth page, named in the header's dark chip (no chip: nothing). Drum screen: the sound (1 of 16); on the kit's INS and SLICER pages the type, on KIT FLT nothing</td></tr>
@@ -194,7 +195,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
     <tr><td>- + legend</td><td>At the tab row's right: [-] WORD [+], what a tap does. None: a tap does nothing there</td></tr>
     <tr><td>tab row</td><td>The categories of the button you pressed (the one shown filled) and the page inside ("2/4")</td></tr>
     <tr><td>SAVE + OCT-</td><td>Undo. SAVE + OCT+: redo</td></tr>
-    <tr><td>keep open</td><td>Hold any layer button 0.7 s untouched, let go: it stays (LOCK). The same button or any other lets go</td></tr>
+    <tr><td>keep open</td><td>Hold any layer button 0.9 s untouched, let go: it stays (LOCK). The same button or any other lets go</td></tr>
     <tr><td>confirm</td><td>HOLD SAVE: ... in a white bar? Hold SAVE until the ring fills (red: something goes; white: it only keeps). Let go early, tap SAVE or press another button: nothing</td></tr>
     <tr><td>MASTER</td><td>Nothing held: the volume. A button held: its pair (FX MIX, SWING, TRANSP, LEVEL, ENV LENGTH, MOD DEPTH, TEMPO), named in the header's chip. Relative: nothing jumps</td></tr>
   </table>
@@ -221,7 +222,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
     <tr><td>SAVE</td><td>PRESS KEY 1-4: STORE PATTERN (A-D, stored / playing / empty). OCT- undo, OCT+ redo. It says PROJECT: SAVED or NOT SAVED YET. A question showing: the confirm's ring</td></tr>
     <tr><td>EDIT</td><td>OCT-: clear the voice (asks; hold SAVE). MASTER: LEVEL</td></tr>
     <tr><td>ENV, LFO</td><td>On a synth sound page: MAP. The page stays; turn a knob: the LFO (envelope) last shown moves it, right +, left -, 0 removes (boxed on the dial; a small wave under it afterwards). SEL: the other LFO (envelope). OCT-: remove them on this page. A cell of the MATRIX. Elsewhere, and always: MASTER is ENV LENGTH, MOD DEPTH</td></tr>
-    <tr><td>any hold</td><td>What works with it lights, the rest goes dark (and does nothing). A question waiting: SAVE alone. GLO &gt; DEVICE &gt; LIGHTS &gt; DISCO: QUIET (dim, still), NORMAL, SHOW (the keys dance)</td></tr>
+    <tr><td>any hold</td><td>What works with it lights, the rest goes dark (and does nothing), from 0.4 s (at once with a knob): a tap flashes nothing, a tapped step changes only its own key. A question waiting: SAVE alone. GLO &gt; DEVICE &gt; LIGHTS &gt; DISCO: QUIET (dim, still), NORMAL, SHOW (the keys dance)</td></tr>
     <tr><td>SEL, HOME, REC</td><td>Nothing</td></tr>
   </table>
 </section>
@@ -281,7 +282,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
 <section class="sl">
   <h2>Sound pages <small>OSC > FILT > ENV > FX > MOD</small></h2>
   <table>
-    <tr><td>OSC 1-4</td><td>SELECT: TYPE. 1: the Type's M1 M2 M3 M4. 2: OCT TUNE GLIDE GLMODE. 3: M5 VOICE DETUNE PRIOR. 4: ALLOC</td></tr>
+    <tr><td>OSC 1-4</td><td>SELECT: TYPE (voices 1 and 2 skip 6-OP A B C, STRING, SPEECH, PARTICLE: voice 3 only). 1: the Type's M1 M2 M3 M4. 2: OCT TUNE GLIDE GLMODE. 3: M5 VOICE DETUNE PRIOR. 4: ALLOC</td></tr>
     <tr><td>FILT 1-2</td><td>SELECT: TYPE (LP 24 LP 12 BP HP). 1: CUTOFF RESO ENV DRIVE. 2: KEY LINK</td></tr>
     <tr><td>ENV</td><td>AMP, then FILT (the filter's own; LINK AMP: turn one and it is OWN)</td></tr>
     <tr><td>FX 1 2 3</td><td>SELECT: TYPE (PHASER FLANGE DIST SOFT HARD FOLD FUZZ CRUSH EQ), K1-K3 its three knobs. All OFF to start</td></tr>
@@ -303,7 +304,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
     <tr><td>Plaits</td><td>VA, VCF, FOLD, PHASE D, 2-OP FM, 6-OP A B C, WAVETABLE, TERRAIN, ADDITIVE, CHORD, STR MACH, SWARM, FORMANT, CHIPTUNE, STRING, MODAL, NOISE, SPEECH, PARTICLE, KICK, SNARE, HI-HAT</td></tr>
     <tr><td>Elements</td><td>BOUNCE, PLUCKED, BOWED, BLOWN, OMINOUS (STRUCT BRIGHT DAMP)</td></tr>
   </table>
-  <p class="note">Plain starts, no effects: 1 ACID INIT bass, mono, octave down. 2 JUNO INIT chords, poly. 3 PLAITS VA saw lead, mono. Drums: 606.</p>
+  <p class="note">Plain starts, no effects: 1 INIT ACID bass, mono, octave down. 2 INIT JUNO chords, poly. 3 PLAITS VA saw lead, mono. Drums: 606.</p>
 </section>
 
 <section class="sl wide">
@@ -319,7 +320,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
     <tr><td>OCT+</td><td>Latch: hold it and press a pad (a mute too), or press it with pads held. A latched pad pressed again: off</td></tr>
     <tr><td>OCT-</td><td>Every latch off (STOP too). Latched pads play on outside PERFORM: the header says PF 2</td></tr>
     <tr><td>MASTER</td><td>FX MIX: the whole mix's effect return, 0 to 100 % (0: dry exactly)</td></tr>
-    <tr><td>in / out</td><td>Hold FX: while held. Held 0.7 s untouched, let go: stays (LOCK); FX again or any page button: out</td></tr>
+    <tr><td>in / out</td><td>Hold FX: while held. Held 0.9 s untouched, let go: stays (LOCK); FX again or any page button: out</td></tr>
   </table>
   <p class="note">One time effect at a time (the last pressed: a repeat, HALF, REVERSE, STOP, JET), with every colour effect, the throws and the mutes on top. Drum mutes held together: you hear what all of them leave. PERFORM's mutes never touch the mixer's. A muted part plays on unheard and comes back in place. REC while playing records the pads into the STUTTER lane.</p>
 </section>
@@ -340,7 +341,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
     <tr><td>KNOB 1-4</td><td>Levels (pans) of 1, 2, 3, drums</td></tr>
     <tr><td>MASTER</td><td>TEMPO</td></tr>
   </table>
-  <p class="note">No fill here (SEQ + PLAY). Hold GLO 0.7 s untouched and let go: the mixer stays. MIDI LEARN: GLO &gt; MIDI 3 K2; K3 CLEAR forgets every learned CC (hold the ring).</p>
+  <p class="note">No fill here (SEQ + PLAY). Hold GLO 0.9 s untouched and let go: the mixer stays. MIDI LEARN: GLO &gt; MIDI 3 K2; K3 CLEAR forgets every learned CC (hold the ring).</p>
 </section>
 
 <section class="sl">
@@ -393,7 +394,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
   <h2>DEVICE <small>GLO's last category</small></h2>
   <div class="how">GLO, GLO, GLO, GLO: DEVICE. SEL = page: SCREEN, LIGHTS, AUDIO, TOOLS · the knobs set its rows</div>
   <table>
-    <tr><td>SCREEN</td><td>COLOUR (the palette), ZOOM</td></tr>
+    <tr><td>SCREEN</td><td>COLOUR (the palette), ZOOM, SAVER (30S, OFF)</td></tr>
     <tr><td>LIGHTS</td><td>DISCO, LIGHTS, KEYS, NOTES</td></tr>
     <tr><td>AUDIO</td><td>LOWCUT, USB (MIX, FULL, or STEMS at the next start: six channels), SERIAL (next start)</td></tr>
     <tr><td>TOOLS</td><td>CALIB (hardware calibration), ABOUT (OCT- goes back)</td></tr>

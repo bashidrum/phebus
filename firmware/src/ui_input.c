@@ -614,7 +614,7 @@ static void midi_entry(void)                              /* (top of ui_input: e
     }
 }
 
-/* HOME: tap on release, hold 0.7 s fires once. t0 = press time | 1,
+/* HOME: tap on release (hold_ok: held 0.7 s fires once; HOME passes 0, no hold). t0 = press time | 1,
  * bit 1 = fired (or swallowed: then the release is no tap either) */
 enum { BT_NONE, BT_TAP, BT_HOLD };
 static uint32_t btn_hold(uint32_t *t0, uint32_t label, uint32_t now, int hold_ok)
@@ -646,7 +646,7 @@ static void layer_tap(uint32_t layer)
 }
 
 /* a layer locked open (wave 8, Ben 22 Nov 2026: "one keep-open gesture ... nothing deeper than a hold"): ANY layer button
- * held KEEP_MS (0.7 s, the long press) without touching anything, then let go: the layer stays (LOCK), both hands free for the
+ * held LONG_MS (0.9 s, the long press) without touching anything, then let go: the layer stays (LOCK), both hands free for the
  * keys and the knobs. Any other button but PLAY, REC and OCT- / OCT+ lets it go, the same button too (and does only that:
  * its press is eaten). (Until wave 7 GLO and FX did this and every layer also stayed with HOME tapped while held: that
  * second gesture, a chord, is gone) */
@@ -678,7 +678,6 @@ static int ly_quiet(void)
 static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
 {
     static uint8_t down[LY_COUNT], used[LY_COUNT];
-    static uint16_t shown;                                 /* a bit a layer, shown in this hold (no tap then) */
     static uint32_t t0[LY_COUNT];
     uint32_t l, now = fm1_ms, held = LY_PLAY, eat = 0, was_lock = ly_lock != LY_PLAY, prevh;
     ly_eat &= fm1_in.buttons;                             /* (a press the menu took: eaten only while it is still down) */
@@ -690,6 +689,9 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
                         (map_lyr ? 1u << panel.btn[B_SCL] : 0u);   /* (wave 11: kept open mapping, SEL flips the source) */
         eat = *pressed & ~keep;
         if (eat) {
+            if (eat & 1u << panel.btn[B_HOME])
+                home_ret_take();                          /* (HOME's run begins with the layer still kept open: the
+                                                           * screensaver, opened next, comes back to it) */
             layer_unlock();
             if (eat & 1u << panel.btn[B_HOME])
                 home_eat = 1;
@@ -712,16 +714,16 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
                                                          * until it is let go; wave 11: any button eaten) */
         if (d && !down[l]) {
             t0[l] = now;
-            shown &= (uint16_t)~(1u << l);
             used[l] = (uint8_t)((eat & ly_bit[l]) != 0u || (ly_eat & ly_bit[l]) != 0u);   /* (the press that unlocked, or
                                                          * one the menu took: not a tap) */
             ly_eat &= ~ly_bit[l];
         }
 
-        if (d && note_edges)
-            used[l] = 1;                                  /* a key while held: not a tap */
-        if (!d && down[l] && !used[l] && !((shown >> l) & 1u) && now - t0[l] < TAP_MS && !ui.menu && !ui.confirm)
-            layer_tap(l);
+        if (d && (note_edges || (*pressed & ~ly_bit[l])))
+            used[l] = 1;                                  /* a key or another button while held: not a tap */
+        if (!d && down[l] && !used[l] && now - t0[l] < TAP_MS && !ui.menu && !ui.confirm)
+            layer_tap(l);                                 /* (Ben, 26 Nov 2026: let go before TAP_MS, nothing touched: a
+                                                           * tap, always, even if its layer had begun to show) */
         if (!d && down[l] && !used[l] && now - t0[l] >= GLO_KEEP_MS && ly_lock == LY_PLAY && !ui.menu && !ui.confirm &&
             !ui.hold_kind) {
             ly_lock = (uint8_t)l;                         /* held a while, nothing touched: it stays (GLO's mixer since
@@ -749,8 +751,9 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
     }
     if (held != LY_PLAY && held != ui.layer && ui.layer != LY_PLAY)
         ui.layer = (uint8_t)held;                         /* (from one layer straight to another) */
-    if (ui.layer != LY_PLAY)
-        shown |= (uint16_t)(1u << ui.layer);              /* (seen: its button let go is no tap) */
+    for (l = LY_FX; l < LY_COUNT; l++)
+        if (down[l] && l != held)
+            used[l] = used[held] = 1;                     /* (two layer buttons down at once: neither is a tap) */
     ly_held_now = LY_PLAY;
     if (held == LY_PLAY) {
         ly_prev_b = fm1_in.buttons;
@@ -795,11 +798,8 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
         uint32_t v = used[held] || ui.layer_used || now - t0[held] >= SHOW_MS;
         if (v != map_vis)
             map_vis = (uint8_t)v, ui.force = 1;
-        if (v)
-            shown |= (uint16_t)(1u << held);              /* (shown: its release is no tap, as a layer's) */
     } else if (ui.layer == LY_PLAY && (used[held] || now - t0[held] >= SHOW_MS)) {
-        ui.layer = (uint8_t)held;                         /* show it (not for a quick tap) */
-        shown |= (uint16_t)(1u << held);
+        ui.layer = (uint8_t)held;                         /* show it (not for a tap) */
     }
     {   /* (wave 10, Ben: "I don't mind the octave button working as + and -") OCT- and OCT+ with a layer held: its minus and
          * plus (layer_pm names them on its screen); PLAY with SEQ held: the FILL */
@@ -1251,6 +1251,68 @@ static void pm_words(const char **m, const char **p)
     *m = *p = lab;
 }
 
+/* ---- the screensaver by itself (Ben, 26 Nov 2026, 19:40: "I'd prefer if pads stayed live under the screensaver but not if
+ * it means having the screensaver show anything apart from art. I'd also love it if the screensaver faded up and on
+ * automatically after 30s of inactivity of anything apart from the keyboard / performance, so the knobs, oct and nav panel
+ * would wake the screensaver"). The idle time (ui.idle_t0) counts from the last turn of any knob of the panel (panel.c
+ * knob_touched) or press of any of its buttons but PLAY and REC, and while one is held; the keys, MIDI and the transport do
+ * not count. SAVER_IDLE_MS of it, and the screensaver fades up over the page as it is (VIS_OVER | VIS_AUTO): the page, the
+ * keys' mode (PERFORM's pads, notes, the drums' pads, CHROMATIC; a GRID's steps play notes instead, never edited unseen) and a
+ * layer kept open stay. Any knob, OCT or panel button wakes it, and only wakes it: the page as it was, the touch does nothing
+ * more. PLAY and REC work as always and neither wake it nor count. GLO > DEVICE > SCREEN > SAVER: 30 S or OFF */
+static uint32_t saver_btns(void) { return ((1u << 14) - 1u) & ~(BTN_BIT(B_PLAY) | BTN_BIT(B_REC)); }
+static int saver_may_start(void)                        /* not over something the screen must show, nor mid-gesture */
+{
+    return !ui.saver_off && !vis_on && boot_t >= BOOT_END && !ui.menu && !ui.ask && !ui.hold_kind && !ui.confirm &&
+           !ui.msg_t && !sr_on && !song.rec && !rec_wait && !ci_on && !map_lyr && !sg_held && !stl_held &&
+           !(fm1_in.buttons & saver_btns()) && ly_lock != LY_EDIT && ly_lock != LY_SAVE &&
+           (ui.layer == LY_PLAY || ui.layer == ly_lock);
+}
+static void saver_tick(uint32_t *pressed)
+{
+    uint32_t act = *pressed & saver_btns(), k;
+    int32_t turned = 0;
+    if (vis_on & VIS_AUTO) {
+        for (k = 0; k < NE; k++)                         /* (the panel's knobs; a MIDI controller's turns stay the page's) */
+            turned |= fm1_enc_take(panel.enc[k]);
+        if (!act && !turned)
+            return;
+        ly_eat |= act;                                  /* the waking press: no layer, no tap, no OCT- erase while held */
+        ly_eatm |= act;                                 /* (seq.c's own look at OCT-: before the screensaver goes) */
+        ly_prev_b |= act;                               /* (no OCT or SEL press for a layer kept open) */
+        if (act & BTN_BIT(B_HOME))
+            ui.home_t0 |= 2u;                           /* (its release: no tap) */
+        *pressed &= ~act;
+        vis_on = 0;
+        ui.force = 1;
+        ui.idle_t0 = fm1_ms;
+        return;
+    }
+    if (vis_shown() && !rec_wait) {                     /* HOME's screensaver: KNOB 1..4 and SELECT do nothing (the page under
+                                                         * it, out of sight); ALGORITHM and PRESETS as ever */
+        panel_enc(EN_SELECT);
+        for (k = 0; k < 4u; k++)
+            panel_enc(EN_K1 + k);
+    }
+    if (act || (fm1_in.buttons & saver_btns()))
+        ui.idle_t0 = fm1_ms;
+    if (fm1_ms - ui.idle_t0 >= SAVER_IDLE_MS && saver_may_start()) {
+        vis_open();                                     /* (one at random, as HOME's: another than the last) */
+        vis_on |= VIS_OVER | VIS_AUTO;
+        vis_name_t = 0;                                 /* (the picture only: no name) */
+        ui.idle_t0 = fm1_ms - SAVER_IDLE_MS;            /* (the fade counts from now: ui_vis.c vis_fade_k) */
+    }
+}
+/* the screensaver over a layer kept open, none held (ui_draw.c: the picture, not the layer's screen) */
+static int vis_over_lock(void)
+{
+    return vis_shown() && (vis_on & VIS_OVER) && !ui.hold_kind && ly_lock != LY_PLAY && ui.layer == ly_lock &&
+           !(fm1_in.buttons & ly_bit[ly_lock % LY_COUNT]);
+}
+/* the setting in the settings' word (panel.c lights_word, bit 3) */
+static uint32_t saver_off_get(void) { return ui.saver_off != 0u; }
+static void saver_off_set(uint32_t off) { ui.saver_off = (uint8_t)(off != 0u); }
+
 static void ui_input(void)
 {
     kit_ui_tick();                                      /* (wave 12) the PRESETS readout's time; an old kit kept */
@@ -1258,10 +1320,22 @@ static void ui_input(void)
     uint32_t home = btn_hold(&ui.home_t0, B_HOME, now, 0);   /* (wave 10: held, nothing: the menu is GLO's DEVICE only) */
     int32_t s;
     int layered;
+    saver_tick(&pressed);                               /* (Ben, 26 Nov 2026: the screensaver by itself; woken: the touch eaten) */
+    if ((vis_on & VIS_OVER) && vis_shown()) {           /* HOME's screensaver over a page: HOME (let go) closes it, the page and
+                                                         * a layer kept open stay as they are (it never lets that layer go) */
+        pressed &= ~BTN_BIT(B_HOME);
+        if (home == BT_TAP) {
+            vis_on = 0;
+            ui.force = 1;
+            home = BT_NONE;
+        }
+    }
     dt_load_tick(pressed);                              /* (Ben, 26 Nov 2026: a load page's single tap, once 0.3 s passed) */
     enc_hold = 0;                                       /* (panel.c: every knob readable again this pass) */
     if (pressed || notes)
         ui_input_ms = fm1_ms;
+    if ((pressed & ~BTN_BIT(B_HOME)) || notes)
+        home_ret = 0;                                   /* (HOME's run ends: anything else touched; knobs: panel.c) */
     pc_poll();                                          /* MIDI Program Change: a sound (2.6, ui.c) */
     midi_chan_fix();                                    /* GLO > MIDI: no channel on two tracks (2.6, ui.c) */
     ml_poll();                                          /* MIDI LEARN: a CC came for the picked parameter (2.6) */
@@ -1293,7 +1367,7 @@ static void ui_input(void)
     chord_mods_drawn = (uint8_t)key_strip_on();         /* (wave 10: the chord modifiers live where drawn, ARP's KEY pages) */
     if (ui.home || ui.menu || on_drum_page() || vis_shown())
         pm_touch = 0xFF;                                /* (wave 10: a page opened again starts with nothing touched) */
-    kb_grid = (uint8_t)(grid_keys_on() && !sr_on && !(((song.rec >> song.sel) & 1u) && sr_here()));   /* (seq.c: the keys are the grid's
+    kb_grid = (uint8_t)(grid_keys_on() && !sr_on && !(((song.rec >> song.sel) & 1u) && sr_here()) && !vis_shown());   /* (seq.c: the keys are the grid's
                                                          * steps; STEP REC and a live take on a synth GRID: notes) */
     if (sg_held && (!kb_grid || song.sel != sg_trk))
         sg_drop();                                      /* (the GRID left with steps held: their keys clear nothing) */
@@ -1494,11 +1568,13 @@ static void panel_setup(void)
     lcd_fill(0, 0, 240, 240, C_BLACK);
     layers_init();
     ui.force = 1;
+    ui.idle_t0 = fm1_ms;                                /* (no screensaver the moment it ends) */
     return;
 timeout:
     panel = old;
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.force = 1;
+    ui.idle_t0 = fm1_ms;
     ui_message("SETUP CANCELLED");
 }
 

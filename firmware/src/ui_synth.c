@@ -625,8 +625,7 @@ static void syn_body(track_t *t, const page_t *pg, uint32_t half, uint32_t *cach
         fmt_int(sub + 5, (int32_t)(ty < NVTYPE ? ty + 1u : 0u));
         str_cpy(sub + str_len(sub), "/", 2);
         fmt_int(sub + str_len(sub), (int32_t)NVTYPE);
-        if (ty < NVTYPE && VTYPES[ty].eng == ENGI_PRISM && prism_model(t) >= PRM_PLX &&
-            plx_stride(prism_model(t) - PRM_PLX) > eng_arena_size(t))
+        if (ty < NVTYPE && VTYPES[ty].eng == ENGI_PRISM && !prism_fits(t, prism_model(t)))
             str_cpy(sub + str_len(sub), "  NOT ON THIS VOICE", 20);   /* (the device build's limit: engines.c) */
         if (half == 1u) {                               /* OCT TUNE GLIDE VOICE: the pitch on a scale of +-3 octaves, the
                                                          * voice's ways */

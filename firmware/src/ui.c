@@ -60,25 +60,28 @@ static struct {
     uint8_t force;               /* full redraw pending */
     uint8_t msg_t;               /* transient message frames */
     uint8_t bpm_t;               /* frames the BPM stays highlighted after a SELECT turn */
-    uint8_t kits_from, spare;    /* (Ben, 26 Nov 2026, "Back to PRESETS on the synth") the synth voice's SAVE > PRESETS or USER
+    uint8_t kits_from, step_vis; /* (Ben, 26 Nov 2026, "Back to PRESETS on the synth") the synth voice's SAVE > PRESETS or USER
                                   * (its page + 1) the drums were taken from to KITS: a synth voice selected again on that KITS
                                   * returns there (page_fix); any other page change forgets it. (These two bytes were the
-                                  * unused arm, arm_t of wave 7's timed second turn: no RAM added) */
+                                  * unused arm, arm_t of wave 7's timed second turn: no RAM added.) step_vis (Ben, 26 Nov
+                                  * 2026: "Only after 0.4 s held"): a step key held, bit 1 since step_t0, bit 0 its hints lit
+                                  * (ui_lights.c step_vis_tick; this byte was spare) */
     uint8_t ask, ask_arg;        /* (wave 8, Ben 22 Nov 2026: "One rule everywhere") a destructive or GO action asked for and
                                   * waiting: ASK_* and its argument. The one confirm: hold SAVE until the ring fills (ui_input.c, wave 10) */
-    uint32_t rec_t0;             /* REC press time (btn_hold) */
     uint8_t confirm;             /* 1 = "clear the sequence?" (REC held on SEQ / ARP), 2 = "clear track n?" (TRACKS) */
     uint8_t confirm_trk;         /* the track the dialog clears */
     uint8_t uslot;               /* SAVE > USER: the selected user preset slot */
     /* layers (ui_layers.c): a function button held, the keys and knobs do something else */
     uint8_t layer;               /* the layer drawn (LY_*), LY_PLAY = none */
-    uint8_t layer_btn;           /* its button (B_*), NB = none */
     uint8_t layer_used;          /* a key / knob / OCT was used while it was held: no tap on release */
-    uint32_t layer_t0;           /* its press time (ms) */
+    uint16_t step_t0;            /* (ms, low 16 bits) a step key held since (step_vis; in the place of layer_btn, unused) */
+    uint32_t idle_t0;            /* (Ben, 26 Nov 2026) the last knob, OCT or panel button (ms; ui_input.c saver_tick: the
+                                  * screensaver 30 s after it). (Was layer_t0, unused) */
     uint32_t step_sess;          /* SEQ layer: the undo session of this hold */
     uint8_t hold_kind;           /* a hold to confirm: 3 = the confirm's ring (SAVE held with a question showing, wave 10) */
     uint32_t hold_t0;            /* (ms) */
-    uint8_t hold_trk;
+    uint8_t saver_off;           /* GLO > DEVICE > SCREEN > SAVER: 1 OFF, 0 30 S (the default; kept in the settings' word,
+                                  * bit 3). (Was hold_trk, unused) */
     uint32_t tap_ms[4];          /* tap tempo: the last taps */
     uint8_t tap_n;
     char msg[30];                /* (wave 10: 29 letters, the screen's width: "HOLD SAVE: " is one longer than "HOLD REC: ") */
@@ -461,8 +464,8 @@ static void go_home(void)
 
 /* the parts' sounds at power-on (engine, preset): bass, pad, lead */
 static const uint8_t TRK_DEF[NPART][2] = {{ENGI_ACID, ACID_INIT}, {ENGI_JUNO, JUNO_INIT}, {ENGI_PRISM, PRISM_INIT}};   /* (PHEBUS)
-                                                                 * ACID INIT (Ben, 21 Nov 2026, picker "ACID for bass"), JUNO
-                                                                 * INIT, PLAITS INIT: plain saws */
+                                                                 * INIT ACID (Ben, 21 Nov 2026, picker "ACID for bass"), INIT
+                                                                 * JUNO, INIT PLAITS: plain saws */
 static uint32_t trk_def_engine(uint32_t i) { return i < NPART ? TRK_DEF[i][0] : 0u; }
 
 static int seq_is_empty(const track_t *t) { return track_empty(t); }
@@ -606,10 +609,10 @@ enum { BK_BASS, BK_KEYS, BK_ORGAN, BK_PAD, BK_LEAD, BK_PLUCK, BK_STAB, BK_FX, BK
 static const char *const BANK_KIND[] = {"BASS", "KEYS", "ORGN", "PAD", "LEAD", "PLCK", "STAB", "FX", "INIT"};
 static const struct { uint8_t kind, e; const char *name; } BANK[] = {   /* the PRESETS list: each track sees its engines' */
     /* ACID (track 1) */
-    {BK_INIT, ENGI_ACID, "INIT"}, {BK_BASS, ENGI_ACID, "TB ACID"}, {BK_BASS, ENGI_ACID, "TB SQUARE"}, {BK_BASS, ENGI_ACID, "TB DIRTY"},
+    {BK_INIT, ENGI_ACID, "INIT ACID"}, {BK_BASS, ENGI_ACID, "TB ACID"}, {BK_BASS, ENGI_ACID, "TB SQUARE"}, {BK_BASS, ENGI_ACID, "TB DIRTY"},
     {BK_BASS, ENGI_ACID, "TB DEEP"}, {BK_BASS, ENGI_ACID, "TB SQUELCH"}, {BK_BASS, ENGI_ACID, "TB RUBBER"},
     /* JUNO (tracks 1 and 2) */
-    {BK_INIT, ENGI_JUNO, "INIT"}, {BK_BASS, ENGI_JUNO, "JUNO BASS"}, {BK_BASS, ENGI_JUNO, "SUB 106"}, {BK_KEYS, ENGI_JUNO, "JUNO KEYS"},
+    {BK_INIT, ENGI_JUNO, "INIT JUNO"}, {BK_BASS, ENGI_JUNO, "JUNO BASS"}, {BK_BASS, ENGI_JUNO, "SUB 106"}, {BK_KEYS, ENGI_JUNO, "JUNO KEYS"},
     {BK_ORGAN, ENGI_JUNO, "JUNO ORGAN"}, {BK_PAD, ENGI_JUNO, "JUNO STRING"}, {BK_PAD, ENGI_JUNO, "JUNO PAD"},
     {BK_PAD, ENGI_JUNO, "JUNO SWEEP"}, {BK_LEAD, ENGI_JUNO, "JUNO LEAD"}, {BK_LEAD, ENGI_JUNO, "JUNO HOOVER"},
     {BK_STAB, ENGI_JUNO, "JUNO BRASS"}, {BK_STAB, ENGI_JUNO, "JUNO STAB"},
@@ -618,9 +621,9 @@ static const struct { uint8_t kind, e; const char *name; } BANK[] = {   /* the P
     {BK_LEAD, ENGI_ELEM, "PIPE"}, {BK_LEAD, ENGI_ELEM, "BREATHY"}, {BK_LEAD, ENGI_ELEM, "BLOWN BELL"},
     {BK_FX, ENGI_ELEM, "BOUNCE BAR"}, {BK_FX, ENGI_ELEM, "MARBLES"}, {BK_PLUCK, ENGI_ELEM, "RATTLE BELL"},
     {BK_PLUCK, ENGI_ELEM, "PICKED BAR"}, {BK_PLUCK, ENGI_ELEM, "PICK CHIME"},
-    {BK_PAD, ENGI_ELEM, "OMINOUS"}, {BK_PAD, ENGI_ELEM, "DARK DRONE"}, {BK_INIT, ENGI_ELEM, "INIT"},
+    {BK_PAD, ENGI_ELEM, "OMINOUS"}, {BK_PAD, ENGI_ELEM, "DARK DRONE"}, {BK_INIT, ENGI_ELEM, "INIT ELEMNT"},
     /* PLAITS (track 3) */
-    {BK_INIT, ENGI_PRISM, "INIT"}, {BK_LEAD, ENGI_PRISM, "FOLD LEAD"}, {BK_BASS, ENGI_PRISM, "FOLD BASS"}, {BK_PLUCK, ENGI_PRISM, "WEST PLUCK"},
+    {BK_INIT, ENGI_PRISM, "INIT PLAITS"}, {BK_LEAD, ENGI_PRISM, "FOLD LEAD"}, {BK_BASS, ENGI_PRISM, "FOLD BASS"}, {BK_PLUCK, ENGI_PRISM, "WEST PLUCK"},
     {BK_PAD, ENGI_PRISM, "GLASS FOLD"}, {BK_PLUCK, ENGI_PRISM, "BUCHLA BELL"}, {BK_PAD, ENGI_PRISM, "FOLD DRONE"},
     {BK_LEAD, ENGI_PRISM, "SUPER SWARM"}, {BK_PAD, ENGI_PRISM, "SWARM PAD"}, {BK_PAD, ENGI_PRISM, "GLISS CLOUD"},
     {BK_FX, ENGI_PRISM, "GRAIN RAIN"}, {BK_BASS, ENGI_PRISM, "SWARM BASS"}, {BK_PAD, ENGI_PRISM, "TABLE SWEEP"},
@@ -656,7 +659,21 @@ static void bank_resolve(void)
     }
     bank_ready = 1;
 }
-/* the list a track browses: the factory sounds of its engines (eng_allowed), then its engines' user presets.
+/* BANK entry i in track t's list: its engine allowed there, and (Ben, 26 Nov 2026, first install: "Droplets, particle, robot,
+ * speech, KS harp, KS Guitar, DX bank" silent) a PLAITS sound whose model fits the track's arena: on the device voices 1 and
+ * 2 have the smaller arena (engines.c PHEBUS_ARENA_T12), and 6-OP A B C, STRING, SPEECH and PARTICLE play on voice 3 only.
+ * Their sounds are left out of voices 1 and 2's lists (the Types stay, the OSC page says NOT ON THIS VOICE) */
+static int bank_ok(const track_t *t, uint32_t i)
+{
+    uint32_t m;
+    if (!eng_allowed(t, BANK[i].e) || bank_pi[i] == 0xFF)
+        return 0;
+    if (BANK[i].e != ENGI_PRISM)
+        return 1;
+    m = (uint32_t)clamp(ENGINES[ENGI_PRISM]->presets[bank_pi[i]].e[0], 0, PRM_COUNT - 1);
+    return prism_fits(t, m);                            /* (vtype.c: the fit test SELECT's Type walk uses too) */
+}
+/* the list a track browses: the factory sounds of its engines (bank_ok), then its engines' user presets.
  * pl_* walk it: n-th entry -> BANK index (< NBANK) or NBANK + user slot */
 static uint32_t pl_entry(const track_t *t, uint32_t n)
 {
@@ -664,7 +681,7 @@ static uint32_t pl_entry(const track_t *t, uint32_t n)
     if (!bank_ready)
         bank_resolve();
     for (i = 0; i < NBANK; i++)
-        if (eng_allowed(t, BANK[i].e) && bank_pi[i] != 0xFF && c++ == n)
+        if (bank_ok(t, i) && c++ == n)
             return i;
     for (i = 0; i < up_count(); i++) {
         k = up_nth(i);
@@ -679,7 +696,7 @@ static uint32_t pl_total(const track_t *t)
     if (!bank_ready)
         bank_resolve();
     for (i = 0; i < NBANK; i++)
-        c += eng_allowed(t, BANK[i].e) && bank_pi[i] != 0xFF;
+        c += (uint32_t)bank_ok(t, i);
     for (i = 0; i < up_count(); i++)
         c += eng_allowed(t, up_engine(up_nth(i)));
     return c;

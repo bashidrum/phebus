@@ -32,7 +32,13 @@ static uint32_t vis_rng;                            /* the dice for the boot's a
 static uint8_t vis_last;                            /* the picture shown last: the next pick is another one */
 static uint16_t vp[4][4];                           /* this picture's colours of each voice: dark, body, bright, hot */
 
-static int vis_shown(void) { return vis_on && !ui.home && !ui.menu && cur_page()->scope == SC_TRK; }
+/* shown: over HOME's TRACKS screen (as ever) or, VIS_OVER, over the page it was opened on (seq.c vis_on) */
+static int vis_shown(void) { return vis_on && !ui.menu && ((vis_on & VIS_OVER) || (!ui.home && cur_page()->scope == SC_TRK)); }
+/* (Ben, 26 Nov 2026, 19:40: "faded up and on automatically after 30s of inactivity of anything apart from the keyboard /
+ * performance") the automatic one: SAVER_IDLE_MS after the last knob, OCT or panel button (ui_input.c saver_tick); it fades up
+ * from black over SAVER_FADE_MS (vis_paint) */
+#define SAVER_IDLE_MS 30000u
+#define SAVER_FADE_MS 750u
 static uint32_t vis_hash(uint32_t a, uint32_t b);
 static void vis_stir(uint32_t v) { vis_rng = vis_hash(vis_rng ^ 0x9E3779B9u, v); }
 static uint32_t vis_roll(uint32_t n) { vis_stir(0xA5u); return (vis_rng >> 20) % n; }   /* 0..n-1 (n <= 16) */
@@ -48,7 +54,7 @@ static void vis_open(void)
         vis_style = (uint8_t)((vis_last + 1u + vis_roll(VIS_N - 1u)) % VIS_N);
     }
     vis_last = vis_style;
-    vis_on = 1;
+    vis_on |= 1u;                                       /* (VIS_OVER kept: SEL's walk over a page stays over it) */
     vis_name_t = VIS_CAPTION;
     ui.force = 1;
 }static int32_t isin(uint32_t a) { return SINE[a & 1023u]; }          /* a: 1024 a turn; Q15 */
@@ -724,14 +730,32 @@ static void vis_caption(uint32_t st)
     cv_text(x, 2, &FONT_S, n, c);
 }
 
+/* the automatic screensaver's fade up: the picture's level now, 0..256 (256: whole). Each band is scaled on its way to the
+ * screen, as QUIET's dim (gfx.c cv_dim) is: a multiply a colour a pixel in the main loop, nothing on the audio's side, and the
+ * band is drawn anyway (every other frame): ~23 steps from black in SAVER_FADE_MS */
+static uint32_t vis_fade_k(void)
+{
+    uint32_t el = fm1_ms - ui.idle_t0 - SAVER_IDLE_MS; /* (saver_tick: idle_t0 is SAVER_IDLE_MS before its start) */
+    return !(vis_on & VIS_AUTO) || el >= SAVER_FADE_MS ? 256u : el * 256u / SAVER_FADE_MS;
+}
+static void vis_fade(uint32_t k)
+{
+    uint32_t i, n = cv_w * cv_h;
+    for (i = 0; i < n; i++) {
+        uint32_t c = swap16(cv_px[i]), r = ((c >> 11) * k) >> 8, g = (((c >> 5) & 63u) * k) >> 8, b = ((c & 31u) * k) >> 8;
+        cv_px[i] = swap16((uint16_t)(r << 11 | g << 5 | b));
+    }
+}
 /* the screensaver, every other frame: the update, then both bands */
 static void vis_paint(void)
 {
-    uint32_t pass, st = vis_style % VIS_N;
+    uint32_t pass, st = vis_style % VIS_N, fk = vis_fade_k();
     vis_prep(st);
     for (pass = 0; pass < 2u; pass++) {
         vis_canvas();
         vis_rows(st, pass);
+        if (fk < 256u)
+            vis_fade(fk);
         if (!pass && ui.msg_t) {                    /* a message: its bar */
             cv_rect(0, 0, 240, 20, C_BLACK);
             cv_text(120 - text_w(&FONT_S, ui.msg) / 2, 2, &FONT_S, ui.msg, C_WHITE);

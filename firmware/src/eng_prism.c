@@ -306,7 +306,7 @@ static const preset_t PRISM_PRESETS[] = {
     {"PL HIHAT", {23, 50, 70, 40, 0, 0, 0, 0}, {0, 0, 127, 20}, 0, 0, FX(0, 0, 0, 8)},
     /* (PHEBUS) the power-on and NEW lead of track 3: VA, its plain saw (HARM 64 no detune, TIMB 0, MRPH 64), no
      * envelope, no sub, every send 0. Last: the other presets keep their numbers and level trims */
-    {"INIT", {5, 64, 0, 64, 0, 0, 0, 0}, {0, 0, 127, 10}, 0, 1, FX(0, 0, 0, 0)},
+    {"INIT PLAITS", {5, 64, 0, 64, 0, 0, 0, 0}, {0, 0, 127, 10}, 0, 1, FX(0, 0, 0, 0)},
 };
 #define PRISM_INIT (sizeof PRISM_PRESETS / sizeof PRISM_PRESETS[0] - 1u)
 

@@ -35,8 +35,8 @@ PHEBUS has four **voices**: three melodic voices and one drum voice. Each voice 
 
 | Voice | Head in the strip | Colour | Starts as |
 | --- | --- | --- | --- |
-| **1** | robot | purple | ACID INIT: a plain saw through the 303 filter, mono, an octave down. A bass |
-| **2** | alien | blue | JUNO INIT: a plain saw, polyphonic. Chords |
+| **1** | robot | purple | INIT ACID: a plain saw through the 303 filter, mono, an octave down. A bass |
+| **2** | alien | blue | INIT JUNO: a plain saw, polyphonic. Chords |
 | **3** | snake | coral | PLAITS VA: a plain saw, mono, about 6 dB quieter. A lead |
 | **DR** | crocodile | teal | the 606's 16 sounds in the kit's 16 slots |
 
@@ -138,7 +138,7 @@ SEL is the button between FX and ENV (printed SEL; in this manual **SEL (PAGE)**
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Note | F3 | G3 | A3 | B3 | C4 | D4 | E4 | F4 | G4 | A4 | B4 | C5 | D5 | E5 | F5 | G5 |
 
-**Tap** means press and let go in under about 0.45 seconds without touching anything else. **Hold** means keep it pressed. **FX + key 3** means hold FX and press key 3.
+**Tap** means press and let go in under about 0.4 seconds without touching anything else (no knob, key, SEL or other button). A press at your normal speed is always a tap. **Hold** means keep it pressed. **FX + key 3** means hold FX and press key 3.
 
 ### One rule everywhere
 
@@ -148,7 +148,7 @@ SEL is the button between FX and ENV (printed SEL; in this manual **SEL (PAGE)**
 | **Minus and plus** | a **tap** of OCT- or OCT+ is the screen's minus or plus, at once; the legend at the right of the tab row says what (**[-] STEPS [+]**, **[-] RESO [+]**). No legend: a tap does nothing there | every screen (table in [section 12](#12-every-gesture)) |
 | **Octave** | **OCT- or OCT+ twice within 0.3 seconds**: the octave down or up (both at once: 0). The second tap takes back what the first did. The one double press, Ben's choice | everywhere nothing is held; on the drums' CHROMATIC its keys' octave. On pages where a tap loads something (SAVE > PRESETS, SEQ > A-D while stopped) a single tap waits out the 0.3 seconds before it loads |
 | **Remove** | **OCT- with the thing held**: a step (its note or hit), a lock, a key's note or drum sound from the whole pattern, a pad's latch; with EDIT held the whole voice (asks) | the steps, the sound pages, PERFORM, EDIT |
-| **Keep a layer open** | hold its button about 0.7 seconds without touching anything, then let go: **LOCK** shows. The same button again, HOME or any page button lets it go (PLAY, REC, OCT- and OCT+ do not) | every layer |
+| **Keep a layer open** | hold its button about 0.9 seconds without touching anything, then let go: **LOCK** shows. The same button again, HOME or any page button lets it go (PLAY, REC, OCT- and OCT+ do not) | every layer |
 | **Latch** | **OCT+** with the thing held (or the thing pressed with OCT+ held). Press it again to let it go; STOP ends every latch | PERFORM pads, the FILL (SEQ + PLAY) |
 | **MASTER pair** | hold a button and turn MASTER: its broad parameter, named in the header's chip, its value large where the held button has only MASTER's pair and in the white bar elsewhere ("SWING 24") | FX, SEQ, ARP, EDIT, ENV, LFO, GLO |
 
@@ -158,10 +158,10 @@ Nothing is deeper than a hold. Pressing a button again goes to its next category
 
 | Time | Means |
 | --- | --- |
-| under 0.45 s | a tap (a button's categories) |
-| 0.14 s | a held button's layer shows (a tap does not flash it) |
+| under 0.4 s | a tap (a button's categories), nothing else touched, always |
+| 0.4 s | a held button's layer shows, if nothing else is touched (turn a knob, play a key or press SEL while holding and it shows at once) |
 | 0.3 s | OCT- or OCT+ again within this of its first press: the octave (the first tap acts at once; the second takes it back). On a load page the first tap waits this long and acts only if no second tap comes |
-| 0.7 s | the long press: a layer let go after it stays open |
+| 0.9 s | the long press: a layer let go after it stays open |
 | 1.3 s | the confirm ring (SAVE held with a question showing, from its press) |
 
 On most screens a single tap acts at once, and a second tap within 0.3 seconds takes it back and changes the octave. Where a tap loads something (SAVE > PRESETS on a synth voice, SEQ > A-D while stopped), taking it back could not bring an edited sound back, so there the tap waits out the 0.3 seconds and acts only if no second tap comes. A double tap there loads nothing. Pressing another button first makes the waiting tap act at once.
@@ -182,9 +182,9 @@ Tap a button for its categories. Hold it and the keys, knobs, OCT- / OCT+ and MA
 | **LFO** | MAP (on a synth sound page; elsewhere MODULATION, MASTER only) | nothing | the LFO's amounts onto them | - remove; SEL the other LFO | MOD DEPTH | the MATRIX |
 | **SEL**, **HOME**, **REC** | none | | | | | |
 
-While you hold a button (a layer, OCT- or OCT+), a step, a key or a pad, **every button and key that does something with it lights, and every other one goes dark** (the backlight too): the lights show the hidden controls. A button that is dark does nothing with what you hold. A question waiting for the confirm lights SAVE alone (it pulses). See "The lights" below.
+While you hold a button (a layer, OCT- or OCT+), a step, a key or a pad, **every button and key that does something with it lights, and every other one goes dark** (the backlight too): the lights show the hidden controls. A layer button's lights change with its hold screen, from about 0.4 seconds (at once if you touch a knob or a key), so a tap flashes nothing. Step keys work the same way: a tap that adds or removes a step changes that key's light only; hold it about 0.4 seconds (or turn a knob while holding it) and the other steps light. A button that is dark does nothing with what you hold. A question waiting for the confirm lights SAVE alone (it pulses). See "The lights" below.
 
-A layer shows after about 0.14 seconds, so a tap does not flash it. To keep a layer open without holding it, hold its button about 0.7 seconds without touching anything, then let go: the line under the header says **LOCK**. Any other button lets it go, the same button too, except PLAY, REC, OCT- and OCT+.
+A layer shows after about 0.4 seconds, so a tap never flashes it; touch a knob or a key while holding and it shows at once. To keep a layer open without holding it, hold its button about 0.9 seconds without touching anything, then let go: the line under the header says **LOCK**. Any other button lets it go, the same button too, except PLAY, REC, OCT- and OCT+.
 
 ### MASTER with a button held
 
@@ -312,7 +312,7 @@ On a sound page the keys play notes. Each page shows its subject large in the vo
 
 ### The oscillator
 
-**SELECT** on any OSC page picks the **Type** from one list of 31, the same on every voice: ACID (the 303), JUNO (the Juno DCO), the Plaits models (VA, VA VCF, FOLD, PHASE D, 2-OP FM, 6-OP A, B, C, WAVETABLE, TERRAIN, ADDITIVE, CHORD, STR MACH, SWARM, FORMANT, CHIPTUNE, STRING, MODAL, NOISE, SPEECH, PARTICLE, KICK, SNARE, HI-HAT) and the Elements models (BOUNCE, PLUCKED, BOWED, BLOWN, OMINOUS). KNOB 1 to 3 are its three macros and KNOB 4 its fourth control, renamed for each Type (VA: DETUNE, SQUARE, SAW; ACID: WAVE, ACCENT, SLIDE; JUNO: WAVE, PW, SUB). Turning TYPE changes only the oscillator: the filter, envelopes, FX and voice stay. Another engine's Type starts its macros at plain defaults. ACID plays one note at a time, JUNO up to six, the heavy models (6-OP, STR MACH, STRING, SPEECH, PARTICLE, BOWED, BLOWN, OMINOUS) one.
+**SELECT** on any OSC page picks the **Type** from one list of 31, the same on every voice: ACID (the 303), JUNO (the Juno DCO), the Plaits models (VA, VA VCF, FOLD, PHASE D, 2-OP FM, 6-OP A, B, C, WAVETABLE, TERRAIN, ADDITIVE, CHORD, STR MACH, SWARM, FORMANT, CHIPTUNE, STRING, MODAL, NOISE, SPEECH, PARTICLE, KICK, SNARE, HI-HAT) and the Elements models (BOUNCE, PLUCKED, BOWED, BLOWN, OMINOUS). KNOB 1 to 3 are its three macros and KNOB 4 its fourth control, renamed for each Type (VA: DETUNE, SQUARE, SAW; ACID: WAVE, ACCENT, SLIDE; JUNO: WAVE, PW, SUB). Turning TYPE changes only the oscillator: the filter, envelopes, FX and voice stay. Another engine's Type starts its macros at plain defaults. ACID plays one note at a time, JUNO up to six, the heavy models (6-OP, STR MACH, STRING, SPEECH, PARTICLE, BOWED, BLOWN, OMINOUS) one. On the FM-1, voices 1 and 2 cannot play 6-OP A, B, C, STRING, SPEECH and PARTICLE, so SELECT skips them there; voice 3 has all 31 ([section 13](#13-known-limits)).
 
 ### The filter
 
@@ -390,7 +390,7 @@ On any of a synth voice's sound pages (OSC, FILT, ENV, FX, SENDS, SLICER, LFO, M
 
 ### Presets
 
-**PRESETS** browses the voice's sounds, grouped by kind (BASS, KEYS, ORGN, PAD, LEAD, PLCK, STAB, FX, INIT), then your user presets. Each engine has an INIT sound. **Tap SAVE** for its categories, one a press: **PROJECT** (the live project and the bank: KNOB 1 KEEP, KNOB 2 SWAP, KNOB 4 NEW; [section 8](#8-patterns-a-to-d-recording-and-saving)), **PRESETS** (KNOB 1 the sound, KNOB 2 the engine; -/+ the sound before / after, a single tap waiting 0.3 seconds so a double tap loads nothing), **USER** (KNOB 1 SLOT 1 to 32, KNOB 2 LOAD, KNOB 3 ERASE, KNOB 4 SAVE; -/+ the slot), **KITS** (your drum kits, [section 5](#5-drum-the-drums)), **PATTERNS** (store A to D, [section 8](#8-patterns-a-to-d-recording-and-saving)), **TOOLS** (KNOB 1 CLEAR clears the pattern, KNOB 2 INIT resets the sound). Each asks: turn it, then hold SAVE until the ring fills.
+**PRESETS** browses the voice's sounds, grouped by kind (BASS, KEYS, ORGN, PAD, LEAD, PLCK, STAB, FX, INIT), then your user presets. Each engine has an INIT sound: INIT ACID, INIT JUNO, INIT ELEMNT (Elements), INIT PLAITS. **Tap SAVE** for its categories, one a press: **PROJECT** (the live project and the bank: KNOB 1 KEEP, KNOB 2 SWAP, KNOB 4 NEW; [section 8](#8-patterns-a-to-d-recording-and-saving)), **PRESETS** (KNOB 1 the sound, KNOB 2 the engine; -/+ the sound before / after, a single tap waiting 0.3 seconds so a double tap loads nothing), **USER** (KNOB 1 SLOT 1 to 32, KNOB 2 LOAD, KNOB 3 ERASE, KNOB 4 SAVE; -/+ the slot), **KITS** (your drum kits, [section 5](#5-drum-the-drums)), **PATTERNS** (store A to D, [section 8](#8-patterns-a-to-d-recording-and-saving)), **TOOLS** (KNOB 1 CLEAR clears the pattern, KNOB 2 INIT resets the sound). Each asks: turn it, then hold SAVE until the ring fills.
 
 ### Key, scale and chords (ARP, then KEY)
 
@@ -564,7 +564,7 @@ The kinds are the 16 slots every kit shares: KICK, KICK 2, SNARE, CLAP, HAT, OPE
 
 PERFORM works the way the MPC's pad effects do: each key is one effect on the whole mix, on while you hold it; several play at once; a latch keeps one on; the four knobs set the last pad you pressed. It is Ben's set (23 Nov, 14:13: "If you could play all those mutes and fx in one place that would be a power house for keeping beats varied in daft punk style drops"): the effects on the white keys, the mutes and four extras on the black keys.
 
-**In and out.** Hold **FX**: PERFORM shows while you hold it and the keys are pads. Let go and the keys play notes again. Hold FX for about 0.7 seconds untouched and let go, and it stays open (LOCK on the line under the header); tap FX again or any page button to leave. Tapped, FX opens this voice's own effects first (INS), then SENDS, SLICER, the whole mix's MIX pages and STUT. PLAY and REC work while it is open. Pads never play or record notes.
+**In and out.** Hold **FX**: PERFORM shows while you hold it and the keys are pads. Let go and the keys play notes again. Hold FX for about 0.9 seconds untouched and let go, and it stays open (LOCK on the line under the header); tap FX again or any page button to leave. Tapped, FX opens this voice's own effects first (INS), then SENDS, SLICER, the whole mix's MIX pages and STUT. PLAY and REC work while it is open. Pads never play or record notes.
 
 **The pad map**, as the screen draws it (Ben, 23 Nov 2026, 22:07: "Group them by type into columns as much as possible. With the exception of the black keys which make sense being a row"). Under the line with the last pad's name, the eleven black keys sit on **one row**, in key order, as the black keys sit above the white ones; their names are short so they all fit. Under them, the sixteen white keys are **four columns of four**, one kind of effect in each, with its name over the column. The keys run **top to bottom** in a column, as on the drum grid: column 1 is keys 1 to 4, column 2 keys 5 to 8, and so on. Each pad's key is fixed; the grid is only how the screen draws them.
 
@@ -820,14 +820,14 @@ Tap **GLO** for its categories, one a press: **GLOBAL**, **SYSTEM**, **MIDI** (S
 | **MIDI** | CH1 | CH2 | CH3 | CH4 |
 | **MIDI 2** | IN | OTHER | OUT | BEND |
 | **MIDI 3** | KNOBS | **LEARN** (MIDI LEARN on / off) | **CLEAR** (forget every learned CC: turn right, HOLD SAVE: CLEAR LEARN, hold SAVE until the ring fills; it shows how many CCs are learned and is grey when there are none) | |
-| **SCREEN** (DEVICE) | COLOUR (GREEN, AMBER, CYAN, RED, MONO; the palette's colours shown) | ZOOM | | |
+| **SCREEN** (DEVICE) | COLOUR (GREEN, AMBER, CYAN, RED, MONO; the palette's colours shown) | ZOOM | SAVER (30S, OFF) | |
 | **LIGHTS** (DEVICE) | DISCO | LIGHTS | KEYS | NOTES |
 | **AUDIO** (DEVICE) | LOWCUT | USB (MIX, FULL, STEMS) | SERIAL | |
 | **TOOLS** (DEVICE) | CALIB (the hardware calibration: turn right) | ABOUT (turn right) | | |
 
 ### The mixer (hold GLO)
 
-Hold **GLO** for the mixer (hold it 0.7 seconds untouched and let go to keep it). It is one map, whichever voice is selected (Ben, 14:19: "This global screen is kind of hard to figure out ... What voice is the keys?"): the **16 white keys are the 16 drum sounds**, the black keys **F#3 G#3 A#3 C#4 are voice 1, 2, 3 and the drums**.
+Hold **GLO** for the mixer (hold it 0.9 seconds untouched and let go to keep it). It is one map, whichever voice is selected (Ben, 14:19: "This global screen is kind of hard to figure out ... What voice is the keys?"): the **16 white keys are the 16 drum sounds**, the black keys **F#3 G#3 A#3 C#4 are voice 1, 2, 3 and the drums**.
 
 The 16 tiles are the drum grid (Ben, 21:10: "make notes 1-4 mute the drum voices in the left column, 5-8 ... column 2, 9-12 ... column 3 and 13-16 ... the right hand column"), each key down its column, top to bottom:
 
@@ -880,7 +880,7 @@ GLO's last category, **DEVICE** (tap GLO until it shows). Its four pages are nor
 
 | Page | Knobs |
 | --- | --- |
-| **SCREEN** | COLOUR (the palette, its colours shown), ZOOM |
+| **SCREEN** | COLOUR (the palette, its colours shown), ZOOM, SAVER (30S: the screensaver comes on by itself after 30 seconds without a knob or button; OFF: never) |
 | **LIGHTS** | DISCO, LIGHTS, KEYS (OFF, C, WHITE, ALL), NOTES |
 | **AUDIO** | LOWCUT (the speaker's), USB (USB audio: MIX, FULL, STEMS), SERIAL (USB serial) |
 | **TOOLS** | CALIB (the hardware calibration), ABOUT |
@@ -924,14 +924,18 @@ Every button and key has an LED with three levels: **lit**, a **glow** (about a 
 | the LIGHTS and KEYS backlight (GLO > DEVICE) | at most LOW | as set | as set; every button's backlight HIGH |
 | the keys dancing: every voice's notes, the drum hits, the step running along the white keys, the mix's level up from the lowest key | off | off | on (nothing held, keys playing notes) |
 | HOME's FLOW band | stands still | flows | flows |
-| the screensavers | only when opened | only when opened | open by themselves after a minute untouched on HOME while playing |
+| the screensavers | opened, or after 30 s untouched (SAVER) | opened, or after 30 s untouched (SAVER) | the same, and after a minute untouched on HOME while playing |
 | the boot screen (3 s) | as always | as always | as always |
 
 DISCO is a ceiling over LIGHTS, KEYS and NOTES: they still set what they set, but QUIET holds the backlight at LOW at most and turns NOTES off whatever it says (the NOTES row is grey then). **QUIET also dims the screen** (Ben's answer): everything on it is drawn at about half its light (9/16), still readable; NORMAL and SHOW bring it back. The FM-1's screen light itself is on or off only (a plain switch line in its wiring), so the dimming is done in the picture; it does not save battery.
 
 ### Screensavers
 
-The screensaver is HOME's second category: on HOME tap **HOME** again (the **>** after the deck's FLOW band): one of the five opens, picked at random, never the one shown last, with a small grey caption for a couple of seconds ("1/5 FLOW   SEL: NEXT"). **SEL** goes to the next one: **FLOW**, **EYES**, **DESERT**, **THIRD EYE**, **BEACH**, each driven by the four voices' levels in their colours. **BEACH** is the four characters on a tropical beach by a trippy ocean: while the song plays each dances on the beat as long as its own voice sounds (the crocodile with the drums) and hops on its notes; otherwise they sway gently. With DISCO on QUIET the beach stands still. HOME again is HOME; any other page button closes it. Nothing is drawn across them as a line; once in a long while (about every half minute at most, a kick very rarely) a few rows slip sideways for a moment. At power-on a boot screen of about 3 seconds shows one of the five at random, a different one each time, with PHE and BUS in black (over BEACH: its sea and sky, without the characters); any key skips it.
+The screensaver is HOME's second category: on HOME tap **HOME** again (the **>** after the deck's FLOW band): one of the five opens, picked at random, never the one shown last, with a small grey caption for a couple of seconds ("1/5 FLOW   SEL: NEXT"). **SEL** goes to the next one: **FLOW**, **EYES**, **DESERT**, **THIRD EYE**, **BEACH**, each driven by the four voices' levels in their colours. **BEACH** is the four characters on a tropical beach by a trippy ocean: while the song plays each dances on the beat as long as its own voice sounds (the crocodile with the drums) and hops on its notes; otherwise they sway gently. With DISCO on QUIET the beach stands still. HOME again is HOME, or, when HOME brought you here from another page or from a layer kept open (two or three taps of HOME with nothing else touched in between), the screensaver is drawn over where you were and HOME takes it away: the same page, the keys' mode and the layer kept open. Any other page button closes it. Nothing is drawn across them as a line; once in a long while (about every half minute at most, a kick very rarely) a few rows slip sideways for a moment. At power-on a boot screen of about 3 seconds shows one of the five at random, a different one each time, with PHE and BUS in black (over BEACH: its sea and sky, without the characters); any key skips it.
+
+**The keys stay live.** Under the screensaver the keys do what they did on the page underneath: PERFORM's pads (and its black-key mutes) when PERFORM is kept open, the mixer's mutes, notes, the drums' pads, CHROMATIC. The screen shows only the picture. On the steps (a voice's GRID, the drum screen, the STUTTER lane) the keys play notes instead, so a pattern is never changed out of sight; the steps are back when the screensaver goes. EDIT and SAVE kept open are not carried under it (their keys erase and store).
+
+**By itself after 30 seconds.** With GLO > DEVICE > SCREEN > SAVER on 30S (the default), the screensaver fades up by itself after 30 seconds without a knob (MASTER too), OCT- / OCT+ or a panel button. Playing the keys, MIDI and the music playing do not count. It comes over whatever page you are on, and the keys stay live as above. Any knob, OCT- / OCT+ or panel button wakes it, back to exactly the page you were on, and that touch only wakes it (it changes nothing). **PLAY** and **REC** work as always and do not wake it. It does not come on while a question or a message is on screen, while recording, armed or in STEP REC, while a step or a button is held, during the boot screen, or with EDIT or SAVE kept open. SAVER on OFF: only HOME opens it.
 
 ### MIDI
 
@@ -989,7 +993,7 @@ The four ways ([section 2](#2-the-controls-and-the-screen)): a labelled button (
 | OCT- with a thing held | remove it: a step, its locks, a key's note or a drum sound's hits from the pattern, the held pads' latches; with EDIT held the voice (asks) |
 | OCT+ with the thing held | latch it (PERFORM pads, the lane's repeats; the FILL: SEQ + PLAY + OCT+); on the mixer, OCT+ held with a key: solo it ("plus = only this") |
 | hold a button | its layer: a performance layer or a shortcut; with OCT- / OCT+ its minus and plus; with MASTER its pair |
-| hold a layer button 0.7 s, untouched, let go | keep the layer open (LOCK), every layer |
+| hold a layer button 0.9 s, untouched, let go | keep the layer open (LOCK), every layer |
 | hold SAVE (a question showing) | yes: the ring fills, it is done |
 | hold a step + a page button / SEL + a knob | the lock view, a lock on that page: the only three-control gesture (Ben's Rytm lock) |
 | a black key | its job only where drawn in the strip; elsewhere a note or nothing |
@@ -1021,7 +1025,7 @@ The four ways ([section 2](#2-the-controls-and-the-screen)): a labelled button (
 | tap PLAY | start or stop (with SEQ held: the FILL) |
 | tap REC | record or arm (stopped, on a synth voice's steps: STEP REC) |
 | hold REC | nothing more |
-| tap HOME | HOME; on HOME the screensaver; on the screensaver HOME |
+| tap HOME | HOME; on HOME the screensaver; on the screensaver HOME, or where HOME's taps began (the page, the keys' mode, a layer kept open, live under it) |
 | hold HOME | nothing (the FM-1's settings are GLO > DEVICE) |
 | tap EDIT, ENV, LFO, FX, SEQ, ARP, GLO, SAVE | that button's categories, one a press (the button map, section 2) |
 | tap SEL | the next page |
@@ -1095,7 +1099,7 @@ The four ways ([section 2](#2-the-controls-and-the-screen)): a labelled button (
 | KNOB 1 to 4 | the last pad's knobs |
 | MASTER | FX MIX |
 | FX (kept open), HOME, any page button | leave (latches play on) |
-| hold FX 0.7 s untouched | keep it open |
+| hold FX 0.9 s untouched | keep it open |
 | REC while playing | record the pads into the lane |
 
 ### Layers
@@ -1112,7 +1116,7 @@ The four ways ([section 2](#2-the-controls-and-the-screen)): a labelled button (
 | ENV, LFO (a synth sound page) | KNOB 1 to 4 / SEL / OCT- | the source's amount onto the knob (MAP) / the other LFO, envelope / remove its mappings on the page |
 | any (a layer, a step, a key) | another button | lit: does something with it; dark: nothing (pressed, ignored) |
 | SEL, HOME, REC | | nothing |
-| any | hold 0.7 s untouched, let go | keep it open (LOCK) |
+| any | hold 0.9 s untouched, let go | keep it open (LOCK) |
 
 ### Screensaver, ABOUT, power-on
 
@@ -1120,6 +1124,7 @@ The four ways ([section 2](#2-the-controls-and-the-screen)): a labelled button (
 | --- | --- |
 | OCT- (ABOUT) | back to TOOLS; another button closes it and does its own job |
 | SEL (screensaver) | the next one |
+| any knob, OCT, a panel button (the screensaver that came by itself) | wakes it, nothing more; PLAY and REC as always |
 | hold OCT- while switching on | USB rescue |
 | hold OCT- and OCT+ while switching on | hardware calibration (also GLO > DEVICE > TOOLS > CALIB) |
 | hold OCT- and OCT+ 5 s, stopped | update mode (UBOOT) |
@@ -1141,7 +1146,7 @@ The four ways ([section 2](#2-the-controls-and-the-screen)): a labelled button (
 ## 13. Known limits
 
 - **Nothing has been measured on a real FM-1.** Sound, timing, the processor's headroom and the screen's speed are unknown. Everything here comes from the code and the host tests.
-- **PHEBUS_ARENA_T12** (a setting of the device build only): voices 1 and 2 have less memory for an oscillator than voice 3. On the FM-1 itself, six Types (6-OP A, B, C, STRING, SPEECH, PARTICLE) play on voice 3 only; on voices 1 and 2 they are silent and the OSC page says NOT ON THIS VOICE. The simulator has no such limit.
+- **PHEBUS_ARENA_T12** (a setting of the device build only): voices 1 and 2 have less memory for an oscillator than voice 3. On the FM-1 itself, six Types (6-OP A, B, C, STRING, SPEECH, PARTICLE) play on voice 3 only: SELECT skips them on voices 1 and 2 (a project or user preset that already has one there keeps it, silent, and the OSC page says NOT ON THIS VOICE). Their sounds (DX BANK A, B, C, KS GUITAR, KS HARP, SPEECH, ROBOT WORDS, PARTICLES, DROPLETS) are in voice 3's PRESETS list only. The simulator has no such limit.
 - **Polyphony**: eight notes shared by the three synth voices; JUNO up to six; ACID and the heavy Types one.
 - **No velocity or pressure on the keys**: they are plain switches. Set the drums' velocity on TRIG (KNOB 1 with nothing held: the keys and new hits; a step held: its VEL), or play PHEBUS from the MPC's pads over MIDI.
 - **The PERFORM time effects and the STUTTER lane are mono** (16-bit, 12 dB of headroom kept); the buffer is 0.74 seconds, and below about 84 BPM a quarter-note loop is cut to 0.72 seconds.
@@ -1160,7 +1165,7 @@ Do these in order, before and after the first flash. Flashing is a normal step: 
 2. **Build** PHEBUS with the JieLi toolchain and check the build's report: the image, `.data+.bss` and the pool must fit, with the pool's 8 KiB rule met.
 3. **Install**, then check the boot screen, the USB rescue (hold OCT- at power-on) and the hardware calibration (GLO > DEVICE > TOOLS > CALIB).
 4. **Note the flash chip.** With GLO > DEVICE > AUDIO > USB SERIAL on (it takes effect at the next start), the serial console's `status` names the chip and counts its slow writes (`FLASH: UC25HQ80 LATE 0 (max 0 ms)`). Save a few times and check again: LATE above 0 means the slower chip at work, so note the time it shows.
-5. **Listen**: each Type on each voice (on voices 1 and 2, the six Types above should say NOT ON THIS VOICE), the filter against a 303 and an SH-101, the 606 kit.
+5. **Listen**: each Type on each voice (on voices 1 and 2, SELECT should skip the six Types above), the filter against a 303 and an SH-101, the 606 kit.
 6. **Load**: the default mix with a six-note chord on voice 2, three heavy Types at once, five PERFORM pads stacked. Watch GLO > SYS, KNOB 4 (CPU) and listen for dropouts.
 7. **Timing**: drum nudges and retrigs, the MIDI clock to and from the MPC Sample, the STUTTER lane's 1/2 and 1/1 replays.
 8. **Saving**: that an autosave never stalls the screen or the sound, that the -60 dB silence threshold suits the real noise floor, patterns A to D across a power cycle, KEEP and SWAP and a power cycle after each, a kit saved while playing (the audio stops for the write), the backup page against the new firmware. Every project is written to two copies, so a failed save loses only that save, never the copy before it.
@@ -1217,7 +1222,7 @@ Credits: see the [README](README.md#credits).
 | **GATE** | how long a synth step sounds, as a share of the step: the pattern's GATE, on SEQ's PATTERN page and on KNOB 3 while SEQ is held. The drums have none |
 | **PROJECT** | the live work (all patterns, kit, lane and sounds) and the bank beside it: SAVE's first category, tab PROJ |
 | **STUT** | FX's last category, the STUTTER lane (tab STUT, tag MIX); also HOME's KNOB 3 on/off |
-| **screensaver** | HOME's second category: FLOW, EYES, DESERT, THIRD EYE, BEACH. One opens at random (tap HOME again), SEL goes to the next; it also opens by itself after a minute untouched on HOME while playing |
+| **screensaver** | HOME's second category: FLOW, EYES, DESERT, THIRD EYE, BEACH. One opens at random (tap HOME again), SEL goes to the next; it also fades up by itself after 30 seconds without a knob or button (GLO > DEVICE > SCREEN > SAVER), the keys live under it |
 | **STUTTER lane** | the whole mix's stutter sequence, a part that plays no notes: FX's last category **STUT** (tag MIX, title STUTTER); on/off on HOME's KNOB 3 STUT |
 | **pattern** | one of A to D: all four voices' sounds and steps, the kit and the lane. SEQ plays them, SAVE stores them |
 | **kit** | the drum voice's 16 slots, the project's own; HOME names the kit you loaded, CUSTOM once a slot differs. Your kits: SAVE > KITS (MY KIT 1 to 6) |

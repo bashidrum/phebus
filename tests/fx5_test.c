@@ -114,7 +114,7 @@ static void t_defaults(void)
 {
     uint32_t k, i, ok = 1;
     host_tracks_init();                                 /* (power-on and NEW: every parameter its default, main.c) */
-    host_preset(&trk[0], ENGI_ACID, ACID_INIT);         /* (the plain starts: ACID INIT, JUNO INIT, PLAITS INIT) */
+    host_preset(&trk[0], ENGI_ACID, ACID_INIT);         /* (the plain starts: INIT ACID, INIT JUNO, INIT PLAITS) */
     host_preset(&trk[1], ENGI_JUNO, JUNO_INIT);
     host_preset(&trk[2], ENGI_PRISM, PRISM_INIT);
     for (i = 0; i < NPART; i++) {

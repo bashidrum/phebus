@@ -174,6 +174,12 @@ static uint32_t layer_now(void)
  * (KB_GRID events of lk_q, ui_grid.c grid_key) and play nothing */
 #define KB_GRID LY_COUNT
 static volatile uint8_t kb_grid;
+/* (Ben, 26 Nov 2026, 19:40) the screensaver (ui_draw.c vis_on, a bit each): on; drawn OVER the page under it (that page, its
+ * keys and a layer kept open stay as they were: the keys stay live); AUTO, the one 30 s of no knob, OCT or panel button
+ * opened (ui_input.c saver_tick: any of them only wakes it). Read here: an OCT- that wakes it erases nothing */
+static uint8_t vis_on;
+#define VIS_OVER 2u
+#define VIS_AUTO 4u
 /* (wave 10, Ben: black keys "Only live when drawn") the chord modifiers (CHORD+, below) live only where the screen draws them
  * (ARP's KEY pages: the UI sets it every frame); elsewhere a black key in chord mode does nothing */
 static volatile uint8_t chord_mods_drawn;
@@ -1713,9 +1719,9 @@ static void keyboard_block(void)
 {
     uint32_t cur = fm1_in.notes, ch = cur ^ kb_prev, k, r;
     static uint32_t oct_prev;
-    uint32_t ob = fm1_in.buttons & dyn_bit[0];
+    uint32_t ob = fm1_in.buttons & dyn_bit[0] & ~ly_eatm;    /* (an OCT- that woke the screensaver: eaten while held) */
     audition_block();
-    if (ob && !oct_prev && layer_now() == LY_PLAY && !kb_grid && !sr_on)
+    if (ob && !oct_prev && layer_now() == LY_PLAY && !kb_grid && !sr_on && !(vis_on & VIS_AUTO))
         oct_erase(song.sel % NTRK);
     oct_prev = ob;
     if (er_mute && layer_now() != LY_EDIT)
@@ -2511,8 +2517,12 @@ static void midi_cc_set(track_t *t, uint32_t id, uint32_t value)
 {
     const param_desc_t *d = is_drum(t) && id == P_E0 ? &DRUM_KIT_DESC
                             : id >= P_E0 && id <= P_E7 ? &ENGINES[t->eng_req % NENGINES]->edit[(id - P_E0) & 7u] : &TP[id % P_COUNT];
+    int32_t v = d->min + ((int32_t)(value & 127u) * (d->max - d->min) + 63) / 127;
+    if (id == P_E0 && !is_drum(t) && t->eng_req % NENGINES == ENGI_PRISM && !prism_fits(t, (uint32_t)v))
+        return;                                         /* (Ben, 26 Nov 2026: PLAITS' MODEL a CC asks for that does not fit
+                                                         * the voice (vtype.c): passed over, the one it plays stays) */
     if (d->max > d->min)
-        t->p[id % P_COUNT] = (int16_t)(d->min + ((int32_t)(value & 127u) * (d->max - d->min) + 63) / 127);
+        t->p[id % P_COUNT] = (int16_t)v;
     if ((id == P_X1TYPE || id == P_X2TYPE || id == P_X3TYPE) && xt_send(t->p[id]))
         t->p[id] = XT_OFF;                              /* (wave 8: the old send types are no slot types) */
 }

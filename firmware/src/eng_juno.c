@@ -108,7 +108,7 @@ static const preset_t JUNO_PRESETS[] = {
     /* (PHEBUS, Ben 21 Nov 2026: "just a plain sawtooth is fine for the bass, chords, and lead") the power-on and NEW
      * sound of tracks 1 and 2: the bare saw, filter open, no envelope on it, no chorus, every send 0. Last, so the
      * other presets keep their numbers and level trims */
-    {"INIT", {0, 0, 0, 0, 127, 0, 0, 0}, {0, 0, 127, 10}, 0, 0, FX(0, 0, 0, 0)},
+    {"INIT JUNO", {0, 0, 0, 0, 127, 0, 0, 0}, {0, 0, 127, 10}, 0, 0, FX(0, 0, 0, 0)},
 };
 #define JUNO_INIT (NELEM(JUNO_PRESETS) - 1u)
 

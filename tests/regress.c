@@ -923,9 +923,9 @@ int main(int argc, char **argv)
         cpu_parts[ncpu][NPART][0] = 1;
         j->parts = (const uint8_t (*)[3])cpu_parts[ncpu++];
         j->e = 0xFF;
-        j = add(J_CPU, "cpu/mix/plain_defaults_drums");        /* (PHEBUS, 21 Nov 2026) the power-on sounds: ACID INIT
-                                                                 * bass (was JUNO INIT until Ben's "ACID for bass"), JUNO
-                                                                 * INIT chords (6 notes, its most), PLAITS INIT lead, drums */
+        j = add(J_CPU, "cpu/mix/plain_defaults_drums");        /* (PHEBUS, 21 Nov 2026) the power-on sounds: INIT ACID
+                                                                 * bass (was INIT JUNO until Ben's "ACID for bass"), INIT
+                                                                 * JUNO chords (6 notes, its most), INIT PLAITS lead, drums */
         memset(cpu_parts[ncpu], 0, sizeof cpu_parts[ncpu]);
         cpu_parts[ncpu][0][0] = ENGI_ACID, cpu_parts[ncpu][0][1] = ACID_INIT, cpu_parts[ncpu][0][2] = 1;
         cpu_parts[ncpu][1][0] = ENGI_JUNO, cpu_parts[ncpu][1][1] = JUNO_INIT, cpu_parts[ncpu][1][2] = 6;

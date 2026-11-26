@@ -54,23 +54,30 @@ static void panel_led(uint32_t label, int on) { fm1_led_key(panel.btn[label], on
 
 /* steps of a role, + = clockwise */
 static uint32_t ui_input_ms;                    /* the last button, key or knob turn (ui_input.c; autosave) */
+static uint32_t home_ret;                       /* (Ben, 26 Nov 2026) where leaving HOME's screensaver goes back to, taken at the
+                                                 * first HOME of a run of HOME presses: 0 none; bit 0 set, 1 ui.home, 2 the
+                                                 * STUTTER lane's screen, 3..4 drum_keys, 8..15 ui.page, 16..19 the layer kept
+                                                 * open. Anything else touched (a button, a key, a knob) drops it (ui_nav.c) */
 /* the knobs (roles, bit per EN_*) not to be read again in this UI pass (ui_input: a layer took them, #102 of
  * Felucca): panel_enc returns 0 and leaves their detents for the next pass */
 static uint32_t enc_hold;
+static void knob_touched(int32_t phys);                /* (ui_lights.c: a knob turned; phys: the panel's own, not MIDI's) */
 static int32_t panel_enc(uint32_t role)
 {
-    int32_t s;
+    int32_t s, phys;
     if ((enc_hold >> role) & 1u)
         return 0;
-    s = fm1_enc_take(panel.enc[role]) * panel.dir[role];
+    s = phys = fm1_enc_take(panel.enc[role]) * panel.dir[role];
     if (role < NE && midi_enc[role]) {                  /* a MIDI controller's knob as this rotary (seq.c, KNOBS PANEL) */
         fm1_irq_off();
         s += midi_enc[role];
         midi_enc[role] = 0;
         fm1_irq_on();
     }
-    if (s)
-        ui_input_ms = fm1_ms;                      /* a knob turning is not idle either: autosave waits */
+    if (s) {
+        ui_input_ms = fm1_ms, home_ret = 0;        /* a knob turning is not idle either: autosave waits */
+        knob_touched(phys);
+    }
     return s;
 }
 
@@ -80,7 +87,8 @@ struct { uint32_t magic, palette, lowcut, zoom; } settings __attribute__((sectio
 
 /* the lights (menu LIGHTS / KEYS / NOTES), for playing in the dark: kept in flash with the settings
  * (project.c persist_t.lights), read at every boot; not in .noinit, so nothing there moves. The same
- * word keeps SYNC and the REC screen's START (seq.c rec_count; bit 9 was KARMA's MODE, free take: written 0, ignored) */
+ * word keeps SYNC and the REC screen's START (seq.c rec_count; bit 9 was KARMA's MODE, free take: written 0, ignored) and, in
+ * LIGHTS' spare top bit 3, SCREEN > SAVER OFF (Ben, 26 Nov 2026) */
 enum { LIGHTS_OFF, LIGHTS_LOW, LIGHTS_MID, LIGHTS_HIGH, LIGHTS_N };
 enum { KEYS_OFF, KEYS_C, KEYS_WHITE, KEYS_ALL, KEYS_N };   /* (ALL: SLOOP 2.4; an older SLOOP reads it as OFF) */
 static uint8_t lights_lvl, lights_keys;
@@ -111,9 +119,13 @@ static uint8_t usb_stems_set;                   /* menu USB AUDIO = STEMS: the 6
 #endif
 #define VIS_N 5u                                /* the screensavers: FLOW, EYES, DESERT, THIRD EYE, BEACH (ui_vis.c) */
 static uint8_t vis_style;                       /* the screensaver shown, 0..VIS_N-1 (ui_vis.c) */
+static uint32_t saver_off_get(void);            /* (Ben, 26 Nov 2026) GLO > DEVICE > SCREEN > SAVER OFF: bit 3 (ui_input.c) */
+static void saver_off_set(uint32_t off);
 static uint32_t lights_word(void)
 {
     return (uint32_t)lights_lvl | (uint32_t)lights_keys << 4 | (uint32_t)(lights_notes != 0u) << 8 |
+           saver_off_get() << 3 |                                                      /* SAVER OFF: LIGHTS' spare top bit
+                                                * (four levels: 0 in every older word, so 30 S) */
            (uint32_t)(rec_count != 0u) << 10 | (uint32_t)(usb_full != 0u) << 11 |
            (uint32_t)(lights_sync % 3u) << 12 | (uint32_t)(lights_mout != 0u) << 14 | (uint32_t)(lights_min == 1u) << 15 |
            (uint32_t)(usb_serial != 0u) << 16 | (uint32_t)(vis_style % VIS_N) << 17 |
@@ -124,7 +136,8 @@ static uint32_t lights_word(void)
 }
 static void lights_from_word(uint32_t w)
 {
-    lights_lvl = (uint8_t)((w & 15u) < LIGHTS_N ? (w & 15u) : LIGHTS_OFF);
+    lights_lvl = (uint8_t)((w & 7u) < LIGHTS_N ? (w & 7u) : LIGHTS_OFF);
+    saver_off_set((w >> 3) & 1u);
     lights_keys = (uint8_t)(((w >> 4) & 15u) < KEYS_N ? ((w >> 4) & 15u) : KEYS_OFF);
     lights_notes = (uint8_t)((w >> 8) & 1u);
     disco = (uint8_t)(((w >> 30) ^ 1u) & 3u);

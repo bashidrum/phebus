@@ -12,7 +12,8 @@ static const char *const LIGHTS_NAME[LIGHTS_N] = {"OFF", "LOW", "MID", "HIGH"}; 
 static const char *const KEYS_NAME[KEYS_N] = {"OFF", "C", "WHITE", "ALL"};   /* keys lit too, at the LIGHTS level (C: the C
                                                          * keys; review V2: six characters at most) */
 static const char *const PAL_NAME[] = {"GREEN", "AMBER", "CYAN", "RED", "MONO"};   /* (gfx.c PALETTES, in order) */
-static const char *const USB_NAME[] = {"MIX", "FULL", "STEMS"};   /* (USB AUDIO: the whole mix (was MASTER), every voice, STEMS) */
+static const char *const USB_NAME[] = {"MIX", "FULL", "STEMS"};
+static const char *const SAVER_NAME[] = {"OFF", "30S"};   /* (Ben, 26 Nov 2026) the screensaver by itself: after 30 s, or never */   /* (USB AUDIO: the whole mix (was MASTER), every voice, STEMS) */
 _Static_assert(sizeof PAL_NAME / sizeof PAL_NAME[0] == NPALETTES, "a name for each palette");
 
 /* knob id's description and its value now (in vtype_shown, params.c) */
@@ -25,6 +26,7 @@ static const param_desc_t *dev_desc(uint32_t id, int16_t **valp)
         [V_LOWCUT - V_DEV0] = PE("LOWCUT", N_ONOFF, 0), [V_USB - V_DEV0] = PE("USB", USB_NAME, 0),
         [V_SERIAL - V_DEV0] = PE("SERIAL", N_ONOFF, 0), [V_CALIB - V_DEV0] = PE("CALIB", N_GO, 0),
         [V_ABOUT - V_DEV0] = PE("ABOUT", N_GO, 0), [V_LCLEAR - V_DEV0] = PE("CLEAR", N_GO, 0),
+        [V_SAVER - V_DEV0] = PE("SAVER", SAVER_NAME, 1),
     };
     int32_t v = 0;
     switch (id) {
@@ -37,6 +39,7 @@ static const param_desc_t *dev_desc(uint32_t id, int16_t **valp)
     case V_LOWCUT: v = settings.lowcut != 0; break;
     case V_USB: v = usb_stems_set ? 2 : usb_full ? 1 : 0; break;
     case V_SERIAL: v = usb_serial != 0; break;
+    case V_SAVER: v = !ui.saver_off; break;
     default: break;                                    /* (CALIB, ABOUT, CLEAR: actions, "--") */
     }
     vtype_shown = (int16_t)v;
@@ -96,6 +99,10 @@ static void dev_edit(uint32_t id, int32_t s)
             ui_message("USB AUDIO: AT THE NEXT START");
         break;
     }
+    case V_SAVER:
+        ui.saver_off = (uint8_t)(s < 0);
+        ui.idle_t0 = fm1_ms;
+        break;
     case V_SERIAL:
         usb_serial = (uint8_t)(s > 0);
         if (dev_restart(V_SERIAL))

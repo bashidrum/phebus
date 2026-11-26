@@ -103,7 +103,7 @@ static const preset_t ACID_PRESETS[] = {
      * movement so it speaks") the power-on and NEW sound of track 1: SAW, the filter part open, modest RES, a moderate
      * ENVMOD and DECAY (it speaks, it does not squelch), no ACC, no DRIVE, every send 0. Last, so the other presets keep
      * their numbers and level trims */
-    {"INIT", {0, 45, 45, 55, 55, 0, 0, 21}, {0, 0, 127, 6}, 0, 1, FX(0, 0, 0, 0)},
+    {"INIT ACID", {0, 45, 45, 55, 55, 0, 0, 21}, {0, 0, 127, 6}, 0, 1, FX(0, 0, 0, 0)},
 };
 #define ACID_INIT (NELEM(ACID_PRESETS) - 1u)
 

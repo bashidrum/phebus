@@ -45,13 +45,18 @@ static uint32_t sel_target(const page_t **pg, uint32_t *id)
     return SK_PAGE;
 }
 
-/* the oscillator's TYPE a detent (vtype.c), as KNOB 1 turned it before wave 9 */
+/* the oscillator's TYPE a detent (vtype.c), as KNOB 1 turned it before wave 9. (Ben, 26 Nov 2026, picker "SELECT skips them on
+ * voices 1 and 2") past the Types the voice cannot play (vtype_fits: PLAITS' biggest models on the device's voices 1 and 2);
+ * none further that it can: it stays. A Type it already has that does not fit (a project, a user preset) stays as it is, NOT ON
+ * THIS VOICE, until SELECT turns */
 static void sel_vtype(int32_t steps)
 {
-    int32_t ty = (int32_t)vtype_of(TSEL);
-    ty = clamp((ty < (int32_t)NVTYPE ? ty : 0) + (steps > 0 ? 1 : -1), 0, (int32_t)NVTYPE - 1);
-    if ((uint32_t)ty != vtype_of(TSEL))
-        vtype_set(TSEL, (uint32_t)ty);
+    int32_t ty = (int32_t)vtype_of(TSEL), to, d = steps > 0 ? 1 : -1;
+    ty = ty < (int32_t)NVTYPE ? ty : 0;
+    for (to = ty + d; to >= 0 && to < (int32_t)NVTYPE && !vtype_fits(TSEL, (uint32_t)to); to += d)
+        ;
+    if (to >= 0 && to < (int32_t)NVTYPE && (uint32_t)to != vtype_of(TSEL))
+        vtype_set(TSEL, (uint32_t)to);
 }
 /* an FX slot's TYPE a detent: past the FLANGER when another slot has it and past the old send types; a type picked starts at
  * its own settings (wave 5, wave 8: as KNOB 1 did) */

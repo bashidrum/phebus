@@ -30,15 +30,19 @@ static void map_chip(uint32_t l)                        /* (wave 11) mapping: MA
         hdr_mchip = m.chip, hdr_mcol = m.col, hdr_mratio = (m.v - m.lo) * 1000 / (m.hi - m.lo);
 }
 /* (wave 8, Ben 22 Nov 2026: "keep them few and consistent") THE TIMES, all of them, in one place (GUIDE.md section 2):
- *   TAP_MS         a press shorter than this, nothing else touched: a tap (a button's pages)
- *   SHOW_MS        a layer shows after this, so a tap does not flash it
- *   LONG_MS        the long press: a layer button let go after it, untouched, stays open; HOME held this long opens the
- *                  menu; REC held this long becomes "clear the voice"
- *   HOLD_CLEAR_MS  the ring of the confirm: REC held this long more (or, with a question showing, this long from its press)
+ *   TAP_MS         a press let go before this, nothing else touched (no knob, key, SEL or other button): a tap (a
+ *                  button's pages), always, whatever the screen began to show
+ *   SHOW_MS        an untouched press shows its layer (or hold to map's MAP view) after this; a knob, a key or SEL used
+ *                  while it is held shows it at once. The same as TAP_MS: a press at Ben's normal speed never flashes it
+ *   LONG_MS        the long press: a layer button let go after it, untouched, stays open (well past TAP_MS: a slow press
+ *                  never stays open by accident)
+ *   HOLD_CLEAR_MS  the ring of the confirm: SAVE held this long with a question showing
+ * (Ben, 26 Nov 2026, first install: "I have to give a short, sharp and decisive press, as opposed to my normal single press
+ * speed". Until then a press shown after 140 ms was no tap, so a normal press of 150 to 400 ms opened the hold screen.)
  * No action waits for a second press: nothing is reached by pressing twice quickly */
-#define TAP_MS 450u                                     /* a press shorter than this, untouched: a tap */
-#define SHOW_MS 140u                                    /* the layer shows after this (a tap does not flash it) */
-#define LONG_MS 700u                                    /* the long press */
+#define TAP_MS 400u                                     /* a press shorter than this, untouched: a tap */
+#define SHOW_MS 400u                                    /* an untouched press shows its layer after this */
+#define LONG_MS 900u                                    /* the long press (a layer stays open) */
 static uint8_t mix_pan;                                 /* (PHEBUS) the mixer's knobs are the pans (wave 13: its second page, SEL
                                                          * held GLO; wave 10 had a G#3 PAN key), until it closes */
 

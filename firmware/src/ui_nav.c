@@ -153,6 +153,7 @@ static uint32_t nav_cat(uint32_t *k, uint32_t *n)
     return c;
 }
 
+static void home_ret_go(void);                         /* (below) */
 /* category c, its k-th page (round), where the voice's pages are */
 static void nav_go(uint32_t c, uint32_t k)
 {
@@ -196,11 +197,23 @@ static void nav_go(uint32_t c, uint32_t k)
             dpg_go(drum_pg_last, drum_half[drum_pg_last % DPG_TABS]);
         ui.force = 1;
         return;
-    case CT_SAVER:
-        go_home();
+    case CT_SAVER: {
+        uint32_t over = vis_on & VIS_OVER;              /* (SEL's walk over a page: it stays over it) */
+        if (!over && home_ret) {                        /* (Ben, 26 Nov 2026) HOME's run: the picture over the page, the keys'
+                                                         * mode and the layer kept open the run began on; they stay live under
+                                                         * it ("I'd prefer if pads stayed live under the screensaver") */
+            home_ret_go();
+            if (ly_lock == LY_EDIT || ly_lock == LY_SAVE)
+                ly_lock = LY_PLAY;                      /* (their keys erase and store: not out of sight) */
+            over = VIS_OVER;
+        } else if (!over) {
+            go_home();
+        }
         vis_style = (uint8_t)(k % VIS_N);
         vis_open();
+        vis_on |= (uint8_t)over;
         return;
+    }
     case CT_HOME:
         go_home();
         return;
@@ -230,6 +243,32 @@ static void nav_go(uint32_t c, uint32_t k)
         page_go(idx[k % n]);
 }
 
+/* (Ben, 26 Nov 2026, first install: "When I double click the home button to bring up the screensaver, it put my synth back
+ * to playing notes, even when I was previously on the fx play mode. I'd rather it stay with whichever page you were just on")
+ * HOME's run: its first press (a tap that leaves a page for HOME, or the press that lets a kept-open layer go) takes the
+ * page, the keys' mode and the layer kept open (panel.c home_ret); the screensaver opened by HOME in the same run, nothing
+ * else touched in between, is drawn over exactly that (VIS_OVER: the keys and the pads stay live under it, Ben 19:40) and
+ * HOME leaves it there */
+static void home_ret_take(void)
+{
+    home_ret = 1u | (ui.home ? 2u : 0u) | (stl_view ? 4u : 0u) | (uint32_t)(drum_keys & 3u) << 3 | (uint32_t)ui.page << 8 |
+               (uint32_t)(ly_lock & 15u) << 16;
+}
+static void home_ret_go(void)
+{
+    uint32_t r = home_ret;
+    home_ret = 0;
+    vis_on = 0;
+    ui.menu = 0;
+    ui.page = (uint8_t)(r >> 8);
+    ui.home = (uint8_t)((r >> 1) & 1u);
+    song.seq_mode = !ui.home && cur_page()->fam == FAM_SEQ;
+    stl_view = (uint8_t)((r >> 2) & 1u);
+    drum_keys = (uint8_t)((r >> 3) & 3u);
+    ly_lock = (uint8_t)((r >> 16) & 15u);               /* (the layer kept open again: layers_input shows it) */
+    ui.force = 1;
+}
+
 /* (Ben's way 1) a labelled button: its group's first category; on it already, the next one, round */
 static void nav_button(uint32_t b)
 {
@@ -237,6 +276,15 @@ static void nav_button(uint32_t b)
     const uint8_t *g = nav_group(b, &ng);
     if (!ng)
         return;
+    if (b == B_HOME) {                                  /* (HOME's run: the screensaver goes back where the run began) */
+        if (c == CT_SAVER && (vis_on & VIS_OVER)) {     /* (it is over that page already: it goes, the page stays) */
+            vis_on = 0;
+            ui.force = 1;
+            return;
+        }
+        if (c != CT_HOME && !home_ret)
+            home_ret_take();
+    }
     if (is_drum(TSEL) && b == B_ARP && c == CT_CHROM) { /* (the drum voice's ARP: CHROMATIC; again: the keys are steps again) */
         drum_keys = DK_PLAY;
         ui.force = 1;

@@ -64,6 +64,19 @@ static uint32_t vtype_find(uint32_t e, uint32_t md)   /* (wave 5) .. of engine e
     return NVTYPE;
 }
 static uint32_t vtype_of(const track_t *t) { return vtype_find(t->eng_req % NENGINES, (uint32_t)t->p[P_E0]); }
+/* (Ben, 26 Nov 2026, first install, and 19:40 picker "SELECT skips them on voices 1 and 2") PLAITS' MODEL m plays on track t:
+ * its state fits the track's engine arena. On the device voices 1 and 2 have the smaller one (engines.c PHEBUS_ARENA_T12), so
+ * 6-OP A B C, STRING, SPEECH and PARTICLE play on voice 3 only; on the host every arena is whole. The one fit test: the
+ * PRESETS list (ui.c bank_ok), SELECT's Type walk (vtype_fits), MIDI's MODEL (seq.c midi_cc_set), NOT ON THIS VOICE */
+static int prism_fits(const track_t *t, uint32_t m)
+{
+    return m < PRM_PLX || m >= PRM_COUNT || plx_stride(m - PRM_PLX) <= eng_arena_size(t);
+}
+/* Type ty plays on track t (only PLAITS' biggest models may not) */
+static int vtype_fits(const track_t *t, uint32_t ty)
+{
+    return ty < NVTYPE && (VTYPES[ty].eng != ENGI_PRISM || prism_fits(t, VTYPES[ty].model));
+}
 /* the E index (0..7) of macro k (0..4) on track t, 0xFF: none */
 static uint32_t vtype_macro(const track_t *t, uint32_t k)
 {

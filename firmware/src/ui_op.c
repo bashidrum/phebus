@@ -1396,6 +1396,11 @@ static void op_home_body(void)
             uint16_t col = muted ? TE_G3 : TE_COL[i];
             char b[16];
             trk_short_name(i, b);
+            if (b[0] == 'I' && b[1] == 'N' && b[2] == 'I' && b[3] == 'T' && b[4] == ' ' && b[5]) {   /* (Ben, 26 Nov 2026: "Show just
+                                                         * the engine for an INIT": INIT JUNO reads JUNO here, whole) */
+                for (n = 0; (b[n] = b[n + 5u]) != 0; n++)
+                    ;
+            }
             if (muted || solo || rec)
                 room -= 12;
             for (n = str_len(b); n && text_w(&FONT_S, b) > room; n--)   /* (cut to its room: never into the next voice) */

@@ -47,10 +47,11 @@ static uint32_t hold_ctx(void)
         return HC_NONE;
     if (ui.ask || ui.hold_kind == 3u)
         return HC_ASK;
-    if (ly_held_now != LY_PLAY)
-        return HC_LY0 + ly_held_now;
-    if (kb_grid && (sg_held || (stl_held && stl_shown())))   /* (wave 14: a STUTTER lane step too) */
-        return HC_STEP;
+    if (ly_held_now != LY_PLAY && (ui.layer != LY_PLAY || map_vis))
+        return HC_LY0 + ly_held_now;                    /* (Ben, 26 Nov 2026: a tap flashes nothing. The hints light with the
+                                                         * hold screen: from SHOW_MS, or at once when a knob or key is used) */
+    if (kb_grid && (sg_held || (stl_held && stl_shown())) && (ui.step_vis & 1u))   /* (wave 14: a STUTTER lane step too) */
+        return HC_STEP;                                 /* (Ben, 26 Nov 2026: "Only after 0.4 s held": step_vis_tick) */
     if ((b & ob) && !(b & pb))
         return HC_OCTDN;
     if ((b & pb) && !(b & ob))
@@ -58,6 +59,30 @@ static uint32_t hold_ctx(void)
     if ((fm1_in.notes & ~keys_dead()) && !kb_grid && !sr_on && !rec_wait)
         return HC_KEY;
     return HC_NONE;
+}
+/* (Ben, 26 Nov 2026, first install: "when adding steps into the sequencer, ALL the white keys flash up white"; picker "Only
+ * after 0.4 s held") a step key held (the GRID's, the drum screen's, the STUTTER lane's): a tap that adds or removes a step
+ * changes that key's light only, in every DISCO; the other steps' hints (HC_STEP) light once it has been held SHOW_MS, or at
+ * once when a knob turns while it is held, as a layer button's hints do. ui.step_vis: bit 1 held since ui.step_t0, bit 0 lit */
+static void step_vis_tick(void)
+{
+    if (!(kb_grid && (sg_held || (stl_held && stl_shown())))) {
+        ui.step_vis = 0;
+        return;
+    }
+    if (!(ui.step_vis & 2u)) {
+        ui.step_vis |= 2u;
+        ui.step_t0 = (uint16_t)fm1_ms;
+    } else if ((uint16_t)((uint16_t)fm1_ms - ui.step_t0) >= SHOW_MS) {
+        ui.step_vis |= 1u;                              /* (checked every frame: the 16-bit clock never wraps unseen) */
+    }
+}
+static void knob_touched(int32_t phys)
+{
+    if (phys)
+        ui.idle_t0 = fm1_ms;                            /* (the screensaver's idle time: ui_input.c saver_tick) */
+    if (kb_grid && (sg_held || (stl_held && stl_shown())))
+        ui.step_vis |= 1u;
 }
 /* the keys play sounds here (no steps, no STEP REC): the drums' ghost / hard, a key's erase */
 static int keys_are_notes(void) { return !kb_grid && !sr_on && !ui.menu; }
@@ -197,7 +222,7 @@ static uint32_t black_keys(void)
 static void ui_leds(void)
 {
     uint8_t nl[FM1_NCOL] = {0}, dl[FM1_NCOL] = {0}, bl[FM1_NCOL] = {0};
-    uint32_t k, c, h = hold_ctx(), blink = (fm1_ms / 125u) & 1u, bgns = LIGHTS_NS[lights_lvl % LIGHTS_N], quiet = disco == DISCO_QUIET;
+    uint32_t k, c, h = (step_vis_tick(), hold_ctx()), blink = (fm1_ms / 125u) & 1u, bgns = LIGHTS_NS[lights_lvl % LIGHTS_N], quiet = disco == DISCO_QUIET;
     static uint8_t ready;
     if (!ready) {
         led_pos_init();
