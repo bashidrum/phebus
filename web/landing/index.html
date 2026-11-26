@@ -1,0 +1,322 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PHEBUS for the FM-1</title>
+<meta name="description" content="PHEBUS is free, open-source firmware for the M&#8209;VAVE FM-1: melodic voices that work like the Arturia MiniFreak, drums that work like the Elektron Analog Rytm and effect pads that work like the Akai MPC. Try it in your browser.">
+<meta property="og:title" content="PHEBUS for the FM-1">
+<meta property="og:description" content="Free firmware for the M&#8209;VAVE FM-1: MiniFreak-style voices, Rytm-style drums, MPC-style effect pads.">
+<meta property="og:image" content="img/home.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 fill=%22%230b0b10%22/%3E%3Crect x=%222%22 y=%222%22 width=%225%22 height=%225%22 fill=%22%238c76f0%22/%3E%3Crect x=%229%22 y=%222%22 width=%225%22 height=%225%22 fill=%22%2328a0f5%22/%3E%3Crect x=%222%22 y=%229%22 width=%225%22 height=%225%22 fill=%22%23ff806c%22/%3E%3Crect x=%229%22 y=%229%22 width=%225%22 height=%225%22 fill=%22%2314c4aa%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chivo:wght@400;600;800;900&family=Chivo+Mono:wght@400;500&display=swap">
+<style>
+/* DotGothic16 (SIL OFL 1.1, fonts/OFL.txt), cut to printable ASCII: the small pixel labels */
+@font-face { font-family: "DotGothic16"; src: url("fonts/DotGothic16-subset.woff") format("woff"); font-display: swap; }
+
+/* The page follows the FM-1's screen: a boxed label opens each section, and a voice's colour only marks
+   that voice's things (1 purple, 2 blue, 3 coral, drums teal), as on the device. */
+:root {
+  --bg: #0b0b10; --panel: #14141b; --line: #2a2a36; --fg: #ecebf3; --muted: #a09eb3;
+  --v1: #8c76f0; --v2: #28a0f5; --v3: #ff806c; --v4: #14c4aa;
+  --on-accent: #0b0b10;
+  --f-body: "Chivo", "Helvetica Neue", Arial, sans-serif;
+  --f-mono: "Chivo Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --f-pixel: "DotGothic16", "Chivo Mono", ui-monospace, monospace;
+  --s-1: .8125rem; --s0: 1rem; --s1: 1.25rem; --s3: clamp(1.9rem, 4.2vw, 2.75rem);
+  --wrap: 72rem;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: var(--s0); line-height: 1.6; overflow-x: hidden; }
+img { max-width: 100%; display: block; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--v1); outline-offset: 3px; }
+.wrap { max-width: var(--wrap); margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+section { padding-block: clamp(3.5rem, 8vw, 6rem); border-top: 1px solid var(--line); }
+h1, h2, h3 { line-height: 1.15; margin: 0; text-wrap: balance; }
+h2 { font-size: var(--s3); font-weight: 900; letter-spacing: -.01em; }
+h3 { font-size: var(--s1); font-weight: 800; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 60ch; font-size: var(--s1); line-height: 1.5; }
+.tag { display: inline-block; font-family: var(--f-pixel); font-size: .95rem; letter-spacing: .06em; line-height: 1; padding: .3em .45em .25em; border: 2px solid currentColor; text-transform: uppercase; }
+.c1 { color: var(--v1); } .c2 { color: var(--v2); } .c3 { color: var(--v3); } .c4 { color: var(--v4); } .cw { color: var(--fg); }
+.head { display: grid; gap: .9rem; margin-bottom: 2.5rem; justify-items: start; }
+
+/* top bar */
+.bar { border-bottom: 1px solid var(--line); }
+.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .8rem; flex-wrap: wrap; }
+.bar .id { font-family: var(--f-pixel); letter-spacing: .08em; display: flex; gap: .6rem; align-items: center; }
+.beat { display: inline-flex; gap: 3px; } .beat i { width: .5rem; height: .5rem; display: block; }
+.beat i:nth-child(1) { background: var(--v1); } .beat i:nth-child(2) { background: var(--v2); } .beat i:nth-child(3) { background: var(--v3); } .beat i:nth-child(4) { background: var(--v4); }
+.bar nav { display: flex; gap: 1.1rem; flex-wrap: wrap; font-size: var(--s-1); font-family: var(--f-mono); }
+.bar nav a { text-decoration: none; color: var(--muted); } .bar nav a:hover { color: var(--fg); }
+
+/* hero */
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: center; padding-block: clamp(2.5rem, 6vw, 5rem); }
+.hero-copy { display: grid; gap: 1.5rem; min-width: 0; }
+.mark { width: min(100%, 26rem); height: auto; display: block; color: var(--fg); }
+.hero h1 { font-size: clamp(1.5rem, 3.2vw, 2.2rem); font-weight: 800; max-width: 26ch; }
+.hero .sub { color: var(--muted); max-width: 52ch; }
+.meta { font-family: var(--f-mono); font-size: var(--s-1); color: var(--muted); display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; }
+.meta span::before { content: "\25A0  "; color: var(--v4); }
+.ctas { display: flex; flex-wrap: wrap; gap: .75rem; }
+.btn { display: inline-flex; flex-direction: column; gap: .15rem; text-decoration: none; padding: .8rem 1.1rem .7rem; border: 2px solid var(--fg); font-family: var(--f-pixel); letter-spacing: .06em; font-size: 1.05rem; line-height: 1.1; transition: transform .12s ease; }
+.btn small { font-family: var(--f-mono); font-size: .72rem; letter-spacing: 0; opacity: .8; }
+.btn:hover { transform: translateY(-2px); }
+.btn.go { background: var(--v4); border-color: var(--v4); color: var(--on-accent); }
+.btn.alt { border-color: var(--v1); color: var(--v1); }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } .btn:hover { transform: none; } }
+.screen { background: #000; border: 1px solid var(--line); padding: clamp(10px, 2vw, 18px); box-shadow: 0 28px 50px rgba(0,0,0,.45); }
+.screen img { width: 100%; height: auto; image-rendering: pixelated; }
+figure { margin: 0; min-width: 0; }
+figcaption { font-family: var(--f-mono); font-size: var(--s-1); color: var(--muted); margin-top: .7rem; }
+
+/* status */
+.status { border-top: 1px solid var(--line); }
+.status .wrap { display: flex; gap: 1rem; align-items: baseline; padding-block: 1.1rem; flex-wrap: wrap; }
+.status b { font-family: var(--f-pixel); color: var(--v3); letter-spacing: .06em; font-weight: 400; }
+.status p { color: var(--muted); }
+.status strong { color: var(--fg); }
+
+/* start */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.steps li { background: var(--bg); padding: 1.6rem 1.4rem; display: grid; gap: .7rem; align-content: start; }
+.steps .n { font-family: var(--f-pixel); font-size: 1.6rem; line-height: 1; }
+.steps p { color: var(--muted); }
+.more { font-family: var(--f-mono); font-size: var(--s-1); text-decoration: none; }
+.more:hover { text-decoration: underline; }
+
+/* the three things */
+.pillars { display: grid; gap: clamp(2.5rem, 6vw, 4rem); }
+.pillar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(1.5rem, 4vw, 3.5rem); align-items: center; }
+.pillar:nth-child(even) .shots { order: -1; }
+.pillar .txt { display: grid; gap: 1rem; justify-items: start; }
+.pillar .txt p { color: var(--muted); max-width: 52ch; }
+.pillar ul { margin: 0; padding-left: 1.1rem; color: var(--muted); display: grid; gap: .35rem; }
+.shots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.shots .screen { padding: 8px; box-shadow: none; }
+.also { margin-top: clamp(3rem, 7vw, 4.5rem); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.also div { background: var(--bg); padding: 1.3rem 1.3rem 1.4rem; display: grid; gap: .5rem; align-content: start; }
+.also p { color: var(--muted); font-size: .95rem; }
+
+/* faq */
+.faq { display: grid; gap: 0; border-top: 1px solid var(--line); max-width: 52rem; }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { cursor: pointer; padding: 1.1rem 0; font-weight: 800; font-size: 1.1rem; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; font-family: var(--f-pixel); color: var(--v4); }
+.faq details[open] summary::after { content: "\2013"; }
+.faq .a { padding: 0 0 1.3rem; display: grid; gap: .8rem; color: var(--muted); max-width: 64ch; }
+.faq strong { color: var(--fg); }
+
+/* credits and licence */
+.legal { display: grid; gap: 1rem; color: var(--muted); max-width: 64ch; }
+.legal .free { font-family: var(--f-pixel); color: var(--fg); letter-spacing: .06em; }
+
+footer { border-top: 1px solid var(--line); }
+footer .wrap { display: flex; gap: 1rem 2rem; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-block: 1.6rem 2.2rem; font-family: var(--f-mono); font-size: var(--s-1); color: var(--muted); }
+footer nav { display: flex; gap: 1.2rem; flex-wrap: wrap; }
+footer a { text-decoration: none; } footer a:hover { color: var(--fg); }
+
+@media (max-width: 860px) {
+  .hero .wrap, .pillar { grid-template-columns: minmax(0, 1fr); }
+  .pillar:nth-child(even) .shots { order: 0; }
+  .steps, .also { grid-template-columns: minmax(0, 1fr); }
+  .hero .screen { max-width: 30rem; }
+}
+@media (max-width: 480px) { .btn { flex: 1 1 100%; } }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <div class="id"><span class="beat" aria-hidden="true"><i></i><i></i><i></i><i></i></span>PHEBUS / FM-1</div>
+    <nav aria-label="Sections">
+      <a href="#start">Start</a><a href="#inside">Inside</a><a href="#faq">Before you install</a><a href="#credits">Credits</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div class="hero-copy">
+      <svg class="mark" viewBox="0 0 398 100" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PHEBUS"><rect width="398" height="100" fill="none"/><mask id="phebus-m" maskUnits="userSpaceOnUse" x="0" y="0" width="398" height="100"><image width="398" height="100" href="data:image/png;base64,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"/></mask><rect width="398" height="100" fill="currentColor" mask="url(#phebus-m)"/></svg>
+      <h1>Melodic voices like a MiniFreak, drums like a Rytm, effect pads like an MPC. On your FM-1.</h1>
+      <p class="sub">PHEBUS is free custom firmware for the M&#8209;VAVE FM-1. Three things and nothing else: three synth voices that work like the Arturia MiniFreak, sixteen drum sounds that work like the Elektron Analog Rytm MKII, and effect pads on the whole mix that work like the Akai MPC.</p>
+      <div class="ctas">
+        <a class="btn go" href="webapp/installer/">INSTALL<small>Chrome or Edge · over USB</small></a>
+        <a class="btn alt" href="emu/">TRY IN THE BROWSER<small>The real firmware, simulated</small></a>
+        <a class="btn" href="webapp/editor/">BACKUP<small>Projects and settings to a file</small></a>
+      </div>
+      <p class="sub" id="dev-note" hidden></p>
+      <div class="meta"><span>Free</span><span>GPL-3.0-only</span><span>Not for sale</span></div>
+    </div>
+    <figure>
+      <div class="screen"><img src="img/home.png" width="480" height="480" alt="The PHEBUS HOME screen: the three zones SYNTH, DRUM and PERFORM, with the four voices along the bottom."></div>
+      <figcaption>HOME: the three zones, SYNTH, DRUM and PERFORM.</figcaption>
+    </figure>
+  </div>
+</div>
+
+<div class="status">
+  <div class="wrap">
+    <b>STATUS</b>
+    <p><strong>PHEBUS 1.0, a personal firmware.</strong> Not yet measured on a real FM-1: back up first. Newer FM-1s with the slower UC25HQ80 flash chip are handled.</p>
+  </div>
+</div>
+
+<section id="start">
+  <div class="wrap">
+    <div class="head">
+      <span class="tag c4">START</span>
+      <h2>Three steps, in this order</h2>
+    </div>
+    <ol class="steps">
+      <li>
+        <span class="n c1">1</span>
+        <h3>Try it in the browser</h3>
+        <p>The simulator runs the actual PHEBUS firmware on a drawn FM-1. Play it with your computer keyboard or a MIDI controller, record a video of the screen with sound, and save your patterns to open later.</p>
+        <a class="more c1" href="emu/">Open the simulator &rarr;</a>
+      </li>
+      <li>
+        <span class="n c2">2</span>
+        <h3>Back up your FM-1</h3>
+        <p>The backup page saves everything on the FM-1 to one file on your computer: projects, patterns, presets, kits and settings. Put it back later, or after trying another firmware.</p>
+        <a class="more c2" href="webapp/editor/">Open the backup page &rarr;</a>
+      </li>
+      <li>
+        <span class="n c3">3</span>
+        <h3>Install it</h3>
+        <p>The web installer writes PHEBUS over USB from Chrome or Edge, with nothing to download. Updating keeps your projects and settings.</p>
+        <a class="more c3" href="webapp/installer/">Open the installer &rarr;</a>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section id="inside">
+  <div class="wrap">
+    <div class="head">
+      <span class="tag cw">INSIDE</span>
+      <h2>Three things and nothing else</h2>
+      <p class="lede">One idea per control: EDIT the sound, ENV the envelopes, LFO the modulation, FX the effects, SEQ the rhythm and the patterns. A voice's colour only ever marks that voice's things.</p>
+    </div>
+    <div class="pillars">
+      <div class="pillar">
+        <div class="txt">
+          <span class="tag c1">SYNTH</span>
+          <h3>Three melodic voices, the MiniFreak's way</h3>
+          <p>The same pages on every voice: an oscillator Type with three macros, one resonant filter with its own envelope or linked to the amp's, the amp envelope, three FX slots and a mod matrix.</p>
+          <ul><li>31 oscillator Types on every voice: ACID, JUNO and the Plaits and Elements models</li><li>Step entry on the keys, locks on any step, step record</li><li>Spice and Dice for variations</li></ul>
+        </div>
+        <div class="shots">
+          <div class="screen"><img src="img/synth.png" width="480" height="480" loading="lazy" alt="The oscillator page of voice 1: JUNO DCO, type 2 of 31, its waveform drawn, and four knobs."></div>
+          <div class="screen"><img src="img/steps.png" width="480" height="480" loading="lazy" alt="The step grid of voice 1: notes on the steps, the held step's note, length and velocity."></div>
+        </div>
+      </div>
+      <div class="pillar">
+        <div class="txt">
+          <span class="tag c4">DRUM</span>
+          <h3>Sixteen sounds, the Rytm's way</h3>
+          <p>Pick a sound and the 16 keys are its steps; hold a step and turn a knob to lock it. Every sound has SRC, FLTR, AMP and LFO pages, and every kit can be edited: your copy is saved with the project.</p>
+          <ul><li>Velocity, conditions, chance, nudge and retrig on each hit</li><li>MUTE, CHROMATIC and FILL</li></ul>
+        </div>
+        <div class="shots">
+          <div class="screen"><img src="img/drums.png" width="480" height="480" loading="lazy" alt="The drum screen: SNARE, its source page with tune, fine, wave and tone, and the steps it plays."></div>
+          <div class="screen"><img src="img/mixer.png" width="480" height="480" loading="lazy" alt="The mixer: the levels of the three voices and the drums, and a key for each drum sound to mute or solo."></div>
+        </div>
+      </div>
+      <div class="pillar">
+        <div class="txt">
+          <span class="tag c3">PERFORM</span>
+          <h3>Effect pads, the MPC's way</h3>
+          <p>Hold FX and the keys are 22 effect pads on the whole mix: stutters from 1/1 to 1/32, reverse, half speed, sweeps, crush, gate, tape stop, pitch drop, echo and reverb throws and kills, with latch.</p>
+          <ul><li>Played while recording, they land in the STUTTER lane</li><li>The lane is a fifth part of the sequencer and plays its own stutters</li></ul>
+        </div>
+        <div class="shots">
+          <div class="screen"><img src="img/perform.png" width="480" height="480" loading="lazy" alt="FX held: the effect pads, REPEAT, TIME, FILTER and COLOUR, with 1/4 REPEAT held."></div>
+          <div class="screen"><img src="img/stutter.png" width="480" height="480" loading="lazy" alt="The STUTTER lane: a repeat on a step, its length and the lane's steps."></div>
+        </div>
+      </div>
+    </div>
+    <div class="also">
+      <div><h3>Patterns A to D</h3><p>Four patterns a project, saved as you go.</p></div>
+      <div><h3>MIDI and USB audio</h3><p>A class-compliant audio interface over USB, the whole mix or six stems, and MIDI in and out: it sits next to an MPC Sample, which does the sampling and arranging.</p></div>
+      <div><h3>Backup in one file</h3><p>Everything on the FM-1 in one file, to keep or to put back. Backups from older firmware load too.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="head">
+      <span class="tag c2">FAQ</span>
+      <h2>Before you install</h2>
+    </div>
+    <div class="faq">
+      <details open>
+        <summary>What do I need to install it?</summary>
+        <div class="a"><p><strong>Chrome or Edge</strong> on a computer (the installer talks to the FM-1 over Web MIDI) and a <strong>USB cable that carries data</strong>: many cables that come with chargers only carry power, and the FM-1 will not show up with one of those.</p>
+          <p><strong>On Android:</strong> Chrome and a USB-C data cable work too. <strong>On iPhone or iPad:</strong> no browser can install firmware there; use a computer.</p></div>
+      </details>
+      <details>
+        <summary>Can I go back to the official firmware?</summary>
+        <div class="a"><p>Yes, with M&#8209;VAVE's own updater, M-UPGRADE: the installer page lists the steps under <strong>Return to the official firmware</strong>. Save a backup first: the official firmware cannot open PHEBUS's projects.</p></div>
+      </details>
+      <details>
+        <summary>I run FM1 Open or another custom firmware. What should I do?</summary>
+        <div class="a"><p><strong>FM1 Open</strong> (M&#8209;VAVE's own open firmware; the FM-1 shows up as "FM1 Community"): PHEBUS cannot be installed over it directly. Put the official V15 back first with M&#8209;VAVE's <a href="https://open.m-vave.com/fm1-workbench" target="_blank" rel="noopener">FM1 Workbench</a> in Chrome: <strong>Update firmware &rarr; Restore original V15</strong>, then install PHEBUS. The installer recognises FM1 Open and shows these steps.</p>
+          <p><strong>Another custom firmware:</strong> back it up, return to the official firmware, then install PHEBUS from there.</p></div>
+      </details>
+      <details>
+        <summary>Does it cost anything?</summary>
+        <div class="a"><p>No. PHEBUS is free. It is licensed GPL-3.0-only, the source is public, and it is never for sale.</p></div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section id="credits">
+  <div class="wrap">
+    <div class="head">
+      <span class="tag cw">CREDITS</span>
+      <h2>Built on other people's open work</h2>
+      <p class="lede">PHEBUS stands on free software by many people; each part keeps its own licence. <a href="https://github.com/bashidrum/phebus#credits">Read the credits</a>.</p>
+    </div>
+    <div class="legal">
+      <p class="free">FREE. NEVER FOR SALE.</p>
+      <p>PHEBUS is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License, version 3 only</a>. You may use, study, change and share it. If you pass on PHEBUS or firmware made from it, pass on its complete source under the same licence: <a href="https://github.com/bashidrum/phebus">github.com/bashidrum/phebus</a>.</p>
+      <p>PHEBUS is not affiliated with or endorsed by M&#8209;VAVE, Arturia, Elektron, Akai, Mutable Instruments, Erica Synths or Hügelton Instruments. M&#8209;VAVE and FM-1 are trademarks of their owners; MiniFreak, Analog Rytm and MPC are named only to say how PHEBUS plays. The pixel font on this page's labels is DotGothic16 (<a href="fonts/OFL.txt">SIL OFL 1.1</a>).</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>PHEBUS · free FM-1 firmware · GPL-3.0-only</span>
+    <nav aria-label="Tools"><a href="emu/">Simulator</a><a href="webapp/editor/">Backup</a><a href="webapp/installer/">Installer</a><a href="https://github.com/bashidrum/phebus">Source</a></nav>
+  </div>
+</footer>
+
+<script>
+(function () {   /* phones: how to install from here */
+  var n = document.getElementById("dev-note"), ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
+    n.textContent = "On iPhone or iPad: no browser can install firmware (Apple allows no Web MIDI). Install PHEBUS from a computer, and try the simulator here.";
+  else if (/Android/.test(ua))
+    n.textContent = "On Android: Chrome and a USB-C data cable can install PHEBUS too. If an install stops, finish it from a computer.";
+  else return;
+  n.hidden = false;
+})();
+</script>
+</body>
+</html>

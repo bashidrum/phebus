@@ -1,0 +1,11 @@
+{
+  "what": "Three things and nothing else: three synth voices that work like the Arturia MiniFreak, sixteen drum sounds that work like the Elektron Analog Rytm and effect pads on the whole mix that work like the Akai MPC. Patterns A to D, a STUTTER lane, MIDI and USB audio with six stems.",
+  "author": "bashidrum",
+  "kinds": [
+    "groove"
+  ],
+  "play": "https://bashidrum.github.io/phebus/emu/",
+  "editor": "https://bashidrum.github.io/phebus/webapp/editor/",
+  "cheat": "https://bashidrum.github.io/phebus/emu/cheatsheet.html",
+  "image": "assets/card.png"
+}
