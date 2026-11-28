@@ -66,15 +66,14 @@ static void pages(void)
                     ok &= id != DSP_REV && id != DSP_DEL && id != DSP_KFX;
                 }
     check(ok, "D1: SRC, FLTR, AMP, LFO on both machines hold no send and no KIT FX (EDIT and ENV: dry sound design)");
-    for (m = 0, ok = 1; m < 2u; m++) {                 /* no lonely knob: every AMP half has two knobs at least */
-        for (h = 0, n = dh_count(m, DPG_AMP, &f); h < n; h++) {
-            uint32_t c = 0;
-            for (k = 0; k < 4u; k++) c += dh_id(m, DPG_AMP, h, k) != 0xFFu;
-            if (c < 2u) printf("  (machine %u AMP %u/%u: %u knob)\n", (unsigned)m, (unsigned)h + 1u, (unsigned)n, (unsigned)c);
-            ok &= m == DM_HEX ? c >= 2u : 1;
-        }
-    }
-    check(ok, "D1: the HEX machine's AMP 2/2: CRUSH and LEVEL (the CLASSIC machine's LEVEL alone: reported)");
+    /* (28 Nov 2026) a sound's LEVEL is on EDIT (SRC 1/3, KNOB 4), not ENV; a HEX sound's CRUSH beside DRIVE on FLTR 2/2: AMP
+     * is one page on both machines */
+    ok = dh_count(DM_HEX, DPG_AMP, &f) == 1u && dh_count(DM_SYN, DPG_AMP, &f) == 1u && dh_id(DM_HEX, DPG_FLTR, 1, 2) == DSP_CRUSH;
+    for (m = 0; m < 2u; m++)
+        for (h = 0, n = dh_count(m, DPG_AMP, &f); h < n; h++)
+            for (k = 0; k < 4u; k++)
+                ok &= dh_id(m, DPG_AMP, h, k) != (m == DM_SYN ? DSP_S0 + DS_LEVEL : (uint32_t)DSP_LEVEL);
+    check(ok, "D1: ENV holds no LEVEL and is one page on both machines (LEVEL on SRC 1/3 KNOB 4; HEX CRUSH on FLTR 2/2 KNOB 3)");
     for (k = 0, ok = 1; k < NPAGES; k++)
         for (h = 0; h < 4u; h++)
             ok &= !((PAGES[k].scope == SC_GLOBAL) && (PAGES[k].id[h] == G_DRREV || PAGES[k].id[h] == G_DRDLY));

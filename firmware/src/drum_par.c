@@ -185,7 +185,8 @@ static void dsp_put(uint32_t model, uint8_t *snd, dlfo_t *lf, uint32_t id, int32
     }
 }
 /* the value as the dials show it: v of id (desc d) into val, unit (the sends as a share of their range, as the KIT page
- * showed them) */
+ * showed them). (28 Nov 2026) a sound's LEVEL reads 0 to 100 on both machines (HEX 0..127, CLASSIC -32..31 dB stored): the
+ * readout only; the value, its range and its locks are as they were */
 static void dsp_format(uint32_t id, const param_desc_t *d, int32_t v, char *val, const char **unit)
 {
     if (id == DSP_REV || id == DSP_DEL) {
@@ -193,34 +194,39 @@ static void dsp_format(uint32_t id, const param_desc_t *d, int32_t v, char *val,
         *unit = "%";
         return;
     }
+    if (id == DSP_LEVEL || id == DSP_S0 + DS_LEVEL) {
+        fmt_int(val, id == DSP_LEVEL ? (v * 100 + 63) / 127 : ((v + 32) * 100 + 31) / 63);
+        *unit = "";
+        return;
+    }
     param_format(d, v, val, unit);
 }
 
 /* ---- the pages: each machine's parameters in the Rytm's order, four a half (0xFF: an empty knob). (Wave 8, Ben 22 Nov 2026:
  * "same filter page on drums and synths") FLTR is the synth voice's FILT on both machines: CUTOFF RESO ENV TYPE on its first
- * half (the HEX machine has no filter envelope: that knob empty), DRIVE first on its second half */
+ * half (the HEX machine has no filter envelope: that knob empty), DRIVE first on its second half. (28 Nov 2026) a sound's
+ * LEVEL is KNOB 4 of SRC 1/3 on both machines; the knob it took (HEX WAVE, CLASSIC TONE) is on FLTR 2/2, SRC 2/3 being full,
+ * and a HEX sound's CRUSH beside DRIVE there too, so AMP is one page on every sound. Only where they show moves: the ids, and so the locks, the LFO's destinations, MIDI learn and saved kits, are unchanged */
 enum { DPG_SRC, DPG_FLTR, DPG_AMP, DPG_LFO, DPG_N };
 typedef struct { uint8_t pg, id[4]; } dhalf_t;
 #define S_(k) (DSP_S0 + DS_##k)
 static const dhalf_t DH_HEX[] = {
-    {DPG_SRC, {DSP_COARSE, DSP_PAMT, DSP_PDEC, DSP_WAVE}},          /* TUNE, the pitch sweep, the oscillator */
+    {DPG_SRC, {DSP_COARSE, DSP_PAMT, DSP_PDEC, DSP_LEVEL}},         /* TUNE, the pitch sweep, the sound's LEVEL */
     {DPG_SRC, {DSP_MODEL, DSP_AUX1, DSP_RATIO, DSP_FM}},            /* the machine, its modulator */
     {DPG_SRC, {DSP_CLICK, DSP_CLVL, DSP_CTONE, DSP_FINE}},          /* the transient; PSLOPE (DRUM, SNARE) / FINE */
     {DPG_FLTR, {DSP_CUT, DSP_RES, 0xFF, DSP_FTYPE}},
-    {DPG_FLTR, {DSP_DRIVE, 0xFF, 0xFF, 0xFF}},
-    {DPG_AMP, {DSP_ATK, DSP_DEC, DSP_SLOPE, DSP_AUX2}},             /* the envelope, DIST (the Rytm's OVR) */
-    {DPG_AMP, {DSP_CRUSH, 0xFF, 0xFF, DSP_LEVEL}},                 /* (the drum effects under FX: DEL REV left for FX > SENDS) */
+    {DPG_FLTR, {DSP_DRIVE, DSP_WAVE, DSP_CRUSH, 0xFF}},             /* (WAVE from SRC 1/3, LEVEL took its knob; CRUSH by DRIVE) */
+    {DPG_AMP, {DSP_ATK, DSP_DEC, DSP_SLOPE, DSP_AUX2}},             /* the envelope, DIST (the Rytm's OVR); one page */
     {DPG_LFO, {DSP_LSPD, DSP_LDEP, DSP_LDST, DSP_LWAV}},
     {DPG_LFO, {DSP_LSYN, DSP_LFAD, DSP_LSPH, DSP_LMOD}},
 };
 static const dhalf_t DH_SYN[] = {
-    {DPG_SRC, {S_(TUNE), S_(FINE), S_(WAVE), S_(TONE)}},
+    {DPG_SRC, {S_(TUNE), S_(FINE), S_(WAVE), S_(LEVEL)}},
     {DPG_SRC, {S_(SWEEP), S_(SWTIME), S_(PART2), S_(P2LVL)}},
     {DPG_SRC, {S_(NOISE), S_(NLVL), S_(CLICK), S_(CHIP)}},
     {DPG_FLTR, {S_(FREQ), S_(RES), S_(FENV), S_(FTYPE)}},
-    {DPG_FLTR, {S_(DRIVE), S_(HPF), 0xFF, 0xFF}},                   /* (DRIVE, then the noise's own high-pass) */
-    {DPG_AMP, {S_(HOLD), S_(DECAY), S_(NHOLD), S_(NDEC)}},
-    {DPG_AMP, {0xFF, 0xFF, 0xFF, S_(LEVEL)}},                        /* (LEVEL where the HEX machine has it; DEL REV: FX > SENDS) */
+    {DPG_FLTR, {S_(DRIVE), S_(HPF), S_(TONE), 0xFF}},               /* (DRIVE, the noise's own high-pass, TONE from SRC 1/3) */
+    {DPG_AMP, {S_(HOLD), S_(DECAY), S_(NHOLD), S_(NDEC)}},          /* (one page: DEL REV are FX > SENDS) */
     {DPG_LFO, {DSP_LSPD, DSP_LDEP, DSP_LDST, DSP_LWAV}},
     {DPG_LFO, {DSP_LSYN, DSP_LFAD, DSP_LSPH, DSP_LMOD}},
 };

@@ -57,7 +57,7 @@ static int dev_restart(uint32_t id)
     return (id == V_SERIAL && usb_serial != usb_cdc_now()) || (id == V_USB && usb_stems_set != USB_STEMS_NOW);
 }
 
-static void ask_set(uint32_t kind, uint32_t arg, const char *what);   /* (ui_input.c) */
+static void ask_set(uint32_t kind, uint32_t arg, uint32_t q);   /* (ui_input.c) */
 static int32_t dev_step(int32_t v, int32_t s, int32_t n) { return clamp(v + s, 0, n - 1); }
 /* knob id turned s (> 0 right, < 0 left): the setting, stopping at the ends; the actions on a turn right */
 static void dev_edit(uint32_t id, int32_t s)
@@ -124,7 +124,7 @@ static void dev_edit(uint32_t id, int32_t s)
                                                          * something (hold SAVE) */
         if (s > 0) {
             if (ml_count())
-                ask_set(ASK_GO, V_LCLEAR, "CLEAR LEARN");
+                ask_set(ASK_GO, V_LCLEAR, Q_LEARN);
             else
                 ui_message("NOTHING LEARNED");
         }

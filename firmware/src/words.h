@@ -33,6 +33,9 @@
 #define W_STRUCT "STRUCT"
 #define W_ELEMNT "ELEMNT"
 #define W_CLEAR "CLEAR"
+#define W_COPY "COPY"                                 /* SAVE > PROJECT: copy to spare, switch to spare, start new */
+#define W_SWITCH "SWITCH"
+#define W_NEW "NEW"
 #define W_SLICE "SLICE"
 #define W_ESYNC "E SYNC"
 #define W_VOICE "VOICE"

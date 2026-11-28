@@ -155,6 +155,7 @@ static uint32_t BT(uint32_t b) { return 1u << panel.btn[b]; }
 static void press(uint32_t b) { edges_btn |= BT(b); fm1_in.buttons |= BT(b); frame(); }
 static void release(uint32_t b) { fm1_in.buttons &= ~BT(b); frame(); }
 static void tap(uint32_t b) { press(b); release(b); }
+static const char *layer_val3(void) { return ly_dv[3]; }
 static void key(uint32_t k) { fm1_in.notes |= 1u << k; frame(); fm1_in.notes &= ~(1u << k); frame(); }
 static int grid_voice(const track_t *t, uint32_t note)   /* a voice of t sounds note, its gate open */
 { uint32_t v; for (v = 0; v < NVOICE; v++) if (t->v[v].active && t->v[v].gate && t->v[v].note == note) return 1; return 0; }
@@ -1533,8 +1534,8 @@ int main(int argc, char **argv)
     song.playing = 0; live_sec = -1; live_req = -1;
     press(B_SAVE); frames(F_SHOW); check(ui.layer == LY_SAVE, "SAVE held: its layer (store, undo, redo)");
     key(key_of_white(0)); frames(2);
-    check(sec_stores == 0 && ui.ask == ASK_STORE && !strcmp(ui.msg, "HOLD SAVE: STORE A") && ui.hold_kind == 3u,
-          "store over a used A: it asks (HOLD SAVE: STORE A), the ring at once (SAVE is held)");
+    check(sec_stores == 0 && ui.ask == ASK_STORE && !strcmp(ui.msg, "HOLD SAVE TO STORE PATTERN A") && ui.hold_kind == 3u,
+          "store over a used A: it asks (HOLD SAVE TO STORE PATTERN A), the ring at once (SAVE is held)");
     release(B_SAVE); frames(2);
     check(sec_stores == 0 && ui.ask == ASK_STORE, "SAVE let go before the ring is full: nothing, the question stays");
     press(B_SAVE); frames(90); release(B_SAVE);
@@ -1636,8 +1637,11 @@ int main(int argc, char **argv)
         tap(B_FX); frames(2); ok &= cur_cat() == CT_DINS && !stl_view;
         check(ok, "drum pages: FX steps INS (one page) > SENDS > SLICER > MIX > STUT > round (a synth voice's order; no FILTER)");
         tap(B_ENV); frames(2); ok = drum_pg == 3u && dpg_half() == 0u;
-        tap(B_SCL); frames(2); ok &= drum_pg == 3u && dpg_half() == 1u;
+        tap(B_SCL); frames(2); ok &= drum_pg == 3u && dpg_half() == 0u;   /* (AMP: one page on every sound, LEVEL on SRC) */
+        kit_set((uint32_t)(0)); frames(2);                                 /* (a HEX sound's too: CRUSH on FLTR 2/2) */
+        tap(B_SCL); frames(2); ok &= drum_pg == 3u && dpg_half() == 0u;
         tap(B_ENV); frames(2); ok &= drum_pg == 3u && dpg_half() == 0u;   /* (one category: again, its first page) */
+        kit_set((uint32_t)(DRUM_DEFAULT_KIT)); frames(2);
         ui.force = 1; frame(); ppm("drum-amp");
         tap(B_LFO); frames(2); ok &= drum_pg == 4u && dpg_half() == 0u;
         ui.force = 1; frame(); ppm("drum-lfo");
@@ -1645,7 +1649,7 @@ int main(int argc, char **argv)
         dpg_go(2, 1); ui.force = 1; frame(); ppm("drum-fltr2");
         kit_set((uint32_t)(0)); dpg_go(2, 0); frames(2); ui.force = 1; frame(); ppm("drum-fltr-hex");
         kit_set((uint32_t)(DRUM_DEFAULT_KIT)); frames(2); dpg_go(4, 0); frame();
-        check(ok, "drum pages: ENV opens AMP (SEL its 2/2; ENV again its first page); LFO opens LFO");
+        check(ok, "drum pages: ENV opens AMP, one page on every sound (SEL stays; ENV again its first page); LFO opens LFO");
         {   /* (review 26 Nov, U3, Ben's picker "Each page its own picture") the drum sound pages: SRC and AMP the level over
              * time, FLTR the filter's curve, LFO the wave, SENDS the send boxes; each its own, teal, no giant word */
             static uint16_t band[5][240 * 33];
@@ -1702,9 +1706,9 @@ int main(int argc, char **argv)
         ui.force = 1; frame(); ppm("drum-trig");
         dpg_go(1, 0); frame();
         check(dh_id(DM_SYN, DPG_SRC, 0, 0) == DSP_S0 + DS_TUNE && dh_id(DM_HEX, DPG_SRC, 0, 0) == DSP_COARSE &&
-              dh_id(DM_SYN, DPG_AMP, 1, 3) == DSP_S0 + DS_LEVEL && dh_id(DM_HEX, DPG_AMP, 1, 3) == DSP_LEVEL &&
+              dh_id(DM_SYN, DPG_SRC, 0, 3) == DSP_S0 + DS_LEVEL && dh_id(DM_HEX, DPG_SRC, 0, 3) == DSP_LEVEL &&
               dh_id(DM_SYN, DPG_LFO, 0, 1) == DSP_LDEP && dh_id(DM_HEX, DPG_LFO, 0, 1) == DSP_LDEP,
-              "drum pages: the same four pages on every sound (SRC TUNE first, AMP 2/2 LEVEL, LFO SPEED DEPTH ..)");
+              "drum pages: the same four pages on every sound (SRC TUNE first, LEVEL on SRC 1/3 KNOB 4, LFO SPEED DEPTH ..)");
     }
     {   /* nothing held: a knob edits the selected slot's sound, the project's own (wave 12: no copy, no star, no question) */
         int32_t t0 = DS_KITS[DRUM_DEFAULT_KIT - DRUM_SAMPLED].s[1].pitch;
@@ -3534,7 +3538,7 @@ int main(int argc, char **argv)
               "STUTTER lane: CRUSH picked, step 10 (lit by that press) + OCT-: unlit again, nothing else (the press was for erasing)");
         frames(20);                                      /* (the knobs quiet a moment after a layer, #39) */
         encs[panel.enc[EN_K3]] = 1; frame();
-        check(stl.ev[0].fx && !strcmp(ui.msg, "HOLD SAVE: CLEAR PADS"), "STUTTER lane: KNOB 3 turned: it asks (HOLD SAVE: CLEAR PADS)");
+        check(stl.ev[0].fx && !strcmp(ui.msg, "HOLD SAVE TO CLEAR THE PADS"), "STUTTER lane: KNOB 3 turned: it asks (HOLD SAVE TO CLEAR THE PADS)");
         frames(20); encs[panel.enc[EN_K3]] = 1; frame();
         check(stl.ev[0].fx, "STUTTER lane: KNOB 3 again (wave 8: no second turn): nothing cleared");
         ui.force = 1; frame(); ppm("stut-ask");
@@ -4077,8 +4081,9 @@ int main(int argc, char **argv)
         /* THE CONFIRM on every screen that asks: one turn asks (HOLD REC: ...), a second turn does nothing, REC tapped drops the
          * question (nothing recorded), REC held until the ring fills does it */
         static const struct { const char *page; uint8_t knob; const char *q; } AK[] = {
-            {"USER", 1, "HOLD SAVE: LOAD 1"}, {"USER", 2, "HOLD SAVE: ERASE 1"}, {"USER", 3, "HOLD SAVE: SAVE 1"},
-            {"TOOLS", 0, "HOLD SAVE: CLEAR"}, {"TOOLS", 1, "HOLD SAVE: INIT"}, {"PROJECT", 3, "HOLD SAVE: NEW, OLD ONE KEPT"}};
+            {"USER", 1, "HOLD SAVE TO LOAD PRESET 1"}, {"USER", 2, "HOLD SAVE TO ERASE PRESET 1"},
+            {"USER", 3, "HOLD SAVE TO SAVE PRESET 1"}, {"TOOLS", 0, "HOLD SAVE TO CLEAR VOICE 1"},
+            {"TOOLS", 1, "HOLD SAVE TO LOAD INIT SOUND"}, {"PROJECT", 3, "HOLD SAVE TO START NEW"}};
         song.playing = 0; song.sel = 0; ui.uslot = 0;
         for (k = 0, ok = 1; k < NELEM(AK); k++) {
             uint32_t pg, before;
@@ -4337,34 +4342,105 @@ int main(int argc, char **argv)
                   "drum screen: the chip names the selected sound (SELECT's), in teal");
             track_select(0); go_home(); frames(2);
         }
-        {   /* SEQ + OCT- halves (asks when it would drop something: the one confirm), SEQ + OCT+ clones (steps, locks, nudges,
+        {   /* (28 Nov 2026) hold SEQ + OCT- clears the selected voice's steps: EDIT + OCT-'s question (CLEAR VOICE n), OCT- again
+             * does not widen it to RESET; empty: NOTHING TO CLEAR, no question. SEQ + OCT+ clones (steps, locks, nudges,
              * conditions); one undo each */
             track_t *t = &trk[0];
             uint32_t j;
+            int16_t cut0;
             song.sel = 0; go_home(); frames(2);
             steps_clear(t); for (j = 0; j < NLOCK; j++) t->lock[j].step = LOCK_FREE;
             t->p[P_SLEN] = 16;
             t->step[2].n = 1; t->step[2].note[0] = 60; t->step[2].time = ST_NOTE; t->step[2].vel = 100;
             lock_set(t, 2, P_FCUT, 30); t->micro[2] = 4; step_fill_set(t, 2, FC_FILL);
+            cut0 = t->p[P_FCUT];
             press(B_SEQ); frames(F_SHOW);
             press(B_OCTUP); release(B_OCTUP);
             check(t->p[P_SLEN] == 32 && step_on(&t->step[18]) && t->step[18].note[0] == 60 && lock_find(t, 18, P_FCUT, 0) >= 0 &&
                   t->micro[18] == 4 && step_fill(t, 18) == FC_FILL, "SEQ + OCT+: doubled as a clone (the note, its lock, nudge, condition on 19)");
             press(B_OCTDN); release(B_OCTDN);
-            check(t->p[P_SLEN] == 32 && ui.ask == ASK_HALVE && str_eq(ui.msg, "HOLD SAVE: HALVE TO 16"),
-                  "SEQ + OCT-: the second half holds steps: it asks (HOLD SAVE: HALVE TO 16), nothing dropped yet");
-            press(B_SAVE); frames(110); release(B_SAVE); frames(2);
-            check(t->p[P_SLEN] == 16 && !step_on(&t->step[18]) && lock_find(t, 18, P_FCUT, 0) < 0 && !t->micro[18] && step_on(&t->step[2]),
-                  "... SEQ kept held, SAVE held until the ring fills: halved, the second half dropped, the first kept");
+            check(step_on(&t->step[2]) && ui.ask == ASK_CLEAR && str_eq(ui.msg, "HOLD SAVE TO CLEAR VOICE 1"),
+                  "SEQ + OCT-: asks HOLD SAVE TO CLEAR VOICE 1 (EDIT + OCT-'s question), nothing cleared yet");
             press(B_OCTDN); release(B_OCTDN);
-            check(t->p[P_SLEN] == 8 && !ui.ask, "SEQ + OCT- again (steps 9-16 empty): halved at once, nothing to ask");
+            check(ui.ask == ASK_CLEAR && str_eq(ui.msg, "HOLD SAVE TO CLEAR VOICE 1"),
+                  "SEQ + OCT- again: still CLEAR VOICE 1 (RESET is EDIT's alone)");
+            press(B_SAVE); frames(110); release(B_SAVE); frames(2);
+            check(!steps_used(t, 0, NSTEP) && t->p[P_SLEN] == 32 && t->p[P_FCUT] == cut0 && !ui.ask,
+                  "... SEQ kept held, SAVE held until the ring fills: steps, locks, nudges, conditions gone; length and sound kept");
+            press(B_OCTDN); release(B_OCTDN);
+            check(!ui.ask && str_eq(ui.msg, "NOTHING TO CLEAR"), "SEQ + OCT- on an empty voice: NOTHING TO CLEAR, no question");
             release(B_SEQ); frames(2);
             press(B_SAVE); press(B_OCTDN); release(B_OCTDN); release(B_SAVE); frames(2);
-            check(t->p[P_SLEN] == 16, "SAVE + OCT-: undo brings the length back");
+            check(step_on(&t->step[2]) && step_on(&t->step[18]) && lock_find(t, 18, P_FCUT, 0) >= 0 && t->micro[18] == 4,
+                  "SAVE + OCT-: undo brings the steps back");
             t->p[P_SLEN] = 64; press(B_SEQ); frames(F_SHOW); press(B_OCTUP); release(B_OCTUP);
             check(t->p[P_SLEN] == 64 && str_eq(ui.msg, "64 STEPS: FULL"), "SEQ + OCT+ at 64 steps: nothing (64 STEPS: FULL)");
             release(B_SEQ); frames(2);
+            press(B_SEQ); frames(F_SHOW); press(B_PLAY); fill_lat = 1; press(B_OCTDN); release(B_OCTDN);
+            check(!fill_lat && ui.ask != ASK_CLEAR && step_on(&t->step[2]), "SEQ + PLAY + OCT-: the latched fill goes, nothing cleared");
+            release(B_PLAY); release(B_SEQ); frames(2); seq_fill = 0; fill_held = 0;
             t->p[P_SLEN] = 16; steps_clear(t); for (j = 0; j < NLOCK; j++) t->lock[j].step = LOCK_FREE;
+        }
+        {   /* (28 Nov 2026) hold SEQ's KNOB 4: the length in whole bars; nothing deleted: the steps past the length stay (through
+             * a pattern store and load, and the undo), and come back when it grows */
+            track_t *t = &trk[0];
+            uint32_t j;
+            int ok;
+            song.sel = 0; go_home(); frames(2);
+            steps_clear(t); for (j = 0; j < NLOCK; j++) t->lock[j].step = LOCK_FREE;
+            t->p[P_SLEN] = 16;
+            press(B_SEQ); frames(F_SHOW);
+            encs[panel.enc[EN_K4]] = 1; frame();
+            ok = t->p[P_SLEN] == 32;
+            encs[panel.enc[EN_K4]] = 1; frame(); encs[panel.enc[EN_K4]] = 1; frame(); encs[panel.enc[EN_K4]] = 1; frame();
+            ok &= t->p[P_SLEN] == 64;
+            ui.force = 1; frame();
+            check(ok && str_eq(layer_val3(), "4BARS"), "SEQ + KNOB 4 right: 16 > 32 > 48 > 64, stops at 64; the dial says 4BARS");
+            encs[panel.enc[EN_K4]] = -1; frame();
+            check(t->p[P_SLEN] == 48, "SEQ + KNOB 4 left: 64 > 48");
+            t->p[P_SLEN] = 20; encs[panel.enc[EN_K4]] = -1; frame();
+            ok = t->p[P_SLEN] == 16;
+            encs[panel.enc[EN_K4]] = -1; frame();
+            ok &= t->p[P_SLEN] == 16;
+            t->p[P_SLEN] = 20; encs[panel.enc[EN_K4]] = 1; frame();
+            ok &= t->p[P_SLEN] == 32;
+            t->p[P_SLEN] = 8; encs[panel.enc[EN_K4]] = -1; frame();
+            ok &= t->p[P_SLEN] == 8;
+            encs[panel.enc[EN_K4]] = 1; frame();
+            check(ok && t->p[P_SLEN] == 16 && !ui.ask, "from an odd length the first click goes to the bar that way (20: 16 or 32; 8: up 16, down stays); 16 is the floor; no question");
+            ui.force = 1; t->p[P_SLEN] = 20; frame();
+            check(str_eq(layer_val3(), "20"), "an odd length: the dial gives its steps");
+            t->p[P_SLEN] = 64;
+            t->step[40].n = 1; t->step[40].note[0] = 67; t->step[40].time = ST_NOTE; t->step[40].vel = 90;
+            lock_set(t, 40, P_FCUT, 50); t->micro[40] = 3; step_fill_set(t, 40, FC_NOFILL);
+            encs[panel.enc[EN_K4]] = -1; frame(); encs[panel.enc[EN_K4]] = -1; frame(); encs[panel.enc[EN_K4]] = -1; frame();
+            ok = t->p[P_SLEN] == 16 && step_on(&t->step[40]) && lock_find(t, 40, P_FCUT, 0) >= 0 && t->micro[40] == 3 && step_fill(t, 40) == FC_NOFILL;
+            check(ok, "SEQ + KNOB 4 down to 1 bar: step 41's note, lock, nudge, condition still stored");
+            release(B_SEQ); frames(2);
+            press(B_EDIT); frames(F_SHOW); tap(B_OCTDN); frames(2);
+            press(B_SAVE); frames(110); release(B_SAVE); release(B_EDIT); frames(2);
+            ok = !steps_used(t, 0, NSTEP);
+            press(B_SAVE); press(B_OCTDN); release(B_OCTDN); release(B_SAVE); frames(2);
+            check(ok && step_on(&t->step[40]) && lock_find(t, 40, P_FCUT, 0) >= 0 && t->p[P_SLEN] == 16,
+                  "a clear takes the hidden steps too, its undo brings them back");
+            press(B_SEQ); frames(F_SHOW); encs[panel.enc[EN_K4]] = 1; frame(); encs[panel.enc[EN_K4]] = 1; frame(); encs[panel.enc[EN_K4]] = 1; frame();
+            check(t->p[P_SLEN] == 64 && step_on(&t->step[40]) && t->step[40].note[0] == 67, "SEQ + KNOB 4 back to 4 bars: step 41 plays again");
+            release(B_SEQ); frames(2);
+            track_select(TRK_DRUM); go_home(); frames(2);
+            dpat_clear(&dpat); TDRUM->p[P_SLEN] = 64; dt_set(40, 2, 100);
+            press(B_SEQ); frames(F_SHOW);
+            encs[panel.enc[EN_K4]] = -1; frame(); encs[panel.enc[EN_K4]] = -1; frame();
+            ok = TDRUM->p[P_SLEN] == 32 && dt_has(40, 2);
+            ui.force = 1; frame(); ppm("holdseq-drum");
+            check(ok && str_eq(layer_val3(), "2BARS"), "the drums: SEQ + KNOB 4 in bars too (64 > 32), the snare on step 41 kept; 2BARS");
+            encs[panel.enc[EN_K4]] = 1; frame();
+            check(TDRUM->p[P_SLEN] == 48 && dt_has(40, 2), "... and back to 3 bars");
+            tap(B_OCTDN); frames(2);
+            check(ui.ask == ASK_CLEAR && str_eq(ui.msg, "HOLD SAVE TO CLEAR THE DRUMS"), "the drums: SEQ + OCT-: HOLD SAVE TO CLEAR THE DRUMS");
+            release(B_SEQ); frames(2); ask_drop();
+            dpat_clear(&dpat); TDRUM->p[P_SLEN] = 16;
+            track_select(0); go_home(); frames(2);
+            steps_clear(t); for (j = 0; j < NLOCK; j++) t->lock[j].step = LOCK_FREE; t->p[P_SLEN] = 16;
         }
         {   /* the routes removed do nothing */
             track_t *t = &trk[0];
@@ -4699,7 +4775,7 @@ int main(int argc, char **argv)
             for (j = 0; j < 16u; j += 2u) on += step_on(&t->step[j]);
             check(on == 8u, "w10: EDIT held + a key: nothing erased (EDIT erases nothing now)");
             tap(B_OCTDN); release(B_EDIT); frames(2);
-            check(ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE: CLEAR VOICE 1", 24), "w10: EDIT + OCT-: it asks (HOLD SAVE: CLEAR VOICE 1)");
+            check(ui.ask == ASK_CLEAR && !strcmp(ui.msg, "HOLD SAVE TO CLEAR VOICE 1"), "w10: EDIT + OCT-: it asks (HOLD SAVE TO CLEAR VOICE 1)");
             check(step_on(&t->step[0]), "w10: ... nothing cleared yet; the question stays after EDIT is let go");
             ui.force = 1; frame(); ppm("w10-ask-clear");
             press(B_SAVE); frames(30);
@@ -4732,7 +4808,7 @@ int main(int argc, char **argv)
             tap(B_SAVE); frames(2);
             check(cur_page()->cat == CT_PROJ, "w10: SAVE once: PROJECT (the bank: NEW moved here from TOOLS)");
             encs[panel.enc[EN_K4]] = 1; frame();
-            check(ui.ask == ASK_BANK && !strncmp(ui.msg, "HOLD SAVE: NEW", 14), "w10: PROJECT NEW asks HOLD SAVE: NEW, BANK KEPT");
+            check(ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE TO START NEW"), "w10: PROJECT NEW asks HOLD SAVE TO START NEW");
             tap(B_SAVE); frames(2);
             check(!ui.ask, "w10: SAVE tapped: no (the question goes)");
             go_home(); frames(2);
@@ -4753,9 +4829,9 @@ int main(int argc, char **argv)
             uint32_t l0 = sec_loads, r;
             int ro = 0;
             press(B_SEQ); frames(F_SHOW);
-            ui.force = 1; frame(); ppm("w10-hold-seq");
+            ui.force = 1; frame(); ppm("w10-hold-seq"); ppm("holdseq-synth");
             check(bk_shown == 0x1Fu, "w10: SEQ held: the strip draws A B C D BAR on the black keys");
-            check(pm_lm && str_eq(pm_lm, "HALVE") && pm_lp && str_eq(pm_lp, "DOUBLE"), "w10: SEQ held: the legend says - HALVE + DOUBLE");
+            check(pm_lm && str_eq(pm_lm, "CLEAR") && pm_lp && str_eq(pm_lp, "DOUBLE"), "w10: SEQ held: the legend says - CLEAR + DOUBLE");
             check(hdr_mchip == 0 && px_count(52, 2, 70, 16, TE_COL[0]) > 20u, "w10: SEQ held: MASTER's chip in the header (SWING, the voice's colour)");
             key(PUNCH_BLACK[1]); frames(2);
             check(sec_loads == l0 + 1u && live_sec == 1, "w10: SEQ held + black key 2 (G#3): pattern B (stopped: loaded)");
@@ -4843,49 +4919,48 @@ int main(int argc, char **argv)
             drum_mute = 0;
             track_select(0); go_home(); frames(2);
         }
-        /* -- 7. MASTER with a button held: its pair, relatively; the volume never jumps -- */
+        /* -- 7. (28 Nov 2026) a button held + PRESETS: its pair, relative from where it is (no jump); MASTER only the volume -- */
         {
             uint32_t mq;
             int16_t sw0, b0;
             master_in(512); master_in(600); frames(2);
             mq = song.master_q12;
             check(mq == (600u * 600u >> 8) || (mq > 1300u && mq < 1450u), "w10: MASTER, nothing held: the volume follows the pot");
-            sw0 = t->p[P_SSWING];
+            t->p[P_SSWING] = 20; sw0 = 20; b0 = (int16_t)t->preset;
+            go_home(); frames(2);
             press(B_SEQ); frames(2);
-            master_in(700); frames(2);
-            check(t->p[P_SSWING] > sw0 && song.master_q12 == mq, "w10: SEQ + MASTER: SWING up, the volume unchanged");
+            encs[panel.enc[EN_PRESET]] = 1; frame(); frames(2);
+            check(t->preset == (uint32_t)b0, "w10: on HOME, SEQ held + PRESETS: no sound browsed (the pair only)");
+            check(t->p[P_SSWING] == sw0 + 1 && song.master_q12 == mq, "w10: SEQ + PRESETS one click: SWING 20 > 21 (from where it was), the volume unchanged");
             ui.force = 1; frame(); ppm("w10-master-swing");
-            check(!strncmp(ui.msg, "SWING ", 6), "w10: SEQ + MASTER: the readout says SWING n");
-            n0 = (uint32_t)t->p[P_SSWING];
-            master_in(650); frames(2);
-            check(t->p[P_SSWING] < (int16_t)n0 && t->p[P_SSWING] >= sw0, "w10: SEQ + MASTER turned back: SWING down again (relative)");
+            check(!strncmp(ui.msg, "SWING ", 6), "w10: SEQ + PRESETS: the readout says SWING n");
+            encs[panel.enc[EN_PRESET]] = -1; frame(); frames(2);
+            check(t->p[P_SSWING] == sw0, "w10: SEQ + PRESETS back a click: SWING 20 again");
             master_in(900); frames(2);
+            check(t->p[P_SSWING] == sw0 && song.master_q12 > mq, "w10: SEQ held + MASTER: only the volume moves, the swing stays");
             release(B_SEQ); frames(4);
-            check(song.master_q12 == mq, "w10: SEQ held while the pot went to 900, then let go: the volume where it was");
-            master_in(950); frames(2);
-            check(song.master_q12 > mq && song.master_q12 < (950u * 950u >> 8) - 400u,
-                  "w10: MASTER after a pair: the volume moves from where it was, no jump to the pot");
-            master_in(1023); frames(2);
-            check(song.master_q12 == (1023u * 1023u >> 8), "w10: MASTER at its end stop: the volume at its top too (they meet)");
-            t->p[P_SSWING] = sw0;
+            master_in(600); frames(2);
             mq = song.master_q12;
             /* every pair */
             press(B_GLO); frames(2); b0 = song.g[G_BPM];
-            master_in(800); frames(2);
-            check(song.g[G_BPM] < b0 && song.master_q12 == mq, "w10: GLO + MASTER: TEMPO, relative (down)");
+            encs[panel.enc[EN_PRESET]] = -1; frame(); frames(2);
+            check(song.g[G_BPM] == b0 - 1 && song.master_q12 == mq, "w10: GLO + PRESETS: TEMPO a click down");
+            master_in(700); frames(2);
+            check(song.g[G_BPM] == b0 - 1 && song.master_q12 != mq, "w10: GLO held + MASTER: the volume, not the tempo");
+            master_in(600); frames(2); mq = song.master_q12;
             release(B_GLO); frames(4);
             press(B_EDIT); frames(2); n0 = (uint32_t)t->p[P_LEVEL];
-            master_in(600); frames(2);
-            check(t->p[P_LEVEL] < (int16_t)n0 && song.master_q12 == mq, "w10: EDIT + MASTER: the voice's LEVEL");
+            encs[panel.enc[EN_PRESET]] = -1; frame(); frames(2);
+            check(t->p[P_LEVEL] == (int16_t)n0 - 1 && song.master_q12 == mq, "w10: EDIT + PRESETS: the voice's LEVEL a click down");
             release(B_EDIT); frames(4);
             press(B_ARP); frames(2); n0 = (uint32_t)(t->p[P_TRANS] + 100);
-            master_in(800); frames(2);
-            check(t->p[P_TRANS] + 100 > (int32_t)n0 && song.master_q12 == mq, "w10: ARP + MASTER: TRANSP up");
+            encs[panel.enc[EN_PRESET]] = 1; frame(); frames(2);
+            check(t->p[P_TRANS] + 100 == (int32_t)n0 + 1 && song.master_q12 == mq, "w10: ARP + PRESETS: TRANSP +1");
             ui.force = 1; frame(); ppm("w10-master-transp");
             release(B_ARP); frames(4);
             press(B_ENV); frames(2);
-            master_in(1000); frames(2);
-            check(mac_env[0] > 0 && song.master_q12 == mq, "w10: ENV + MASTER: the amp envelope longer (a scale, nothing stored changed)");
+            encs[panel.enc[EN_PRESET]] = 2; frame(); frames(2);
+            check(mac_env[0] > 0 && song.master_q12 == mq, "w10: ENV + PRESETS: the amp envelope longer (a scale, nothing stored changed)");
             ui.force = 1; frame(); ppm("w10-hold-env");
             {   /* (review V6) both envelopes: ms under a second, then seconds, the sustain in % */
                 char e1[12], e2[12], e3[12], e4[12];
@@ -4895,26 +4970,26 @@ int main(int argc, char **argv)
                 check(okf && strstr(e1, "MS") && e2[strlen(e2) - 1] == 'S' && !strstr(e2, "MS") && !strcmp(e3, "100%") && strlen(e4) <= 6u,
                       "V6: envelope times in one format with units (MS, then S), sustain in %");
             }
-            check(px_count(0, 22, 240, 17, C_WHITE) < 60u, "V4: ENV + MASTER: no white bar over the big MASTER readout (said once)");
-            check(pm_lm == 0 && pm_lp == 0, "w10: ENV held: no -/+ (the MASTER pair only)");
+            check(px_count(0, 22, 240, 17, C_WHITE) < 60u, "V4: ENV + PRESETS: no white bar over the big readout (said once)");
+            check(pm_lm == 0 && pm_lp == 0, "w10: ENV held: no -/+ (the PRESETS pair only)");
             release(B_ENV); frames(4);
             press(B_LFO); frames(2);
-            master_in(500); frames(2);
-            check(mac_dep[0] < 0 && song.master_q12 == mq, "w10: LFO + MASTER: the modulation depth down");
+            encs[panel.enc[EN_PRESET]] = -2; frame(); frames(2);
+            check(mac_dep[0] < 0 && song.master_q12 == mq, "w10: LFO + PRESETS: the modulation depth down");
             ui.force = 1; frame(); ppm("w10-hold-lfo");
             release(B_LFO); frames(4);
             press(B_FX); frames(2);
-            master_in(200); frames(2);
-            check(fx_wet < 100u && song.master_q12 == mq, "w10: FX + MASTER: FX MIX down");
+            fx_wet = 50;
+            encs[panel.enc[EN_PRESET]] = -1; frame(); frames(2);
+            check(fx_wet == 49u && song.master_q12 == mq, "w10: FX + PRESETS: FX MIX 50 > 49, from where it was");
             ui.force = 1; frame(); ppm("w10-master-fxmix");
-            master_in(0); frames(2);
-            check(fx_wet == 0u, "w10: FX + MASTER to its end stop: FX MIX 0");
+            for (n0 = 0; n0 < 30u; n0++) { encs[panel.enc[EN_PRESET]] = -5; frame(); }
+            check(fx_wet == 0u, "w10: FX + PRESETS turned well down: FX MIX stops at 0");
+            master_in(200); frames(2);
+            check(fx_wet == 0u && song.master_q12 < mq, "w10: FX held + MASTER: the volume, FX MIX stays");
             release(B_FX); frames(4);
-            check(song.master_q12 == mq, "w10: FX let go with the pot at 0: the volume still at the top (no jump)");
-            master_in(500); frames(2);
-            check(song.master_q12 == mq, "w10: MASTER alone, turned up: the volume already at its top stays there");
-            master_in(250); frames(2);
-            check(song.master_q12 > 900u && song.master_q12 < 1150u, "w10: ... turned down half way: the volume half way (they meet again)");
+            master_in(600); frames(2);
+            check(song.master_q12 == mq, "w10: MASTER alone back to where it was: the same volume (it follows the pot)");
             fx_wet = 100; mac_env[0] = 0; mac_dep[0] = 0; frames(2);
         }
         /* -- 8. black keys only where drawn -- */
@@ -5156,8 +5231,8 @@ int main(int argc, char **argv)
         KT(EN_K1, 3);
         check(map_src() == MS_FENV && mx_map_get(0, MS_FENV, P_ATK) > 0, "w11: SEL: the filter envelope; ATTACK from it: mapped");
         ui.force = 1; frame(); ppm("w11-map-env");
-        master_in(512); master_in(700); frames(2);
-        check(mac_env[0] != 0, "w11: ENV held while mapping: MASTER still ENV LENGTH (wave 10's pair)");
+        encs[panel.enc[EN_PRESET]] = 1; frame(); frames(2);
+        check(mac_env[0] != 0, "w11: ENV held while mapping: PRESETS still ENV LENGTH (the pair)");
         mac_env[0] = 0;
         release(B_ENV); frames(3);
         /* OCT- removes this source's mappings on this page; SAVE + OCT- brings them back */
@@ -5422,8 +5497,8 @@ int main(int argc, char **argv)
         check(sec_stores == s0 + 1u && live_sec == 2, "w11: SAVE > PATTERN: KNOB 2 STORE into an empty pattern: stored at once (as SAVE + key 3)");
         encs[panel.enc[EN_K1]] = -5; frames(3);
         encs[panel.enc[EN_K2]] = 1; frames(3);
-        check(ui.ask == ASK_STORE && sec_stores == s0 + 1u && strstr(ui.msg, "STORE A") != 0,
-              "w11: SAVE > PATTERN: STORE over a stored pattern (A) asks: HOLD SAVE: STORE A");
+        check(ui.ask == ASK_STORE && sec_stores == s0 + 1u && strstr(ui.msg, "STORE PATTERN A") != 0,
+              "w11: SAVE > PATTERN: STORE over a stored pattern (A) asks: HOLD SAVE TO STORE PATTERN A");
         ui.force = 1; frame(); ppm("w11-save-pattern-ask");
         press(B_SAVE); frames(HOLD_CLEAR_MS / 16u + 6u); release(B_SAVE); frames(3);
         check(sec_stores == s0 + 2u && live_sec == 0, "w11: ... SAVE held until the ring fills: stored");
@@ -5609,8 +5684,8 @@ int main(int argc, char **argv)
         check(str_eq(nm, "CUSTOM"), "w12: a slot edited: HOME's DRUM zone says CUSTOM");
         ui.force = 1; frames(100); ppm("w12-home-custom");
         encs[panel.enc[EN_PRESET]] = 1; frame();
-        check(ui.ask == ASK_KIT && str_eq(ui.msg, "HOLD SAVE: LOAD VINTAGE") && pkit.base == kit_src(8) && kit_changed(),
-              "w12: PRESETS over a changed kit asks (HOLD SAVE: LOAD VINTAGE), nothing loaded yet");
+        check(ui.ask == ASK_KIT && str_eq(ui.msg, "HOLD SAVE TO LOAD VINTAGE") && pkit.base == kit_src(8) && kit_changed(),
+              "w12: PRESETS over a changed kit asks (HOLD SAVE TO LOAD VINTAGE), nothing loaded yet");
         ui.force = 1; frame(); ppm("w12-home-kit-ask");
         press(B_SAVE); frames(100); release(B_SAVE); frames(2);
         check(pkit.base == kit_src(9) && !kit_changed(), "w12: SAVE held until the ring fills: the VINTAGE kit loads");
@@ -5670,7 +5745,7 @@ int main(int argc, char **argv)
         }
         ui.force = 1; frame(); ppm("w12-save-kits");
         encs[panel.enc[EN_K4]] = 1; frame();
-        check(ui.ask == ASK_UKIT && str_eq(ui.msg, "HOLD SAVE: SAVE OVER MY HEX 1"), "w12: SAVE over an old MY HEX kit asks");
+        check(ui.ask == ASK_UKIT && str_eq(ui.msg, "HOLD SAVE TO SAVE AS MY KIT 1"), "w12: SAVE over an old MY HEX kit asks");
         ask_drop();
         encs[panel.enc[EN_K1]] = 4; frame();
         encs[panel.enc[EN_K4]] = 1; frame();
@@ -5685,8 +5760,8 @@ int main(int argc, char **argv)
             transport_req = 1; frames(3);
             check(ukit_sel == 5u && !ukit_has(5) && song.playing, "E3: (MY KIT 6 empty, playing)");
             encs[panel.enc[EN_K4]] = 1; frame();
-            check(ui.ask == ASK_UKIT && str_eq(ui.msg, "HOLD SAVE: STOPS THE AUDIO") && ask_keeps && song.playing &&
-                  ukit_state(5) != UK_STORED, "E3: SAVE into an empty kit while playing asks (HOLD SAVE: STOPS THE AUDIO, white), nothing written");
+            check(ui.ask == ASK_UKIT && str_eq(ui.msg, "HOLD SAVE TO STOP AND SAVE") && ask_keeps && song.playing &&
+                  ukit_state(5) != UK_STORED, "E3: SAVE into an empty kit while playing asks (HOLD SAVE TO STOP AND SAVE, white), nothing written");
             ui.force = 1; frame(); ppm("e3-kit-stop-ask");
             press(B_SAVE); frames(30); release(B_SAVE); frames(2);
             check(song.playing && ukit_state(5) != UK_STORED, "E3: let go before the ring fills: still playing, nothing written");
@@ -5696,7 +5771,7 @@ int main(int argc, char **argv)
                   "E3: held until the ring fills: the transport stops, then MY KIT 6 is written");
             transport_req = 1; frames(3);
             encs[panel.enc[EN_K4]] = 1; frame();
-            check(ui.ask == ASK_UKIT && (ui.ask_arg & UK_ASK_STOP) && !ask_keeps && str_eq(ui.msg, "HOLD SAVE: STOPS THE AUDIO"),
+            check(ui.ask == ASK_UKIT && (ui.ask_arg & UK_ASK_STOP) && !ask_keeps && (str_eq(ui.msg, "HOLD SAVE TO STOP AND SAVE") || str_eq(ui.msg, "HOLD SAVE TO STOP AND ERASE")),
                   "E3: SAVE over a stored kit while playing: the same question, red (it replaces)");
             ask_drop(); frame();
             encs[panel.enc[EN_K3]] = 1; frame();
@@ -5850,8 +5925,8 @@ int main(int argc, char **argv)
             tap(B_OCTDN); frames(20);
             stl.len = 16; stl_pg = 0; frames(2);
         }
-        /* hold SEQ, ARP, EDIT on STUT: the selected voice's, as on any FX page; SEQ's halve / double refused (the lane's
-         * length is KNOB 4's) */
+        /* hold SEQ, ARP, EDIT on STUT: the selected voice's, as on any FX page; SEQ's clear / double refused (the lane's
+         * length is KNOB 4's; the clear never reaches a voice from the lane: EDIT + OCT- names it) */
         {
             int16_t len0 = trk[0].p[P_SLEN];
             uint8_t n0 = trk[0].step[0].note[0];
@@ -5861,12 +5936,45 @@ int main(int argc, char **argv)
             check(trk[0].step[0].note[0] == (uint8_t)(n0 + 1u) && stl_shown(), "w14: STUT, hold ARP + OCT+: voice 1's pattern up a semitone (the voice selected); the lane stays");
             press(B_SAVE); tap(B_OCTDN); release(B_SAVE); frames(2);
             press(B_SEQ); frames(F_SHOW); tap(B_OCTDN); frames(2); release(B_SEQ); frames(2);
-            check(trk[0].p[P_SLEN] == len0 && stl.len == 16u, "w14: STUT, hold SEQ + OCT-: refused (dark), nothing halved");
+            check(trk[0].p[P_SLEN] == len0 && stl.len == 16u && !ui.ask && step_on(&trk[0].step[0]), "w14: STUT, hold SEQ + OCT-: refused (dark), nothing asked or cleared");
             frames(20);
             press(B_EDIT); frames(F_SHOW); tap(B_OCTDN); frames(2); release(B_EDIT); frames(2);
-            check(ui.ask && !strcmp(ui.msg, "HOLD SAVE: CLEAR VOICE 1"), "w14: STUT, hold EDIT + OCT-: asks HOLD SAVE: CLEAR VOICE 1 (the voice named)");
+            check(ui.ask && !strcmp(ui.msg, "HOLD SAVE TO CLEAR VOICE 1"), "w14: STUT, hold EDIT + OCT-: asks HOLD SAVE TO CLEAR VOICE 1 (the voice named)");
             ask_drop(); frames(2);
             check(stl_shown(), "w14: ... the lane still on screen");
+        }
+        /* (28 Nov 2026) FX held + SEQ: the STUTTER lane under PERFORM, the pad last played in the hold picked; FX let go: the lane
+         * stays the page. SEQ held first, then FX: unchanged (dark). PERFORM kept open + SEQ: it stays open over the lane */
+        {
+            uint32_t sel0, kc = punch_key_of_fx(PF_CRUSH);
+            int okc;
+            go_home(); track_select(0); frames(2);
+            stl_sel_put(PF_S4); sel0 = stl_sel();
+            press(B_FX); frames(F_SHOW);
+            check(combo_live(HC_LY(LY_FX), B_SEQ), "FX held: SEQ lit (it opens the lane)");
+            ui.force = 1; frame(); ppm("fx-hold-seq-hint");
+            fm1_in.notes = 1u << kc; frames(2); fm1_in.notes = 0; frames(2);
+            press(B_SEQ); frames(2);
+            okc = ui.layer == LY_FX && stl_sel() == PF_CRUSH;
+            release(B_SEQ); frames(2); release(B_FX); frames(3);
+            check(okc && stl_shown() && ui.layer == LY_PLAY && ly_lock == LY_PLAY && cur_cat() == CT_STUT,
+                  "FX held, CRUSH played, SEQ: the lane opens under PERFORM with CRUSH picked; FX let go: the lane is the page");
+            go_home(); frames(2);
+            press(B_FX); frames(F_SHOW); press(B_SEQ); frames(2); release(B_SEQ); frames(2); release(B_FX); frames(3);
+            check(stl_shown() && stl_sel() == PF_CRUSH, "FX held, no pad played, SEQ: the lane, SELECT's pad as it was");
+            stl_sel_put(sel0);
+            go_home(); frames(2); okc = (int)cur_cat();
+            press(B_SEQ); frames(F_SHOW); press(B_FX); frames(2); release(B_FX); frames(2); release(B_SEQ); frames(3);
+            check(!stl_shown() && (int)cur_cat() == okc && !combo_live(HC_LY(LY_SEQ), B_FX), "SEQ held, then FX: nothing (dark), as before");
+            go_home(); frames(2);
+            press(B_FX); frames(F_LONG); release(B_FX); frames(3);
+            okc = ly_lock == LY_FX;
+            tap(B_SEQ); frames(3);
+            check(okc && ly_lock == LY_FX && ui.layer == LY_FX && stl_shown(), "PERFORM kept open + SEQ: the lane under it, PERFORM still open");
+            ui.force = 1; frame(); ppm("fx-seq-kept");
+            tap(B_FX); frames(3);
+            check(ly_lock == LY_PLAY && stl_shown(), "... FX again: PERFORM closes, the lane stays");
+            go_home(); frames(2);
         }
         /* REC on STUT: the lane's own take; no voice armed */
         {
@@ -5937,11 +6045,12 @@ int main(int argc, char **argv)
     }
     {   /* ---- (Ben 22:31 to 22:45) the hold-SAVE layer in plain words; SAVE > PROJECT, the bank's KEEP SWAP NEW */
         static const char *const HINTS[] = {"PRESS KEY 1-4: STORE PATTERN", "IT SAVES ITSELF WHEN YOU STOP",
-            "KEEP A COPY: SAVE > PROJECT", "PROJECT: NOT SAVED YET", "PROJECT: STOP TO SAVE",
-            "EMPTY: NOTHING KEPT YET", "NEW HITS AT VELOCITY 127", "TAP A KEY: MUTE", "SEL: NEXT SECTION  OCT-: BACK",
+            "COPY TO SPARE: SAVE > PROJECT", "PROJECT: NOT SAVED YET", "PROJECT: STOP TO SAVE",
+            "NEW HITS AT VELOCITY 127", "TAP A KEY: MUTE", "SEL: NEXT SECTION  OCT-: BACK",
             "KNOBS 1-3 SET ROWS  OCT+: OK", "KNOBS 1-4 SET ROWS  SEL: NEXT", "PADS YOU RECORD SHOW HERE", "PLAY: GO, REC: CANCEL",
-            "HOLD SAVE: REPLACE THE BANK", "HOLD SAVE: SWAP WITH THE BANK", "HOLD SAVE: NEW, BANK KEPT",
-            "THE BANK IS EMPTY: KEEP FIRST", "SWAPPED WITH THE BANK", "NEW PROJECT, BANK KEPT", "SAVE ERROR: NOTHING CHANGED"};
+            "HOLD SAVE TO COPY TO SPARE", "HOLD SAVE TO SWITCH TO SPARE", "HOLD SAVE TO START NEW",
+            "SPARE IS EMPTY: COPY FIRST", "SWITCHED TO SPARE", "NEW PROJECT STARTED", "NEW, OLD ONE IS YOUR SPARE",
+            "COPIED TO SPARE", "SAVE ERROR: SPARE AS BEFORE", "SAVE ERROR: NOTHING CHANGED"};
         uint32_t i, ok = 1, v, b0;
         char a1[24], a2[24];
         for (i = 0; i < NELEM(HINTS); i++)
@@ -5969,25 +6078,25 @@ int main(int argc, char **argv)
             px_count(0, 0, 240, OP_KNOB_Y, TE_COL[2]) + px_count(0, 0, 240, OP_KNOB_Y, TE_COL[3]) + px_count(0, 0, 240, OP_KNOB_Y, TE_RED);
         check(cur_cat() == CT_PROJ && v == 0u, "keep: SAVE > PROJECT first, white and grey only (the whole instrument's)");
         encs[panel.enc[EN_K2]] = 1; frames(3);
-        check(!ui.ask && bank_ops[1] == 0u && strstr(ui.msg, "BANK IS EMPTY"), "keep: SWAP with an empty bank: THE BANK IS EMPTY: KEEP FIRST");
+        check(!ui.ask && bank_ops[1] == 0u && strstr(ui.msg, "SPARE IS EMPTY"), "keep: SWITCH with an empty spare: SPARE IS EMPTY: COPY FIRST");
         ui.msg_t = 0; frames(2);
         encs[panel.enc[EN_K1]] = 1; frames(3);
-        check(!ui.ask && bank_ops[0] == 1u && bank_has && strstr(ui.msg, "KEPT IN THE BANK"), "keep: KEEP into an empty bank: at once");
+        check(!ui.ask && bank_ops[0] == 1u && bank_has && strstr(ui.msg, "COPIED TO SPARE"), "keep: COPY into an empty spare: at once");
         ui.msg_t = 0; ui.force = 1; frame(); ppm("keep-project-kept");
         encs[panel.enc[EN_K1]] = 1; frames(3);
-        check(ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE: REPLACE THE BANK") && !ask_keeps && bank_ops[0] == 1u,
-              "keep: KEEP over a kept project asks: HOLD SAVE: REPLACE THE BANK (red ring)");
+        check(ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE TO COPY TO SPARE") && !ask_keeps && bank_ops[0] == 1u,
+              "keep: COPY over a used spare asks: HOLD SAVE TO COPY TO SPARE (red ring)");
         ui.force = 1; frame(); ppm("keep-project-ask-keep");
         press(B_SAVE); frames(HOLD_CLEAR_MS / 16u + 6u); release(B_SAVE); frames(3);
         check(bank_ops[0] == 2u && !ui.ask, "keep: ... SAVE held until the ring fills: kept");
         encs[panel.enc[EN_K2]] = 1; frames(3);
-        check(ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE: SWAP WITH THE BANK") && ask_keeps,
+        check(ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE TO SWITCH TO SPARE") && ask_keeps,
               "keep: SWAP asks with a white ring (nothing is lost: SWAP again goes back)");
         press(B_SAVE); frames(40); ui.force = 1; frame(); ppm("keep-project-ask-swap"); frames(HOLD_CLEAR_MS / 16u); release(B_SAVE); frames(3);
-        check(bank_ops[1] == 1u && strstr(ui.msg, "SWAPPED"), "keep: ... held: swapped");
+        check(bank_ops[1] == 1u && strstr(ui.msg, "SWITCHED"), "keep: ... held: switched");
         encs[panel.enc[EN_K4]] = 1; frames(3);
-        check(ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE: NEW, A-D ERASED") && !ask_keeps,
-              "keep: NEW, the bank full, asks: HOLD SAVE: NEW, A-D ERASED (red ring; the hold screen: NO UNDO) (28 Nov 2026)");
+        check(ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE TO START NEW") && ask_q == Q_NEWER && !ask_keeps,
+              "keep: NEW, the spare used, asks: HOLD SAVE TO START NEW (red ring; the hold screen: ERASED FOR GOOD) (28 Nov 2026)");
         ui.force = 1; frame(); ppm("keep-project-ask-new");
         tap(B_SAVE); frames(2);
         song.playing = 1;
@@ -6452,7 +6561,7 @@ int main(int argc, char **argv)
             #define GUARD(name, set, unset) do { su_filt(); frames(4); set; frames(F_IDLE + 10u); \
                 if (vis_on) { printf("  saver: started over %s\n", name); okg = 0; } unset; frames(4); \
                 if (vis_on) { encs[panel.enc[EN_K1]] = 1; frames(3); } } while (0)
-            GUARD("a question", ask_set(ASK_CLEAR, 0, "CLEAR"), ask_drop());
+            GUARD("a question", ask_set(ASK_CLEAR, 0, Q_CLRV), ask_drop());
             GUARD("REC armed", tap(B_REC), (tap(B_REC), rec_wait = 0));
             GUARD("recording", (transport_req = 1, frames(3), tap(B_REC)), (tap(B_REC), transport_req = 2, song.rec = 0));
             GUARD("a button held (OCT-)", (fm1_in.buttons |= BT(B_OCTDN), edges_btn |= BT(B_OCTDN)), fm1_in.buttons &= ~BT(B_OCTDN));

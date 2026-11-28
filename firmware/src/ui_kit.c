@@ -8,7 +8,7 @@
  *          once and you hear it (stopped: once a detent; playing: the pattern plays it). Turning back to where you started
  *          gives the sound you had back, whatever you had done to it (and its locks); SAVE + OCT- undoes the whole turn.
  *   PRESETS on HOME (the drums selected), SAVE > PRESETS, TRACKS  the WHOLE KIT: the 16 slots. The one thing here that asks
- *          (HOLD SAVE: LOAD 808), and only when the kit has been changed from the kit loaded (nothing to lose otherwise).
+ *          (HOLD SAVE TO LOAD 808), and only when the kit has been changed from the kit loaded (nothing to lose otherwise).
  *   The readout, in the same place both times (the dials' band, while the knob turns and a moment after): KIT 808 / SOUND 808
  *          SNARE, then the group and the place in it (CLASSIC KITS 2/32, SNARE 3/41), and the locks a machine change kept or
  *          dropped.
@@ -206,7 +206,7 @@ static void kit_readout(uint32_t e)
     brw_t = 90;
     ui.force = 1;
 }
-/* PRESETS where it loads whole kits: the kit s detents on; asks first when the kit has been changed (HOLD SAVE: LOAD 808) */
+/* PRESETS where it loads whole kits: the kit s detents on; asks first when the kit has been changed (HOLD SAVE TO LOAD 808) */
 static void kit_browse(int32_t s)
 {
     uint32_t ring, e;
@@ -220,9 +220,7 @@ static void kit_browse(int32_t s)
     brw_r2[0] = 0;
     kit_readout(e);
     if (!brw.in && !brw.asked && e != BRW_ORIGIN) {     /* a changed kit: nothing loads until the question is answered */
-        char q[24] = "LOAD ";
-        kit_name_of(kit_src(e), q + 5, sizeof q - 5u);
-        ask_set(ASK_KIT, e, q);
+        ask_set(ASK_KIT, e, Q_KLOAD);
         return;
     }
     if (ui.ask == ASK_KIT)
@@ -246,9 +244,7 @@ static int kit_pc(uint32_t n)
     brw.pos = (uint16_t)(brw.in || (int32_t)n <= brw.anchor ? n : n + 1u);
     kit_readout(n);
     if (!brw.in) {
-        char q[24] = "LOAD ";
-        kit_name_of(kit_src(n), q + 5, sizeof q - 5u);
-        ask_set(ASK_KIT, n, q);
+        ask_set(ASK_KIT, n, Q_KLOAD);
         return 0;
     }
     kit_take(n);
@@ -275,17 +271,9 @@ static void ukit_label(uint32_t n, char *b, uint32_t m)  /* what slot n holds: M
 enum { UKOP_LOAD, UKOP_ERASE, UKOP_SAVE };
 /* (Ben, 26 Nov 2026: "Make it say "This will stop the audio" - like Ableton does") a user kit is written to flash with the
  * interrupts off (the sound, the sequencer, MIDI clock and USB held, up to 2.75 s on the slower chip): SAVE and ERASE while
- * playing ask first (HOLD SAVE: STOPS THE AUDIO; the hold screen says THIS WILL STOP THE AUDIO over what it does); held to the
+ * playing ask first (HOLD SAVE TO STOP AND SAVE; the hold screen says THIS WILL STOP THE AUDIO under what it does); held to the
  * end, the transport stops, then the kit is written; let go, nothing. Stopped: as before */
 #define UK_ASK_STOP 0x80u                               /* (in the question's argument: it stops the transport first) */
-static void ukit_ask_what(uint32_t a, char *b, uint32_t m)   /* the question's action: SAVE MY KIT 1, SAVE OVER .., ERASE .. */
-{
-    char nm[12];
-    uint32_t op = a & 3u, n = (a >> 2) & 7u;
-    ukit_name(n, nm, sizeof nm);                        /* (an empty one: the name it is saved as) */
-    str_cpy(b, op == UKOP_ERASE ? "ERASE " : op == UKOP_LOAD ? "LOAD " : ukit_has(n) ? "SAVE OVER " : "SAVE ", m);
-    str_cpy(b + str_len(b), nm, m - str_len(b));
-}
 static void ukit_do(uint32_t op, uint32_t n)            /* done (asked where it erases or replaces) */
 {
     char b[24], nm[12];
@@ -333,44 +321,34 @@ static void ukit_do(uint32_t op, uint32_t n)            /* done (asked where it 
 }
 static void ukit_turn(uint32_t k, int32_t s)            /* SAVE > KITS: KNOB 1 the kit; LOAD ERASE SAVE: turned right */
 {
-    char b[24], nm[12];
-    uint32_t n = ukit_sel;
+    uint32_t n = ukit_sel, stop = song.playing || transport_req, q;
     if (k == 0u) {
         ukit_sel = (uint8_t)clamp((int32_t)ukit_sel + s, 0, UKIT_N - 1);
         return;
     }
     if (s <= 0)
         return;
-    ukit_label(n, nm, sizeof nm);
+    if (k < 3u && !ukit_has(n)) {                       /* LOAD, ERASE: an empty one */
+        ui_message("EMPTY");
+        return;
+    }
     if (k == 1u) {                                      /* LOAD: asks only over a changed kit (as PRESETS) */
-        if (!ukit_has(n)) {
-            ui_message("EMPTY");
-            return;
-        }
         if (!kit_changed()) {
             ukit_do(UKOP_LOAD, n);
             return;
         }
-        str_cpy(b, "LOAD ", sizeof b);
+        q = Q_KLOAD, stop = 0;
     } else if (k == 2u) {                               /* ERASE: asks */
-        if (!ukit_has(n)) {
-            ui_message("EMPTY");
-            return;
-        }
-        str_cpy(b, "ERASE ", sizeof b);
+        q = stop ? Q_KERASES : Q_KERASE;
     } else {                                            /* SAVE: at once into an empty one, asks over one that holds a kit */
-        if (!ukit_has(n) && !song.playing && !transport_req) {
+        if (!ukit_has(n) && !stop) {
             ukit_do(UKOP_SAVE, n);
             return;
         }
-        str_cpy(b, ukit_has(n) ? "SAVE OVER " : "SAVE ", sizeof b);
+        q = !stop ? Q_KSAVE : ukit_has(n) ? Q_KSAVES : Q_KSAVE0S;
     }
-    str_cpy(b + str_len(b), nm, sizeof b - str_len(b));
-    if (k != 1u && (song.playing || transport_req)) {   /* (SAVE or ERASE while playing: it writes to flash) */
-        ask_set(ASK_UKIT, (k - 1u) | n << 2 | UK_ASK_STOP, "STOPS THE AUDIO");
-        return;
-    }
-    ask_set(ASK_UKIT, (k - 1u) | n << 2, b);
+    ask_set(ASK_UKIT, (k - 1u) | n << 2 | (stop ? UK_ASK_STOP : 0u), q);   /* (SAVE or ERASE while playing: it writes to
+                                                         * flash with the audio held) */
 }
 static void graph_ukit(void)                            /* the six user kits, what each holds, the one KNOB 1 picks white */
 {

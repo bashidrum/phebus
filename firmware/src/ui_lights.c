@@ -125,14 +125,19 @@ static int combo_live(uint32_t h, uint32_t c)
     case HC_OCTDN:
     case HC_OCTUP:                                      /* the other: octave 0 (wave 12: no ghost / hard hits on the keys) */
         return c == (h == HC_OCTDN ? B_OCTUP : B_OCTDN);
-    case HC_LY0 + LY_FX:                                /* PERFORM: the pads; OCT+ latches the held ones, OCT- lets latches go */
+    case HC_LY0 + LY_FX:                                /* PERFORM: the pads; OCT+ latches the held ones, OCT- lets latches go;
+                                                         * SEQ the STUTTER lane (28 Nov 2026) */
+        if (c == B_SEQ)                                 /* (on the lane already: only to pick the pad just played) */
+            return !stl_shown() || (pf_hit && perf.cap < PF_NKEY && perf.cap != stl_sel());
         if (c == B_OCTUP)
             return perf.held != 0u;
         if (c == B_OCTDN)
             return perf.lat != 0u;
         return c >= 14u && punch_fx_of_key(k) >= 0 && punch_fx_of_key(k) < (int32_t)PF_NPAD;
-    case HC_LY0 + LY_SEQ:                               /* the rhythm: PLAY the fill, -/+ halve / double (PLAY held: the fill's
-                                                         * latch), the white keys roll (drums: retrig), A B C D BAR */
+    case HC_LY0 + LY_SEQ:                               /* the rhythm: PLAY the fill, -/+ clear / double (PLAY held: the fill's
+                                                         * latch), the white keys roll (drums: retrig), A B C D BAR; on the
+                                                         * STUTTER lane -/+ dark: its length is its own KNOB 4, and the clear
+                                                         * never reaches a voice from the lane (EDIT + OCT- does, named) */
         if (c == B_PLAY)
             return 1;
         if (c == B_OCTDN)

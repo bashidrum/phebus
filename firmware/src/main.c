@@ -230,8 +230,8 @@ static void fm1_main(void)
             int32_t a = fm1_adc_read(FM1_ADC_MASTER);
             if (a >= 0) {
                 knob += (a * 16 - knob) / 8;
-                master_in(knob / 16);                   /* (wave 10: the volume, or with a button held its pair, relative:
-                                                         * ui_master.c; a MIDI controller's MASTER, KNOBS = PANEL, holds until
+                master_in(knob / 16);                   /* (the volume, a button held or not (28 Nov 2026: the pairs are
+                                                         * on PRESETS, ui_master.c); a MIDI controller's MASTER, KNOBS = PANEL, holds until
                                                          * the pot turns) */
             }
         }

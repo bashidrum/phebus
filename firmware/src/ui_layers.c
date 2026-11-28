@@ -1,17 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* LAYERS: hold a button, touch a key or a knob (or turn MASTER). While the button is held the screen shows what the keys,
- * KNOB 1..4, OCT- / OCT+ and MASTER do now; tapped (pressed and let go without touching anything) the button opens its
+/* LAYERS: hold a button, touch a key or a knob (or turn PRESETS). While the button is held the screen shows what the keys,
+ * KNOB 1..4, OCT- / OCT+ and PRESETS do now; tapped (pressed and let go without touching anything) the button opens its
  * categories. (Wave 10, Ben 23 Nov 2026: "every control has ONE idea") each hold is its button's idea, a shortcut or a
  * performance layer, never the only way:
- *   FX    PERFORM: the keys are pads; knobs: the last pad's; OCT+ latch, OCT- latches off; MASTER: FX MIX (ui_perf.c)
+ *   FX    PERFORM: the keys are pads; knobs: the last pad's; OCT+ latch, OCT- latches off; PRESETS: FX MIX (ui_perf.c)
  *   SEQ   RHYTHM: the white keys ROLL (drums: RETRIG); black keys F#3..C#4 play pattern A..D, D#4 the fill bar (drawn
- *         in the strip); PLAY: FILL while held, OCT+ with it latches; knobs: RATE SHIFT GATE STEPS (review U6); OCT- halve, OCT+
- *         double; MASTER: SWING
- *   ARP   NOTES: OCT- / OCT+ transpose the voice's pattern a semitone; MASTER: TRANSP (KEY 2's TRANS)
+ *         in the strip); PLAY: FILL while held, OCT+ with it latches; knobs: RATE SHIFT GATE STEPS (review U6; STEPS in bars); OCT-
+ *         clears the voice's steps (asks), OCT+ doubles; PRESETS: SWING
+ *   ARP   NOTES: OCT- / OCT+ transpose the voice's pattern a semitone; PRESETS: TRANSP (KEY 2's TRANS)
  *   GLO   the MIXER (wave 13: one map): the white keys the 16 drum sounds, F#3 .. C#4 the voices; a tap mutes, OCT+ held with
- *         a key solos, OCT- clears; SEL the pans; MASTER: TEMPO
+ *         a key solos, OCT- clears; SEL the pans; PRESETS: TEMPO
  *   SAVE  keys 1..4 store the playing state into A..D; OCT- undo, OCT+ redo; with a question showing, the confirm's ring
- *   EDIT  OCT- clears the voice (after the confirm); MASTER: LEVEL. ENV: MASTER ENV LENGTH. LFO: MASTER MOD DEPTH
+ *   EDIT  OCT- clears the voice (after the confirm); PRESETS: LEVEL. ENV: PRESETS ENV LENGTH. LFO: PRESETS MOD DEPTH
  *   SEL   no layer (the PAGE button); HOME, REC: none
  * The keys' part runs in the audio ISR (seq.c layer_now); the GLO, SAVE and SEQ black keys come to the UI through seq.c
  * lk_q */
@@ -22,8 +22,8 @@ static const char *layer_name(uint32_t l) { return LAYER_NAME[l % LY_COUNT]; }
 static void section_store(uint32_t s);                  /* project.c */
 static void perf_knob(uint32_t k, int32_t s);           /* ui_perf.c (wave 6: PERFORM) */
 static void section_load(uint32_t s);
-#include "ui_master.c"                                  /* (wave 10) MASTER with a button held: its pair */
-static void map_chip(uint32_t l)                        /* (wave 11) mapping: MASTER's pair of the held button, as a chip */
+#include "ui_master.c"                                  /* (wave 10) a button held + PRESETS: its pair; MASTER the volume */
+static void map_chip(uint32_t l)                        /* (wave 11) mapping: PRESETS' pair of the held button, as a chip */
 {
     mpair_t m;
     if (master_pair(l, &m))
@@ -107,12 +107,11 @@ static void pattern_rotate(track_t *t, int32_t d)       /* every step one later 
     }
     fm1_irq_on();
 }
-/* (wave 9, Ben 23 Nov 2026: "-oct and sequence could halve the sequence. Or +oct and sequence could double it as a clone") SEQ
- * held + OCT- / OCT+ on the selected voice's pattern (SEQ the constant button, the pattern its feature; DOUBLE on EDIT held,
- * the same two jobs, is gone). Halving drops the second half: when it holds anything (a note, a tie, a drum trig, a lock, a
- * nudge, a condition) it asks first, HOLD REC: HALVE TO 8 (the one confirm; SEQ stays held while REC is held, as SAVE does for
- * a pattern store). Doubling clones the steps after themselves, with their locks, nudges and conditions (the drum trigs with
- * their extras and sound locks). One undo each */
+/* (wave 9, Ben 23 Nov 2026: "+oct and sequence could double it as a clone") SEQ held + OCT+ on the selected voice's pattern:
+ * the steps cloned after themselves, with their locks, nudges and conditions (the drum trigs with their extras and sound
+ * locks); one undo. (28 Nov 2026, Ben: "It would work if Seq + oct- cleared the pattern", "Just the selected voice") SEQ held
+ * + OCT- clears the voice's steps, EDIT + OCT-'s CLEAR VOICE n (ui_input.c); halving went to KNOB 4, whole bars (seq_bars).
+ * steps_used: anything in steps from .. to (a note, a tie, a drum trig, a lock, a nudge, a condition) */
 static int steps_used(const track_t *t, uint32_t from, uint32_t to)
 {
     uint32_t i, k;
@@ -127,46 +126,16 @@ static int steps_used(const track_t *t, uint32_t from, uint32_t to)
     }
     return 0;
 }
-static void seq_halve_do(uint32_t ti)                   /* (the question confirmed, or nothing to lose) */
+/* (28 Nov 2026, Ben: "you come up with a sensible solution for halving the sequence length easily") hold SEQ's KNOB 4: the
+ * length in whole bars, 16 32 48 64 (from an odd length the first click goes to the bar in the turned direction). Nothing is
+ * deleted: the steps past the length stay stored and come back when it grows again, so it never asks (single steps: SEQ >
+ * PATTERN's STEPS) */
+static void seq_bars(track_t *t, int32_t s)
 {
-    track_t *t = &trk[ti % NTRK];
-    uint32_t len = trk_len(t), n = len / 2u, i, l;
-    char b[8];
-    if (len < 2u)
-        return;
-    undo_mark(t, (undo_sess += 4u) | 3u);
-    fm1_irq_off();
-    for (i = n; i < len; i++) {
-        if (is_drum(t))
-            for (l = 0; l < DRUM_LANES; l++)
-                dt_clr(i, l);
-        else
-            step_clear(&t->step[i]);
-        lock_del(t, i, P_COUNT);
-        t->micro[i] = 0;
-        step_fill_set(t, i, FC_NORM);
-    }
-    t->p[P_SLEN] = (int16_t)n;
-    fm1_irq_on();
-    sync_reload = 1;
-    fmt_int(b, (int32_t)n);
-    ui_say("STEPS ", b);
-}
-static void seq_halve(void)
-{
-    track_t *t = TSEL;
-    uint32_t len = trk_len(t);
-    char q[16] = "HALVE TO ";
-    if (len < 2u) {
-        ui_message("1 STEP: NO HALF");
-        return;
-    }
-    if (!steps_used(t, len / 2u, len)) {
-        seq_halve_do(song.sel);
-        return;
-    }
-    fmt_int(q + 9, (int32_t)(len / 2u));
-    ask_set(ASK_HALVE, song.sel, q);
+    uint32_t len = trk_len(t), b = s > 0 ? len / 16u + (uint32_t)s : (len + 15u) / 16u - (uint32_t)clamp(-s, 0, 4);
+    uint32_t nl = (uint32_t)clamp((int32_t)b, 1, NSTEP / 16) * 16u;
+    if (s > 0 ? nl > len : nl < len)
+        t->p[P_SLEN] = (int16_t)nl;
 }
 static void seq_double(void)
 {
@@ -242,9 +211,7 @@ static void patt_store(uint32_t w)
 {
     char b[2] = {(char)('A' + (w & 3u)), 0};
     if ((arrangement_ready() >> (w & 3u)) & 1u) {
-        char q[8] = "STORE A";
-        q[6] = b[0];
-        ask_set(ASK_STORE, w & 3u, q);
+        ask_set(ASK_STORE, w & 3u, Q_STORE);
     } else {
         section_store(w & 3u);
         ui_say("SAVED ", b);
@@ -314,6 +281,7 @@ static void layer_key(uint32_t layer, uint32_t k, uint32_t down)
     }
 }
 
+static char ly_dv[4][10];                               /* the layer's dial values (layer_screen_draw) */
 /* KNOB 1..4 while a layer is held: what the layer gives them (the page does not see them) */
 static void layer_knobs(uint32_t layer)
 {
@@ -338,9 +306,11 @@ static void layer_knobs(uint32_t layer)
                 song.g[G_ROLL] = (int16_t)clamp(song.g[G_ROLL] + s, 0, 4);
             else if (k == 1u)
                 pattern_rotate(t, s);
+            else if (k == 3u)
+                seq_bars(t, s);                         /* (28 Nov 2026) STEPS in whole bars */
             else
-                patt_turn(t, 0, k == 2u ? 0u : k, s);   /* (review U6, Ben: "One home each": KNOB 3 the GATE, the swing
-                                                         * is MASTER's on this screen; the drums have no gate: nothing) */
+                patt_turn(t, 0, 0u, s);                 /* (review U6, Ben: "One home each": KNOB 3 the GATE, the swing
+                                                         * is PRESETS' on this screen; the drums have no gate: nothing) */
             break;
         case LY_LFO:
         case LY_ENV:                                    /* (wave 11) mapping: the source's amount onto the knob (ui_map.c) */
@@ -398,7 +368,7 @@ static void tiles_draw(const tile_t *tl, int strip, uint32_t *cache)
     }
 }
 
-/* (wave 7) a layer's top: the header every screen has (the button's name as the tag, in the layer's colour; wave 10: MASTER's
+/* (wave 7) a layer's top: the header every screen has (the button's name as the tag, in the layer's colour; wave 10: PRESETS'
  * chip in the title's place when the button has a pair, else the layer's name; the tempo, the transport, the unsaved dot), then
  * a line: what it does now in grey, the -/+ legend at its right, LOCK at the far right while it stays open; a message in a
  * white bar */
@@ -415,15 +385,15 @@ static void layer_pm(uint32_t l, const char **m, const char **p)
     case LY_SEQ:
         if (fm1_in.buttons & (1u << panel.btn[B_PLAY]))
             *m = "UNLATCH", *p = "LATCH";
-        else
-            *m = "HALVE", *p = "DOUBLE";
+        else if (!stl_shown())                          /* (the STUTTER lane: both dark, ui_lights.c) */
+            *m = W_CLEAR, *p = "DOUBLE";
         break;
     case LY_ARP:
         if (!is_drum(TSEL))
             *m = *p = "SEMITONE";
         break;
     case LY_EDIT:
-        *m = "CLEAR";
+        *m = W_CLEAR;
         break;
     case LY_SAVE:
         *m = "UNDO", *p = "REDO";
@@ -436,7 +406,7 @@ static void layer_pm(uint32_t l, const char **m, const char **p)
         break;
     }
 }
-/* the header with MASTER's chip (its pair on the selected voice), or the layer's name where the button has none */
+/* the header with the pair's chip (PRESETS turns it) (its pair on the selected voice), or the layer's name where the button has none */
 static void layer_header(uint32_t l, uint16_t col, const char *name, uint32_t *cache)
 {
     mpair_t m;
@@ -481,7 +451,7 @@ static void layer_title(const char *name, const char *sub, uint16_t col, uint32_
     }
     cv_blit(0, LY_SUB_Y);
 }
-/* (wave 10) a hold whose button has only MASTER's pair (EDIT, ENV, LFO; ARP's semitones): the body says it large, its value
+/* (wave 10) a hold whose button has only its PRESETS pair (EDIT, ENV, LFO; ARP's semitones): the body says it large, its value
  * and a gauge, in what it acts on's colour */
 static void pair_body_draw(uint32_t l, uint32_t *cache)
 {
@@ -496,7 +466,7 @@ static void pair_body_draw(uint32_t l, uint32_t *cache)
     if (has) {
         int32_t r = (m.v - m.lo) * 200 / (m.hi - m.lo), w;
         master_val_str(l, &m, vs);
-        te_text_c(120, 8, "TURN MASTER", TE_G3);
+        te_text_c(120, 8, "TURN PRESETS", TE_G3);
         w = (int32_t)text_w(&FONT_L, m.chip);
         cv_text(120 - w / 2, 30, &FONT_L, m.chip, m.col);
         w = (int32_t)text_w(&FONT_L, vs);
@@ -504,7 +474,7 @@ static void pair_body_draw(uint32_t l, uint32_t *cache)
         op_box(20, 102, 200, 6, te_dim_of(m.col));
         cv_rect(20, 102, r, 6, m.col);
     } else {
-        te_text_c(120, 40, "NOTHING ON MASTER", TE_G3);
+        te_text_c(120, 40, "NOTHING ON PRESETS", TE_G3);
         te_text_c(120, 60, "FOR THE DRUMS HERE", TE_G3);
     }
     cv_blit(0, LY_TILES_Y);
@@ -517,7 +487,7 @@ static void pair_body_draw(uint32_t l, uint32_t *cache)
  *                                         PLAYING; the one a question is about: red, the confirm's colour)
  *   PROJECT: SAVED                        the unsaved dot in words (NOT SAVED YET in white: it is at risk)
  *   IT SAVES ITSELF WHEN YOU STOP         what "saving" is here
- *   KEEP A COPY: SAVE > PROJECT           where the bank is
+ *   COPY TO SPARE: SAVE > PROJECT         where the spare is
  * The keys' rows 2 to 4 do nothing here and are not drawn */
 static void save_body_draw(uint32_t *cache)
 {
@@ -547,11 +517,11 @@ static void save_body_draw(uint32_t *cache)
     str_cpy(ps + 9, st, sizeof ps - 9u);
     cv_text(4, 60, &FONT_S, ps, proj_unsaved ? C_WHITE : TE_G4);
     cv_text(4, 76, &FONT_S, "IT SAVES ITSELF WHEN YOU STOP", TE_G3);
-    cv_text(4, 94, &FONT_S, "KEEP A COPY: SAVE > PROJECT", TE_G3);
+    cv_text(4, 94, &FONT_S, "COPY TO SPARE: SAVE > PROJECT", TE_G3);
     cv_blit(0, LY_TILES_Y);
 }
 #include "ui_perf.c"                                    /* (wave 6) PERFORM, the FX layer */
-static uint8_t layer_shown;                              /* the screen holds a layer (or a hold) */
+static uint8_t layer_shown;                              /* the screen holds a layer (1) or a hold screen (2) */
 static const char *layer_sub_shown = "";                 /* the sub line last drawn (the host tests read it) */
 static const char *const SEQ_BK[11] = {"A", "B", "C", "D", "BAR", 0, 0, 0, 0, 0, 0};   /* hold SEQ's black keys */
 static uint32_t bk_shown;                               /* (the host tests: the strip's keys with a job, a bit each) */
@@ -559,13 +529,14 @@ static void layer_screen_draw(void)
 {
     static uint32_t head, tiles, foot, bar, strip;
     static tile_t tl[16];
-    static char v[4][10], sub[24], lu[4][8];
+    static char sub[24], lu[4][8];
+    char (*v)[10] = ly_dv;
     const char *lab[4] = {"", "", "", ""}, *val[4] = {v[0], v[1], v[2], v[3]};
     int32_t ratio[4] = {-1, -1, -1, -1};
     uint32_t i, layer = ui.layer, sel = song.sel;
     track_t *t = TSEL;
     uint16_t col = TE_COL[sel & 3u];
-    if (!layer_shown) {
+    if (layer_shown != 1u) {                            /* (from the page, or from a hold screen: 2) */
         lcd_fill(0, 0, 240, 240, C_BLACK);
         ui.force = 1;
         layer_shown = 1;
@@ -632,7 +603,13 @@ static void layer_screen_draw(void)
             v[2][0] = 0;
             ratio[2] = -1;
         }
-        fmt_int(v[3], t->p[P_SLEN]);
+        if (trk_len(t) % 16u == 0u) {                   /* (28 Nov 2026: the knob moves in bars, it says so: 1BAR 4BARS,
+                                                         * as REC's dial; an odd length its steps) */
+            fmt_int(v[3], (int32_t)(trk_len(t) / 16u));
+            str_cpy(v[3] + 1, trk_len(t) == 16u ? "BAR" : "BARS", 5);
+        } else {
+            fmt_int(v[3], t->p[P_SLEN]);
+        }
         ratio[3] = (t->p[P_SLEN] - 1) * 1000 / 63;
         break;
     }
@@ -711,52 +688,70 @@ static void layer_screen_draw(void)
 }
 
 /* (wave 10, Ben 23 Nov 2026: "wouldn't save be the logical confirm button") THE CONFIRM: a ring fills while SAVE is held with a
- * question showing (HOLD SAVE: ...); full, it is done. Red when it takes something away (every question but one), white when
- * it only keeps (SAVE into an empty user preset slot) */
+ * question showing (HOLD SAVE TO ...); full, it is done. (Ben, 28 Nov 2026: "Title + consequence") the hold screen: the title
+ * (what you are doing) in white, then what happens to your work (ui.c QW: red where something is erased or replaced, grey
+ * where nothing is, the undo's line a darker grey, THIS WILL STOP THE AUDIO white), the ring, KEEP HOLDING SAVE, LET GO TO
+ * CANCEL. The ring red where something is lost, white where nothing is (Q_KEEPS) */
 #define HOLD_CLEAR_MS 1300u                             /* the ring */
-static uint8_t ask_keeps;                               /* the question showing only keeps: a white ring */
+static uint8_t ask_q;                                   /* the question showing: its words (ui.c QW) */
+#define ask_keeps ((Q_KEEPS >> ask_q) & 1u)             /* nothing is lost: a white ring */
+static void ask_sub(char *b)                            /* what the question acts on, for its '#' (12 bytes) */
+{
+    uint32_t a = ui.ask_arg;
+    b[0] = b[1] = 0;
+    if (ui.ask == ASK_CLEAR || ui.ask == ASK_GO)        /* (TOOLS CLEAR: the voice selected) */
+        b[0] = (char)('1' + (ui.ask == ASK_GO ? song.sel : a) % NTRK);
+    else if (ui.ask == ASK_STORE)
+        b[0] = (char)('A' + (a & 3u));
+    else if (ui.ask == ASK_UP)
+        up_slot_label(b, a >> 2);
+    else if (ui.ask == ASK_UKIT && (a & 3u) == 2u) {     /* (a kit saved: the name it is saved as, MY KIT n) */
+        str_cpy(b, "MY KIT 1", 12);
+        b[7] = (char)('1' + ((a >> 2) & 7u));
+    } else if (ui.ask == ASK_UKIT)
+        ukit_name((a >> 2) & 7u, b, 12);
+    else if (ui.ask == ASK_KIT)
+        kit_name_of(kit_src(a), b, 12);
+}
 static void hold_screen_draw(void)
 {
     static uint32_t cache;
-    uint32_t span = HOLD_CLEAR_MS, el = fm1_ms - ui.hold_t0;
-    const char *what = ui.ask == ASK_BANK && ui.ask_arg == BANK_NEW_FULL ? "NEW: A-D ERASED, NO UNDO"   /* (28 Nov 2026: the
-                                                         * bar's 29 letters hold less) */
-                     : ui.msg + 11;                     /* (the question's action, after "HOLD SAVE: ") */
+    uint32_t span = HOLD_CLEAR_MS, el = fm1_ms - ui.hold_t0, i;
     uint16_t rc = ask_keeps ? C_WHITE : TE_RED;
     int32_t ratio = el >= span ? 1000 : (int32_t)(el * 1000u / span);
-    int stops = ui.ask == ASK_UKIT && (ui.ask_arg & UK_ASK_STOP);   /* (Ben, 26 Nov 2026: a user kit while playing, ui_kit.c) */
-    uint32_t sig = studio_hash(ui.hold_kind * 7u + (uint32_t)ratio / 20u + rc + (stops ? ui.ask_arg * 977u : 0u), what);
-    if (!layer_shown) {
+    char sub[12], ln[32];
+    uint32_t sig;
+    ask_sub(sub);
+    sig = studio_hash(ui.hold_kind * 7u + (uint32_t)ratio / 20u + rc + ask_q * 977u, sub);
+    if (layer_shown != 2u) {                            /* (over a layer still held too: none of it left at the edges) */
         lcd_fill(0, 0, 240, 240, C_BLACK);
-        layer_shown = 1;
+        layer_shown = 2;
         cache = ~sig;
     }
     if (sig == cache && !ui.force)
         return;
     cache = sig;
+    cv_begin(240, 96, C_BLACK);                         /* the title, then what happens to your work */
+    for (i = 1; i < 5u; i++) {
+        uint32_t ph = QW[ask_q % Q_N][i];
+        if (!ph)
+            continue;
+        q_fill(ln, sizeof ln, ph, sub);
+        te_text_c(120, i == 1u ? 4 : 34 + 18 * ((int32_t)i - 2), ln, i == 1u || ph == QPH_AUDIO ? C_WHITE : ph == QPH_UNDO ?
+                  TE_G3 : ask_keeps || ph == QPH_SPARE ? TE_G4 : TE_RED);
+    }
+    cv_blit(0, 4);
     cv_begin(240, 124, C_BLACK);
-    if (stops) {                                        /* THIS WILL STOP THE AUDIO, what it does under it */
-        char act[24];
-        ukit_ask_what(ui.ask_arg, act, sizeof act);
-        te_text_c(120, 4, "THIS WILL STOP THE AUDIO", rc);
-        te_text_c(120, 24, act, TE_G4);
-    } else if (text_w(&FONT_L, what) <= 236)
-        cv_text(120 - text_w(&FONT_L, what) / 2, 4, &FONT_L, what, rc);
-    else
-        te_text_c(120, 12, what, rc);
     {   /* the ring: 36 px, 7 thick, filling clockwise from the top */
         int32_t a, rr, end = ratio * 1024 / 1000;
         for (a = 0; a < 1024; a += 2) {
             int32_t co = SINE[((uint32_t)a + 768u) & 1023u], si = SINE[(uint32_t)a & 1023u];   /* from 12 o'clock */
             uint16_t c = a <= end ? rc : TE_G2;
             for (rr = 30; rr <= 36; rr++)
-                cv_pset(120 + ((si * rr) >> 15), 80 + ((co * rr) >> 15), c);
+                cv_pset(120 + ((si * rr) >> 15), 40 + ((co * rr) >> 15), c);
         }
     }
-    cv_blit(0, 20);
-    cv_begin(240, 76, C_BLACK);                         /* (review V5: from the ring's band down, so nothing of the screen
-                                                         * under stays half drawn) */
-    te_text_c(120, 20, "keep holding save", TE_G4);
-    te_text_c(120, 46, "let go to cancel", TE_G3);
-    cv_blit(0, 144);
+    te_text_c(120, 86, "keep holding save", TE_G4);
+    te_text_c(120, 106, "let go to cancel", TE_G3);
+    cv_blit(0, 100);
 }

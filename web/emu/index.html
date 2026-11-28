@@ -87,9 +87,9 @@ footer small { font-size: 11px; opacity: .8; }
 <p class="keys">
   <span><kbd>Z</kbd>–<kbd>'</kbd> <kbd>Q</kbd>–<kbd>O</kbd> keys</span>
   <span>Each button and key shows its computer key. Number row <kbd>1</kbd>–<kbd>=</kbd>: FX SEL ENV LFO EDIT GLO HOME SAVE ARP SEQ PLAY REC</span>
-  <span><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> PRESETS</span>
+  <span><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> PRESETS (hold a button: its pair)</span>
   <span><kbd>[</kbd> <kbd>]</kbd> OCT- OCT+ (twice quickly: octave)</span>
-  <span><kbd>PgUp</kbd> <kbd>PgDn</kbd> or <kbd>\</kbd> <kbd>`</kbd> MASTER (hold a button: its pair)</span>
+  <span><kbd>PgUp</kbd> <kbd>PgDn</kbd> or <kbd>\</kbd> <kbd>`</kbd> MASTER (the volume)</span>
   <span><kbd>↑</kbd> <kbd>↓</kbd> SELECT</span>
   <span><kbd>←</kbd> <kbd>→</kbd> ALGORITHM</span>
   <span>Double-click (or <kbd>Shift</kbd>-click) a button or a key to hold it down, click it again to let go</span>
@@ -371,7 +371,7 @@ function wearKeys() {
 }
 requestAnimationFrame(wearKeys);
 const ARROWS = { ArrowUp: [EN.SELECT, 1], ArrowDown: [EN.SELECT, -1], ArrowRight: [EN.ALGORITHM, 1], ArrowLeft: [EN.ALGORITHM, -1] };
-// MASTER from the keyboard, so a button can be held while it turns: Page Up / Page Down, or \ and ` (a laptop)
+// MASTER (the volume) from the keyboard: Page Up / Page Down, or \ and ` (a laptop)
 const MASTER_KEYS = { PageUp: 1, Backslash: 1, PageDown: -1, Backquote: -1 };
 addEventListener("keydown", (e) => {
   if (!node || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.(".hit.knob")) return;

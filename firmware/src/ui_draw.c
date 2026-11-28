@@ -421,14 +421,15 @@ static void graph_spatt(void)
             cv_text(130, y, &FONT_S, "PLAYING", TE_G4);
     }
 }
-/* (the bank, Ben 22:45) SAVE > PROJECT: what the live project and the bank hold, in plain words, so the two can be told
- * apart (no names: Ben asked for "just enough"); whole-instrument, white and grey. A pattern count, the tempo, the kit:
- *   LIVE                 SAVED          (or NOT SAVED YET: the unsaved dot's state; playing: STOP TO SAVE)
+/* (the bank, Ben 22:45) SAVE > PROJECT: what this project and the spare hold, in plain words, so the two can be told
+ * apart (no names: Ben asked for "just enough"); whole-instrument, white and grey. A pattern count, the tempo, the kit
+ * (Ben, 28 Nov 2026, 17:08: THIS PROJECT and SPARE):
+ *   THIS PROJECT         SAVED          (or NOT SAVED YET: the unsaved dot's state; playing: STOP TO SAVE)
  *   4 PATTERNS  92 BPM
  *   KIT: CUSTOM
- *   BANK
- *   EMPTY: NOTHING KEPT YET             (or as LIVE's two lines)
- * The knobs: KEEP, SWAP, NEW (a turn right; the question that follows says HOLD SAVE) */
+ *   SPARE
+ *   EMPTY                               (or as this project's two lines)
+ * The knobs: COPY, SWITCH, NEW (a turn right; the question that follows says HOLD SAVE TO ...) */
 static void proj_text(char *a, char *b, uint32_t np, int32_t bpm, const char *kit)
 {
     if (!np)
@@ -470,20 +471,20 @@ static void graph_proj(void)
     uint32_t np;
     int32_t bpm;
     const char *st = proj_live_state();
-    cv_text(4, 0, &FONT_S, "LIVE", C_WHITE);
+    cv_text(4, 0, &FONT_S, "THIS PROJECT", C_WHITE);
     cv_text(236 - text_w(&FONT_S, st), 0, &FONT_S, st, proj_unsaved ? C_WHITE : TE_G4);
     drum_kit_name(kit, sizeof kit);
     proj_text(a, b, proj_live_npat(), song.g[G_BPM], kit);
     cv_text(4, 16, &FONT_S, a, C_HI);
     cv_text(4, 32, &FONT_S, b, C_HI);
     cv_rect(4, 50, 232, 1, C_LINE);
-    cv_text(4, 53, &FONT_S, "BANK", C_WHITE);
+    cv_text(4, 53, &FONT_S, "SPARE", C_WHITE);
     if (bank_summary(&np, &bpm, kit)) {
         proj_text(a, b, np, bpm, kit);
         cv_text(4, 69, &FONT_S, a, C_HI);
         cv_text(4, 85, &FONT_S, b, C_HI);
     } else {
-        cv_text(4, 69, &FONT_S, "EMPTY: NOTHING KEPT YET", C_DIM);
+        cv_text(4, 69, &FONT_S, "EMPTY", C_DIM);
     }
 }
 /* the song's parts A..D (SAVE > PARTS): used / empty, the selected one in white */
@@ -1066,15 +1067,15 @@ static void draw_columns_set(void)
         draw_column(3, "", "", "", C_HI, -1, ICON_AUTO);
         return;
     }
-    if (cur_page()->graph == GR_PROJ) {                  /* (the bank) KEEP, SWAP, -, NEW: GO knobs */
+    if (cur_page()->graph == GR_PROJ) {                  /* (the bank) COPY, SWITCH, -, NEW: GO knobs */
         uint32_t np;
         int32_t bpm;
         char kit[9];
         int full = bank_summary(&np, &bpm, kit);
-        draw_column(0, "KEEP", "--", "", C_HI, -1, ICON_AUTO);
-        draw_column(1, "SWAP", "--", "", full ? C_HI : C_DIM, -1, ICON_AUTO);
+        draw_column(0, W_COPY, "--", "", C_HI, -1, ICON_AUTO);
+        draw_column(1, W_SWITCH, "--", "", full ? C_HI : C_DIM, -1, ICON_AUTO);
         draw_column(2, "", "", "", C_HI, -1, ICON_AUTO);
-        draw_column(3, "NEW", "--", "", C_HI, -1, ICON_AUTO);
+        draw_column(3, W_NEW, "--", "", C_HI, -1, ICON_AUTO);
         return;
     }
     if (cur_page()->graph == GR_SPATT) {                 /* (wave 11) PATT, then STORE (a GO) */
@@ -1140,7 +1141,7 @@ static void ui_timers(void)
 {
     if (ui.ask) {                                       /* (wave 8) a question stays up while its screen does; another
                                                          * screen or another message: it goes (ui_input.c ask_set) */
-        if (!ui.msg_t || memcmp(ui.msg, "HOLD SAVE: ", 11))
+        if (!ui.msg_t || memcmp(ui.msg, "HOLD SAVE TO ", 13))
             ui.ask = 0;
         else
             ui.msg_t = 40;

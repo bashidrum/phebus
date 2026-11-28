@@ -658,14 +658,14 @@ static void engine_block(track_t *t)
  * below a block) takes the tables' 0, as with SYNC OFF. OFF: the tables' values, as before (looked up once a block here
  * instead of once a voice in env_tick: the same numbers) */
 _Static_assert(CTL == 32, "esync_one: 4.6 CTL in Q16 is 9646899");
-/* (wave 10, Ben 23 Nov 2026: "hold a button and turn MASTER") the MASTER pairs that are macros, not stored values: they scale
+/* (wave 10, Ben 23 Nov 2026: "hold a button and turn MASTER", 28 Nov 2026: PRESETS now) the pairs that are macros, not stored values: they scale
  * what is stored and change none of it, so turning them back is exact. Performance state (not in a project, as the mutes and
  * PERFORM's knobs): 0 at power-on and NEW.
- *   mac_env[v]  ENV + MASTER: the length of voice v's amp envelope, every stage at once (ATTACK, DECAY, RELEASE: the times;
+ *   mac_env[v]  ENV + PRESETS: the length of voice v's amp envelope, every stage at once (ATTACK, DECAY, RELEASE: the times;
  *               SUSTAIN is a level, kept), x 2^(mac_env / 32): -64 a quarter as long, 0 as stored, +63 about 3.9 times
- *   mac_dep[v]  LFO + MASTER: voice v's modulation depth: every matrix amount from a modulator (the two LFOs and the three
+ *   mac_dep[v]  LFO + PRESETS: voice v's modulation depth: every matrix amount from a modulator (the two LFOs and the three
  *               envelopes, the fixed cells and the free ones) x (64 + mac_dep) / 64: -64 none, 0 as stored, +63 about twice
- *   fx_wet      FX + MASTER: the whole mix's effect return, 0 .. 100 %: the shared delay, reverb and chorus come back into the
+ *   fx_wet      FX + PRESETS: the whole mix's effect return, 0 .. 100 %: the shared delay, reverb and chorus come back into the
  *               mix at this share (the sends into them, PERFORM's throws too, are not touched, so tails run on); 100 as
  *               before, 0 the dry mix exactly */
 static volatile int8_t mac_env[NPART], mac_dep[NPART];
@@ -723,7 +723,7 @@ static __attribute__((noinline)) void esync_coef(const track_t *t)   /* (not inl
         k[4] = ENV_EXP[p[P_FDEC] & 127];
         k[5] = ENV_EXP[p[P_FREL] & 127];
     }
-    if ((uint32_t)(t - trk) < NPART && mac_env[(uint32_t)(t - trk)]) {   /* (wave 10) ENV + MASTER: every amp stage longer or
+    if ((uint32_t)(t - trk) < NPART && mac_env[(uint32_t)(t - trk)]) {   /* (wave 10) ENV + PRESETS: every amp stage longer or
                                                          * shorter together (a coefficient is about 1 / its time) */
         uint32_t m = mac_env_q12(mac_env[(uint32_t)(t - trk)]), i;
         for (i = 0; i < 3u; i++) {
@@ -825,7 +825,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
     const int16_t *p = t->p;
     uint32_t i;
     int32_t lfo = mulq15(t->lfo_val, t->lfo_fade);
-    /* (wave 10) LFO + MASTER: the fixed cells from a modulator (LFO1 > PIT, CUT, LVL; FENV > CUT; PENV > PIT) at its depth */
+    /* (wave 10) LFO + PRESETS: the fixed cells from a modulator (LFO1 > PIT, CUT, LVL; FENV > CUT; PENV > PIT) at its depth */
     int32_t md = (uint32_t)(t - trk) < NPART ? 64 + mac_dep[(uint32_t)(t - trk)] : 64;
     int32_t ld_pit = (p[P_LD_PIT] * md) >> 6, ld_flt = (p[P_LD_FLT] * md) >> 6, ed_pit = (p[P_ED_PIT] * md) >> 6;
     int32_t ed_flt = (p[P_ED_FLT] * md) >> 6, ld_amp = clamp((p[P_LD_AMP] * md) >> 6, 0, 127);
@@ -867,7 +867,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 mxs[mxn] = (uint8_t)((at - 1u) / MD_N);
                 mxd[mxn] = (uint8_t)((at - 1u) % MD_N);
                 mxa[mxn] = mx->c[i].amt;
-                if (mac_dep[ti] && mxs[mxn] <= MS_PENV)  /* (wave 10) LFO + MASTER: the modulators' depth */
+                if (mac_dep[ti] && mxs[mxn] <= MS_PENV)  /* (wave 10) LFO + PRESETS: the modulators' depth */
                     mxa[mxn] = (int8_t)clamp((mx->c[i].amt * (64 + mac_dep[ti])) >> 6, -128, 127);
                 mxn++;
             }

@@ -110,11 +110,11 @@ static void bk_strip(const char *const lab[11], uint32_t on, uint32_t *cache)
     }
     cv_blit(0, BK_Y);
 }
-/* (wave 10) MASTER's chip: on a layer the header's title place says what MASTER turns while the button is held (a little
+/* (wave 10) the PRESETS chip: on a layer the header's title place says what PRESETS turns while the button is held (a little
  * dial, the pair's word, in what it acts on's colour; filled a moment after a turn), as SELECT's chip says what SELECT turns.
  * Set by the layer's drawing for one op_header call */
 static const char *hdr_mchip;
-static uint8_t master_t;                                /* MASTER's chip filled a moment after a turn (frames: ui_timers) */
+static uint8_t master_t;                                /* the PRESETS chip filled a moment after a turn (frames: ui_timers) */
 static uint16_t hdr_mcol;
 static int32_t hdr_mratio;
 static void op_header(const char *tag, uint16_t tc, const char *title, uint32_t *cache)
@@ -155,7 +155,7 @@ static void op_header(const char *tag, uint16_t tc, const char *title, uint32_t 
         {
             int32_t xe;                                 /* where the title or the chip ends */
             (void)xe;
-            if (hdr_mchip) {                            /* (wave 10) what MASTER turns while this button is held */
+            if (hdr_mchip) {                            /* (wave 10) what PRESETS turns while this button is held */
                 int32_t cx = w + 5, cw = 18 + text_w(&FONT_S, hdr_mchip) + 3;
                 uint32_t hot = master_t != 0u;
                 cv_rect(cx, 1, cw, 18, hot ? hdr_mcol : te_dim_of(hdr_mcol));

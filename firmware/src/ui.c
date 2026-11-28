@@ -84,7 +84,7 @@ static struct {
                                   * bit 3). (Was hold_trk, unused) */
     uint32_t tap_ms[4];          /* tap tempo: the last taps */
     uint8_t tap_n;
-    char msg[30];                /* (wave 10: 29 letters, the screen's width: "HOLD SAVE: " is one longer than "HOLD REC: ") */
+    char msg[30];                /* (wave 10: 29 letters, the screen's width: "HOLD SAVE TO " and 16 more) */
     uint32_t enc_t[NE];
     /* drawn-state cache */
     char col[4][32];
@@ -96,9 +96,54 @@ static struct {
 } ui;
 
 static const page_t *cur_page(void) { return &PAGES[ui.page]; }
-enum { ASK_NONE, ASK_GO, ASK_UP, ASK_KIT, ASK_PADS, ASK_STORE, ASK_HALVE, ASK_CLEAR, ASK_UKIT, ASK_BANK };
+enum { ASK_NONE, ASK_GO, ASK_UP, ASK_KIT, ASK_PADS, ASK_STORE, ASK_CLEAR, ASK_UKIT, ASK_BANK };
 #define BANK_NEW_FULL 5u                               /* ASK_BANK's NEW with the bank full (bank_do: 5 % 3 = NEW) */
-static void ask_set(uint32_t kind, uint32_t arg, const char *what);   /* (ui_input.c, wave 8: the one confirm) */
+/* (Ben, 28 Nov 2026: "Title + consequence", the same shape on every confirm) THE CONFIRMS' WORDS, one table. Each question:
+ * the white bar's words after HOLD SAVE TO, the hold screen's title (what you are doing), then up to three lines of what
+ * happens to your work: the thing by its everyday name, then WILL BE ERASED / REPLACED (FOR GOOD where nothing brings it
+ * back), then SAVE + OCT- UNDOES IT where the undo does. '#' is what it acts on (ask_sub: VOICE 1's 1, pattern B, U07,
+ * MY KIT 2, 808). A white ring where nothing is lost (Q_KEEPS), red otherwise */
+enum { Q_COPY, Q_SWITCH, Q_NEWSP, Q_NEWER, Q_ULOAD, Q_UERASE, Q_USAVE, Q_USAVE0, Q_KLOAD, Q_KERASE, Q_KSAVE, Q_KSAVE0S,
+       Q_KSAVES, Q_KERASES, Q_INIT, Q_STORE, Q_CLRV, Q_RESETV, Q_CLRDR, Q_PADS, Q_LEARN, Q_N };
+#define Q_KEEPS (1u << Q_SWITCH | 1u << Q_NEWSP | 1u << Q_USAVE0 | 1u << Q_KSAVE0S)
+static const char *const QPH[] = {"",
+    /* 1 */ "WILL BE ERASED FOR GOOD", "WILL BE REPLACED FOR GOOD", "WILL BE ERASED", "WILL BE REPLACED",
+    /* 5 */ "SAVE + OCT- UNDOES IT", "NOTHING IS LOST", "THIS WILL STOP THE AUDIO", "YOUR SPARE STAYS AS IT IS",
+    /* 9 */ "START NEW", "START A NEW PROJECT", "THE SOUND ON THIS VOICE", "THE SOUND IN IT", "THE KIT IN IT",
+    /* 14 */ "SAVE PRESET #", "SAVE AS USER PRESET #", "SAVE OVER USER PRESET #", "SAVE THE DRUMS AS #", "STOP AND SAVE",
+    /* 19 */ "ERASE #", "CLEAR VOICE #", "CLEAR THE DRUMS", "COPY TO SPARE", "COPY THIS PROJECT TO SPARE",
+    /* 24 */ "THE PROJECT IN YOUR SPARE", "SWITCH TO SPARE", "THIS ONE BECOMES YOUR SPARE", "THIS ONE IS SAVED",
+    /* 28 */ "AS YOUR SPARE", "THIS ONE AND ITS PATTERNS", "LOAD PRESET #", "LOAD USER PRESET #", "ERASE PRESET #",
+    /* 33 */ "ERASE USER PRESET #", "IT IS EMPTY", "LOAD #", "LOAD # ON THE DRUMS", "THE KIT YOU CHANGED", "SAVE AS #",
+    /* 39 */ "STOP AND ERASE", "LOAD INIT SOUND", "LOAD THE DRY INIT SOUND", "STORE PATTERN #", "STORE OVER PATTERN #",
+    /* 44 */ "THE STEPS AND SOUNDS IN IT", "THE NOTES ON THIS VOICE", "RESET VOICE #", "THE NOTES AND THE SOUND",
+    /* 48 */ "GO BACK TO A DRY START", "ALL THE DRUM HITS", "CLEAR THE PADS", "EVERY PAD STEP IN THE LANE",
+    /* 52 */ "CLEAR MIDI LEARN", "EVERY MIDI KNOB YOU LEARNED", "THE KIT ALREADY THERE"};
+#define QPH_AUDIO 7u                                   /* (the hold screen: white, a warning, nothing lost by it) */
+#define QPH_UNDO 5u                                    /* (and these two grey: not a loss) */
+#define QPH_SPARE 8u
+static const uint8_t QW[Q_N][5] = {                    /* bar, title, the consequence's lines (QPH indices) */
+    [Q_COPY] = {22, 23, 24, 2}, [Q_SWITCH] = {25, 25, 26, 6}, [Q_NEWSP] = {9, 10, 27, 28, 6}, [Q_NEWER] = {9, 10, 29, 1, 8},
+    [Q_ULOAD] = {30, 31, 11, 2}, [Q_UERASE] = {32, 33, 12, 1}, [Q_USAVE] = {14, 16, 12, 2}, [Q_USAVE0] = {14, 15, 34, 6},
+    [Q_KLOAD] = {35, 36, 37, 4, 5}, [Q_KERASE] = {19, 19, 13, 1}, [Q_KSAVE] = {38, 17, 54, 2}, [Q_KSAVE0S] = {18, 17, 7, 6},
+    [Q_KSAVES] = {18, 17, 7, 54, 2}, [Q_KERASES] = {39, 19, 7, 13, 1}, [Q_INIT] = {40, 41, 11, 2}, [Q_STORE] = {42, 43, 44, 2},
+    [Q_CLRV] = {20, 20, 45, 3, 5}, [Q_RESETV] = {46, 46, 47, 48, 5}, [Q_CLRDR] = {21, 21, 49, 3, 5},
+    [Q_PADS] = {50, 50, 51, 3, 5}, [Q_LEARN] = {52, 52, 53, 1}};
+static void q_fill(char *d, uint32_t n, uint32_t ph, const char *sub)   /* a phrase, its '#' made sub */
+{
+    const char *t = QPH[ph], *s;
+    uint32_t i = 0;
+    for (; *t && i + 1u < n; t++) {
+        if (*t != '#') {
+            d[i++] = *t;
+            continue;
+        }
+        for (s = sub; *s && i + 1u < n; s++)
+            d[i++] = *s;
+    }
+    d[i] = 0;
+}
+static void ask_set(uint32_t kind, uint32_t arg, uint32_t q);   /* (ui_input.c, wave 8: the one confirm) */
 static int32_t accel(uint32_t role, int32_t s, int32_t range);   /* ui_input.c */
 static void layer_screen_draw(void);                            /* ui_layers.c */
 static void hold_screen_draw(void);
@@ -819,7 +864,7 @@ static void pc_poll(void)
         pc_req[i] = 0;
         n = r - 1u;
         if (is_drum(&trk[i])) {                         /* (wave 12) the n-th kit of PRESETS' list, all 16 slots; over a
-                                                         * changed kit it asks first, as PRESETS (HOLD SAVE: LOAD ..) */
+                                                         * changed kit it asks first, as PRESETS (HOLD SAVE TO LOAD ..) */
             if (kit_pc(n))
                 continue;                               /* (no such kit: the program is ignored) */
             sync_reload = 1;

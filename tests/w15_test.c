@@ -308,7 +308,7 @@ static void t_init_dry(void)
             ;
         go_home(); page_go(pg); frames(16);
         encs[panel.enc[EN_K2]] = 1; frame();
-        ok = ui.ask && !strcmp(ui.msg, "HOLD SAVE: INIT");
+        ok = ui.ask && !strcmp(ui.msg, "HOLD SAVE TO LOAD INIT SOUND");
         press(B_SAVE); frames(90); release(B_SAVE); frames(2);
         ok &= t->eng_req == ENG[i] && t->preset == eng_init_preset(ENG[i]) && is_dry(t);
         if (i == 0u)
@@ -350,14 +350,14 @@ static void t_reset(void)
         frames(4);
         before = *t, mxb = mxt[ti];
         edit_octdn();
-        ok = ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE: CLEAR VOICE ", 23) && ui.msg[23] == (char)('1' + ti);
+        ok = ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE TO CLEAR VOICE ", 25) && ui.msg[25] == (char)('1' + ti);
         tap(B_OCTDN); frames(2);
-        ok &= ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE: RESET VOICE ", 23) && ui.msg[23] == (char)('1' + ti);
+        ok &= ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE TO RESET VOICE ", 25) && ui.msg[25] == (char)('1' + ti);
         if (ti == 0u) { ui.force = 1; frame(); ppm("w15-4-reset-ask"); }
         tap(B_OCTDN); frames(2);
-        ok &= ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE: CLEAR VOICE ", 23);
+        ok &= ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE TO CLEAR VOICE ", 25);
         tap(B_OCTDN); frames(2);
-        ok &= ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE: RESET VOICE ", 23);
+        ok &= ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE TO RESET VOICE ", 25);
         check(ok, "EDIT + OCT-: CLEAR VOICE n; OCT- again: RESET VOICE n; again: CLEAR; again: RESET");
         if (ti == 0u) {                                    /* the ring, part filled */
             press(B_SAVE); frames(40); ui.force = 1; frame(); ppm("w15-4-reset-ring"); frames(50); release(B_SAVE); frames(2);
@@ -396,15 +396,15 @@ static void t_reset(void)
     song.sel = TRK_DRUM; go_home(); frames(2);
     dt_set(0, 0, 100);
     edit_octdn();
-    ok = ui.ask == ASK_CLEAR && !strcmp(ui.msg, "HOLD SAVE: CLEAR DRUMS");
+    ok = ui.ask == ASK_CLEAR && !strcmp(ui.msg, "HOLD SAVE TO CLEAR THE DRUMS");
     tap(B_OCTDN); frames(2);
-    ok &= ui.ask == ASK_CLEAR && !strcmp(ui.msg, "HOLD SAVE: CLEAR DRUMS");
+    ok &= ui.ask == ASK_CLEAR && !strcmp(ui.msg, "HOLD SAVE TO CLEAR THE DRUMS");
     hold_save();
     check(ok && !dt_has(0, 0) && pkit.base == DRUM_DEFAULT_KIT, "the drums: OCT- again keeps CLEAR DRUMS (no reset of the kit)");
     song.sel = 0; go_home(); frames(2);
 }
 
-/* ---- 5. NEW keeps the old one in the bank first (the bank empty); with the bank full it says A-D ERASED, NO UNDO ---- */
+/* ---- 5. NEW: the spare empty, the old one saved as the spare first; the spare used, this one erased for good ---- */
 typedef struct { int n[5]; uint8_t b[5][7936]; } five_t;
 static five_t *fz;
 static void five(int b, five_t *f)                   /* the five objects of the live (b 0) or the bank (b 1) as flash has them */
@@ -462,11 +462,11 @@ static void t_new(void)
     check(!bank_full(&np), "NEW: the bank empty to start with");
     project_page();
     encs[panel.enc[EN_K4]] = 1; frames(3);
-    check(ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE: NEW, OLD ONE KEPT") && ask_keeps,
-          "NEW, the bank empty: asks HOLD SAVE: NEW, OLD ONE KEPT (a white ring: nothing is lost)");
+    check(ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE TO START NEW") && ask_q == Q_NEWSP && ask_keeps,
+          "NEW, the spare empty: asks HOLD SAVE TO START NEW (a white ring: THIS ONE IS SAVED AS YOUR SPARE)");
     ui.force = 1; frame(); ppm("w15-5-new-kept-ask");
     press(B_SAVE); frames(40); ui.force = 1; frame(); ppm("w15-5-new-kept-ring"); frames(60); release(B_SAVE); frames(3);
-    ok = !ui.ask && strstr(ui.msg, "NEW, OLD ONE IN THE BANK") && bank_full(&np) && np == 2u && plain_defaults() &&
+    ok = !ui.ask && strstr(ui.msg, "NEW, OLD ONE IS YOUR SPARE") && bank_full(&np) && np == 2u && plain_defaults() &&
          !project_used(0) && !project_used(2) && song.g[G_BPM] == 90 && trk[1].p[P_SLEN] == 64 && !steps_with_notes(&trk[1]);
     check(ok, "NEW confirmed: the old project (A and C too) in the bank, the live one new (the dry start, 4 bars)");
     power_cycle();
@@ -479,11 +479,11 @@ static void t_new(void)
     check(ok, "... SWAP brings the old project back bit for bit, A and C with it");
     bank_op(1);                                        /* (back: the new one live, the old in the bank) */
     settle();
-    /* the bank full: NEW asks A-D ERASED, the hold screen NO UNDO; the bank untouched */
+    /* the spare used: NEW asks, the hold screen says THIS ONE AND ITS PATTERNS WILL BE ERASED FOR GOOD; the spare untouched */
     five(1, &b_empty);
     project_page();
     encs[panel.enc[EN_K4]] = 1; frames(3);
-    ok = ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE: NEW, A-D ERASED") && !ask_keeps && strlen(ui.msg) <= 29u;
+    ok = ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE TO START NEW") && ask_q == Q_NEWER && !ask_keeps && strlen(ui.msg) <= 29u;
     ui.force = 1; frame(); ppm("w15-5-new-full-ask");
     press(B_SAVE); frames(40); ui.force = 1; frame(); ppm("w15-5-new-full-ring");
     {
@@ -495,8 +495,8 @@ static void t_new(void)
     }
     frames(60); release(B_SAVE); frames(3);
     five(1, fz);
-    ok &= five_eq(fz, &b_empty) && strstr(ui.msg, "NEW PROJECT, BANK KEPT") != 0;
-    check(ok, "NEW, the bank full: HOLD SAVE: NEW, A-D ERASED (red; the hold screen NEW: A-D ERASED, NO UNDO); the bank untouched");
+    ok &= five_eq(fz, &b_empty) && strstr(ui.msg, "NEW PROJECT STARTED") != 0;
+    check(ok, "NEW, the spare used: HOLD SAVE TO START NEW (red; the hold screen THIS ONE AND ITS PATTERNS WILL BE ERASED FOR GOOD); the spare untouched");
     /* a power cut at every flash write of NEW + its keep: the old project is never lost (live whole, or whole in the bank) */
     memset(nor, 0xFF, sizeof nor);
     power_cycle();
@@ -942,6 +942,145 @@ static void t_holds(void)
 }
 #endif /* W15_REF */
 
+#ifndef W15_REF
+/* ---- (28 Nov 2026) hold SEQ's KNOB 4 shortens in bars; the steps past the length stay stored: through a pattern store and
+ * load (CHAIN off and on), and the power going off and on (the project in flash) ---- */
+static int hidden_kept(void)
+{
+    track_t *t = &trk[0];
+    return step_on(&t->step[40]) && t->step[40].note[0] == 67 && lock_find(t, 40, P_FCUT, 0) >= 0 && t->micro[40] == 3 &&
+           step_fill(t, 40) == FC_NOFILL && dt_has(40, 2);
+}
+static void t_hidden(void)
+{
+    track_t *t = &trk[0];
+    int ok;
+    fresh();
+    t->p[P_SLEN] = 64, TDRUM->p[P_SLEN] = 64;
+    trk[1].p[P_SLEN] = trk[2].p[P_SLEN] = 16;           /* (voices 2 and 3: 1 bar, so the chain's length is these two's) */
+    one_note(t, 40, 67);
+    lock_set(t, 40, P_FCUT, 50);
+    t->micro[40] = 3;
+    step_fill_set(t, 40, FC_NOFILL);
+    dt_set(40, 2, 100);
+    press(B_SEQ); frames(2);
+    encs[panel.enc[EN_K4]] = -1; frames(1); encs[panel.enc[EN_K4]] = -1; frames(1); encs[panel.enc[EN_K4]] = -1; frames(1);
+    release(B_SEQ); frames(2);
+    track_select(TRK_DRUM); frames(2);
+    press(B_SEQ); frames(2);
+    encs[panel.enc[EN_K4]] = -1; frames(1); encs[panel.enc[EN_K4]] = -1; frames(1); encs[panel.enc[EN_K4]] = -1; frames(1);
+    release(B_SEQ); frames(2);
+    track_select(0); frames(2);
+    ok = t->p[P_SLEN] == 16 && TDRUM->p[P_SLEN] == 16 && hidden_kept();
+    check(ok, "hidden: hold SEQ + KNOB 4 down to 1 bar (voice 1, the drums): step 41's note, lock, nudge, condition and snare kept");
+    section_store(0);
+    steps_clear(t); steps_clear(TDRUM); t->p[P_SLEN] = 64;
+    section_load(0); frames(2);
+    check(t->p[P_SLEN] == 16 && hidden_kept(), "hidden: pattern A stored at 1 bar, loaded again: step 41 back with it");
+    section_store(1);
+    song.g[G_CHAIN] = 1;
+    steps_clear(t); steps_clear(TDRUM);
+    section_load(0); frames(2);
+    check(t->p[P_SLEN] == 16 && hidden_kept() && chain_bars() == 1u, "hidden: CHAIN on, from B to A: A: step 41 back; the chain counts 1 bar (the length, not the hidden steps)");
+    song.g[G_CHAIN] = 0;
+    settle();
+    persist_flush_now();
+    power_cycle();
+    check(trk[0].p[P_SLEN] == 16 && hidden_kept(), "hidden: power off and on: the project comes back at 1 bar with step 41 still stored");
+    fresh();
+}
+/* (28 Nov 2026) a drum sound's LEVEL on KNOB 4 of EDIT's first page (SRC 1/3) on both machines; the knob it took (HEX WAVE,
+ * CLASSIC TONE) on FLTR 2/2; ENV's AMP holds no LEVEL. A page layout change only: the ids (locks, LFO, MIDI learn, kits) stay */
+static uint32_t dh_where(uint32_t m, uint32_t id, uint32_t *pg, uint32_t *h, uint32_t *k)   /* how often id shows */
+{
+    uint32_t p, hh, kk, n, f, c = 0;
+    for (p = DPG_SRC; p < DPG_N; p++)
+        for (hh = 0, n = dh_count(m, p, &f); hh < n; hh++)
+            for (kk = 0; kk < 4u; kk++)
+                if (dh_id(m, p, hh, kk) == id && !c++)
+                    *pg = p, *h = hh, *k = kk;
+    return c;
+}
+static void t_level(void)
+{
+    static const uint32_t ID[2][2] = {{DSP_LEVEL, DSP_WAVE}, {DSP_S0 + DS_LEVEL, DSP_S0 + DS_TONE}};
+    uint32_t m, pg = 0, h = 0, k = 0, ok = 1, ln, i, p, n, f, kk, seen[2] = {0, 0};
+    int32_t v0;
+    for (m = 0; m < 2u; m++) {
+        ok &= dh_where(m, ID[m][0], &pg, &h, &k) == 1u && pg == DPG_SRC && h == 0u && k == 3u;
+        ok &= dh_where(m, ID[m][1], &pg, &h, &k) == 1u && pg == DPG_FLTR && h == 1u && k == (m == DM_HEX ? 1u : 2u);
+        for (p = DPG_SRC; p < DPG_N; p++)             /* no knob shown twice on a machine's pages */
+            for (h = 0, n = dh_count(m, p, &f); h < n; h++)
+                for (kk = 0; kk < 4u; kk++) {
+                    uint32_t id = dh_id(m, p, h, kk);
+                    ok &= id == 0xFFu || dh_where(m, id, &pg, &h, &k) == 1u;
+                    seen[m] += id != 0xFFu;
+                }
+    }
+    ok &= dh_id(DM_HEX, DPG_SRC, 0, 0) == DSP_COARSE && dh_id(DM_HEX, DPG_SRC, 0, 1) == DSP_PAMT &&
+          dh_id(DM_HEX, DPG_SRC, 0, 2) == DSP_PDEC && dh_id(DM_SYN, DPG_SRC, 0, 0) == DSP_S0 + DS_TUNE &&
+          dh_id(DM_SYN, DPG_SRC, 0, 1) == DSP_S0 + DS_FINE && dh_id(DM_SYN, DPG_SRC, 0, 2) == DSP_S0 + DS_WAVE &&
+          dh_id(DM_HEX, DPG_FLTR, 1, 0) == DSP_DRIVE && dh_id(DM_SYN, DPG_FLTR, 1, 0) == DSP_S0 + DS_DRIVE &&
+          dh_id(DM_SYN, DPG_FLTR, 1, 1) == DSP_S0 + DS_HPF && dh_id(DM_HEX, DPG_FLTR, 0, 2) == 0xFFu &&
+          dh_id(DM_HEX, DPG_FLTR, 1, 2) == DSP_CRUSH && dh_count(DM_HEX, DPG_AMP, &f) == 1u && dh_count(DM_SYN, DPG_AMP, &f) == 1u;
+    check(ok && seen[DM_HEX] == 30u && seen[DM_SYN] == 31u,
+          "drum LEVEL: SRC 1/3 KNOB 4 on both machines (HEX TUNE P AMT P DEC LEVEL, CLASSIC TUNE FINE WAVE LEVEL); HEX WAVE "
+          "FLTR 2/2 KNOB 2, CLASSIC TONE FLTR 2/2 KNOB 3, HEX CRUSH FLTR 2/2 KNOB 3, AMP one page; every knob once, none lost (HEX 30, CLASSIC 31, as before)");
+    {   /* (28 Nov 2026) the LEVEL readout: 0 to 100 on both machines, never going back, the CLASSIC's 64 values all apart */
+        char vb[12];
+        const char *u;
+        int32_t v, prev = -1, x;
+        const param_desc_t *dh = dsp_desc(DM_HEX, 0, DSP_LEVEL), *ds = dsp_desc(DM_SYN, 0, DSP_S0 + DS_LEVEL);
+        ok = dh && ds && dh->min == 0 && dh->max == 127 && ds->min == -32 && ds->max == 31;
+        for (v = dh->min; ok && v <= dh->max; v++) {
+            dsp_format(DSP_LEVEL, dh, v, vb, &u);
+            x = atoi(vb);
+            ok &= x >= prev && x >= 0 && x <= 100 && !*u, prev = x;
+            ok &= v != dh->min || x == 0, ok &= v != dh->max || x == 100;
+        }
+        for (v = ds->min, prev = -1; ok && v <= ds->max; v++) {
+            dsp_format(DSP_S0 + DS_LEVEL, ds, v, vb, &u);
+            x = atoi(vb);
+            ok &= x > prev && x <= 100 && !*u, prev = x;
+            ok &= v != ds->min || x == 0, ok &= v != ds->max || x == 100;
+        }
+        check(ok, "drum LEVEL readout: 0 to 100 on a HEX sound (0..127 stored) and a CLASSIC one (-32..31 dB stored), no unit");
+    }
+    for (m = 0; m < 2u; m++) {                       /* the real drum screen: KNOB 4 on SRC 1/3, nothing held and a step held */
+        fresh();
+        track_select(TRK_DRUM);
+        kit_set(m == DM_HEX ? 0u : DRUM_DEFAULT_KIT);
+        studio_open(SC_DRUM); drum_lane = 0; drum_cursor = 0; dpg_go(1, 0); frames(16);
+        ln = drum_lane;
+        ok = drum_model() == m;
+        v0 = snd_val(ln, ID[m][0]);
+        encs[panel.enc[EN_K4]] = -2; frame();
+        ok &= snd_val(ln, ID[m][0]) == v0 - 2;
+        ui.force = 1; frame(); ppm(m == DM_HEX ? "w15-level-hex-src" : "w15-level-classic-src");
+        dt_set(3, ln, 100);
+        dpg_go(0, 0); frames(2);
+        fm1_in.notes |= 1u << key_of_white(3); frame();
+        dpg_go(1, 0); frame();
+        encs[panel.enc[EN_K4]] = -4; frame();
+        i = (uint32_t)dt_lk(3, ln, ID[m][0]);
+        ok &= dt_lk(3, ln, ID[m][0]) >= 0 && (int8_t)dpat.lk[i].val == (int8_t)(v0 - 6) && snd_val(ln, ID[m][0]) == v0 - 2;
+        fm1_in.notes &= ~(1u << key_of_white(3)); frames(2);
+        dpg_go(2, 1); frames(2);                    /* FLTR 2/2: the displaced knob */
+        v0 = snd_val(ln, ID[m][1]);
+        encs[panel.enc[m == DM_HEX ? EN_K2 : EN_K3]] = 1; frame();
+        ok &= snd_val(ln, ID[m][1]) != v0;
+        ui.force = 1; frame(); ppm(m == DM_HEX ? "w15-level-hex-fltr2" : "w15-level-classic-fltr2");
+        dpg_go(3, 0); frames(2); ui.force = 1; frame(); ppm(m == DM_HEX ? "w15-level-hex-amp" : "w15-level-classic-amp");
+        check(ok, m == DM_HEX ? "drum LEVEL, a HEX sound: KNOB 4 on SRC 1/3 sets the slot's LEVEL; a step held: a LEVEL lock "
+                                "(DSP_LEVEL, as before); WAVE turns on FLTR 2/2 KNOB 2"
+                              : "drum LEVEL, a CLASSIC sound: KNOB 4 on SRC 1/3 sets the slot's LEVEL; a step held: a LEVEL "
+                                "lock (the same id as before); TONE turns on FLTR 2/2 KNOB 3");
+    }
+    kit_set(DRUM_DEFAULT_KIT);
+    fresh();
+}
+#endif
+
 #ifdef W15_REF
 /* (tests/w15_ref.sh, built against the 1.0.2 tree) a project as 1.0.2 saves it: its power-on project, a few steps on each
  * voice and the drums, the lane 16 steps */
@@ -998,6 +1137,8 @@ int main(int argc, char **argv)
     t_chain();
     t_lane();
     t_holds();
+    t_hidden();
+    t_level();
     printf("w15: %s (%d failed)\n", fails ? "FAILED" : "all ok", fails);
     return fails;
 }

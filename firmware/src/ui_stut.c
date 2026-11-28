@@ -297,7 +297,7 @@ static void stl_input(uint32_t pressed)
             if (!pev_count() && !ste_lit_any())
                 ui_message("NO PADS IN THE LANE");
             else if (ui.ask != ASK_PADS)
-                ask_set(ASK_PADS, 0, "CLEAR PADS");
+                ask_set(ASK_PADS, 0, Q_PADS);
         } else if (k == 3u) {
             if (!again)
                 stl_sess = (undo_sess += 4u) | 3u;

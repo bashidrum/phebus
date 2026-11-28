@@ -1,19 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* MASTER (PHEBUS wave 10). Ben, 23 Nov 2026, 09:08: "I feel the master knob is underused ... Would make sense if it was bound to
- * the other controls as a button press and twist master and it changes a broad / master like parameter that's related to the
- * button you're pressing"; picker "Yes, those pairs". Included by ui_layers.c.
+/* THE PAIRS (PHEBUS wave 10). Ben, 23 Nov 2026, 09:08: "I feel the master knob is underused ... Would make sense if it was bound
+ * to the other controls as a button press and twist master and it changes a broad / master like parameter that's related to
+ * the button you're pressing"; picker "Yes, those pairs". Included by ui_layers.c.
+ * (28 Nov 2026, Ben: "the master pot makes the level jump, maybe move all the current hold + master pot assigns to the presets
+ * knob instead?") The pairs are on PRESETS now, an encoder: a turn moves the value from where it is, never a jump. MASTER, a
+ * pot with end stops, is only ever the volume, a button held or not, and follows the pot.
  *
- * MASTER is a pot with end stops (the hal's ADC channel 4, 0..1023), not an encoder, so nothing here ever jumps to where the pot
- * is. Every use is RELATIVE, by "value scaling" (the takeover the DAWs call scaling): the pot moved from a to b moves a value
- * at p (0..1 of its range) the same share of the way to the end it is turning toward:
- *     turning up    p += (1 - p) (b - a) / (1023 - a)       turning down    p -= p (a - b) / a
- * so a value and the pot that are apart never jump, both reach their ends together (the pot's end stop is the value's end),
- * and once at an end they move together again. Picked over a pickup (the value waits until the pot passes it: a dead knob,
- * maybe for a whole turn) and over plain relative (the ends could never be reached again once apart).
- *
- *   nothing held    the volume (master_q12, the pot squared as before). After a pair it stays where it was and follows the
- *                   pot again by the same scaling as soon as the pot is turned with nothing held: no jump
- *   a button held   its pair (held or kept open: its layer). The volume does not move
+ *   a button held (or kept open: its layer) + PRESETS turned: its pair on the selected voice
  *       FX   FX MIX  the whole mix's effect return, 0..100 % (voice.c fx_wet)
  *       SEQ  SWING   the selected voice's swing (P_SSWING, its PATTERN page's)
  *       ARP  TRANSP  the selected synth voice's TRANS (ARP > KEY 2), -24..+24
@@ -27,17 +20,18 @@
 #define MP_NOISE 4                                      /* pot steps under this: the ADC's noise, not a turn */
 static int16_t mp_pot = -1;                             /* the pot as last taken, -1 before the first reading */
 static uint16_t mp_vol;                                 /* the volume's place, 0..65535 (the pot's 0..1023 as Q16 / 64) */
-static uint8_t mp_id;                                   /* the pair being turned (its layer), 0 none */
-static uint16_t mp_pos;                                 /* its value's place, 0..65535, and the value written last */
-static int16_t mp_last;
 static uint8_t mp_used;                                 /* a pair turned: the held button is no tap (layers_input) */
-
-static uint32_t mp_scale(uint32_t p, int32_t a, int32_t b)   /* p (0..65535) as the pot goes a -> b (see above) */
+/* the volume follows the pot by "value scaling" (the takeover the DAWs call scaling): the pot moved from a to b moves the
+ * volume at p (0..1) the same share of the way to the end it is turning toward,
+ *     turning up    p += (1 - p) (b - a) / (1023 - a)       turning down    p -= p (a - b) / a
+ * so after a turn that only woke the screensaver (the level kept) it never jumps, and both meet at the end stops */
+static uint32_t mp_scale(uint32_t p, int32_t a, int32_t b)
 {
     if (b > a)
         return a >= 1023 ? p : p + (65535u - p) * (uint32_t)(b - a) / (uint32_t)(1023 - a);
     return a <= 0 ? p : p - p * (uint32_t)(a - b) / (uint32_t)a;
 }
+
 /* the pair of layer l on the selected voice: its value's place (lo..hi) and where it is; 0: none there */
 typedef struct {
     const char *chip, *word;                            /* the header chip's word (six letters), the readout's */
@@ -128,24 +122,36 @@ static void master_write(uint32_t l, const mpair_t *m, int32_t v)
     else
         *m->vp = (int16_t)v;
 }
-/* the layer whose pair MASTER turns now (held or kept open), LY_PLAY: none */
-static uint32_t master_layer(void)
+/* PRESETS turned s detents with layer l held (layers_input): its pair, from where it is */
+static void pair_turn(uint32_t l, int32_t s)
 {
-    uint32_t l, b = fm1_in.buttons;
-    if (ui.menu)
-        return LY_PLAY;
-    for (l = LY_FX; l < LY_COUNT; l++)
-        if (l != LY_SEL && l != LY_SAVE && ly_bit[l] && (b & ly_bit[l]))
-            return l;
-    return ly_lock != LY_PLAY && ly_lock != LY_SAVE ? ly_lock : LY_PLAY;
+    mpair_t m;
+    int32_t v;
+    char b[24], vs[10];
+    if (l == LY_SAVE || l == LY_SEL)                    /* (no pair, and nothing to say: SAVE is the confirm) */
+        return;
+    mp_used = 1;                                        /* (a turn: the held button is no tap, its layer shows) */
+    if (!master_pair(l, &m)) {
+        ui_message("NOTHING ON PRESETS HERE");
+        return;
+    }
+    v = clamp(m.v + accel(EN_PRESET, s, m.hi - m.lo), m.lo, m.hi);
+    if (v != m.v)
+        master_write(l, &m, v);
+    m.v = v;
+    master_val_str(l, &m, vs);
+    str_cpy(b, m.word, sizeof b);
+    ui_say(b, vs);
+    master_t = 40;
+    ui.force = 1;
 }
-/* the pot read (main.c every pass, filtered; the simulator's web_master; the host tests), 0..1023 */
+/* the pot read (main.c every pass, filtered; the simulator's web_master; the host tests), 0..1023: the volume (the pot squared) */
 static void master_in(int32_t pot)
 {
-    uint32_t l;
     int32_t a = mp_pot;
+    uint32_t k10;
     pot = clamp(pot, 0, 1023);
-    if (a < 0) {                                        /* the first reading: the volume is where the pot is (as before) */
+    if (a < 0) {                                        /* the first reading: the volume is where the pot is */
         mp_pot = (int16_t)pot;
         mp_vol = (uint16_t)(pot * 64);
         song.master_q12 = (uint32_t)(pot * pot) >> 8;
@@ -160,37 +166,7 @@ static void master_in(int32_t pot)
         ui.force = 1;
         return;
     }
-    l = master_layer();
-    if (l == LY_PLAY) {                                 /* the volume, from where it is (no jump after a pair) */
-        uint32_t k10;
-        mp_vol = (uint16_t)mp_scale(mp_vol, a, pot);
-        k10 = (uint32_t)mp_vol >> 6;
-        song.master_q12 = (k10 * k10) >> 8;
-        mp_id = 0;
-        return;
-    }
-    {
-        mpair_t m;
-        int32_t v;
-        char b[24], vs[10];
-        mp_used = 1;                                    /* (a turn: the held button is no tap, its layer shows) */
-        if (!master_pair(l, &m)) {
-            ui_message("NOTHING ON MASTER HERE");
-            return;
-        }
-        if (mp_id != l || mp_last != m.v)               /* (another pair, or the value moved by a knob meanwhile) */
-            mp_pos = (uint16_t)((uint32_t)(m.v - m.lo) * 65535u / (uint32_t)(m.hi - m.lo));
-        mp_id = (uint8_t)l;
-        mp_pos = (uint16_t)mp_scale(mp_pos, a, pot);
-        v = m.lo + (int32_t)(((uint32_t)mp_pos * (uint32_t)(m.hi - m.lo) + 32767u) / 65535u);
-        if (v != m.v)
-            master_write(l, &m, v);
-        mp_last = (int16_t)v;
-        m.v = v;
-        master_val_str(l, &m, vs);
-        str_cpy(b, m.word, sizeof b);
-        ui_say(b, vs);
-        master_t = 40;
-        ui.force = 1;
-    }
+    mp_vol = (uint16_t)mp_scale(mp_vol, a, pot);
+    k10 = (uint32_t)mp_vol >> 6;
+    song.master_q12 = (k10 * k10) >> 8;
 }
