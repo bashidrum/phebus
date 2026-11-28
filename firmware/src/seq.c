@@ -450,8 +450,13 @@ static uint32_t trk_len(const track_t *t) { return t->p[P_SLEN] > 0 ? (uint32_t)
  * every step: its notes and length, and its locks, nudge and condition (REVIEW.md 7, 21 Nov 2026) */
 /* (PHEBUS wave 2) the drum track: its whole pattern (dpat) and its bus locks. In .noinit (RAM is short; it is
  * garbage after a power-off: undo_init clears it at start) */
+typedef struct {                         /* (28 Nov 2026, RESET VOICE) a synth voice's sound as it was: its parameters, engine, */
+    int16_t p[P_COUNT];                  /* preset and matrix (in the room the drum pattern leaves: no RAM of its own) */
+    mxt_t mx;
+    uint8_t eng, preset, user;
+} undo_snd_t;
 static struct {
-    uint8_t valid, undone, trk;
+    uint8_t valid, undone, trk, snd;     /* snd: the sound (so) is part of it (a synth voice's RESET; the byte was padding) */
     int16_t len;
     uint32_t sess;
     union {
@@ -459,17 +464,21 @@ static struct {
             step_t st[NSTEP];
             int8_t micro[NSTEP];
             uint8_t fill[NSTEP / 4];
+            undo_snd_t so;
         };
         dpat_t dp;                       /* (the drum track) */
     };
     plock_t lock[NLOCK];
 } undo __attribute__((section(".noinit")));
+_Static_assert(sizeof(step_t) * NSTEP + NSTEP + NSTEP / 4 + sizeof(undo_snd_t) + 2u <= sizeof(dpat_t),
+               "a synth voice's sound fits the room the drum pattern leaves");
 static void undo_init(void) { memset(&undo, 0, sizeof undo); }
 static void perf_undo_mark(void)         /* (wave 6, punch.c) a take records pads into the STUTTER lane: the lane before it */
 {
     _Static_assert(sizeof stl <= sizeof undo.st, "the lane fits the undo's room");
     memcpy(undo.st, &stl, sizeof stl);
     undo.trk = NTRK;
+    undo.snd = 0;
     undo.sess = 0;
     undo.valid = 1;
     undo.undone = 0;
@@ -490,6 +499,7 @@ static void undo_mark(const track_t *t, uint32_t sess)
     memcpy(undo.lock, t->lock, sizeof undo.lock);
     undo.len = t->p[P_SLEN];
     undo.trk = (uint8_t)i;
+    undo.snd = 0;
     undo.sess = sess;
     undo.valid = 1;
     undo.undone = 0;
@@ -515,12 +525,13 @@ static uint32_t rec_target(const track_t *t, uint32_t *later)
 }
 
 /* note into synth step idx (overdub: a step that holds notes gets this one added, a chord of up to 4;
- * when full, the last note is replaced; MONO / LEGATO / UNISON parts keep one note per step) */
-static void step_add(track_t *t, uint32_t idx, uint32_t note, uint32_t vel, uint32_t lvl, uint32_t rat)
+ * when full, the last note is replaced; MONO / LEGATO / UNISON parts keep one note per step). only: the step holds just
+ * this note (the arp's, 28 Nov 2026: a recorded arp is one note a step, never a pile-up) */
+static void step_add(track_t *t, uint32_t idx, uint32_t note, uint32_t vel, uint32_t lvl, uint32_t rat, int only)
 {
     step_t *s = &t->step[idx];
     uint32_t k;
-    if (s->time != ST_NOTE || !s->n || t->p[P_VOICE] != V_POLY) {
+    if (only || s->time != ST_NOTE || !s->n || t->p[P_VOICE] != V_POLY) {
         s->n = 0;                                   /* a fresh step */
         s->flags = 0;
         s->vel = 0;
@@ -547,11 +558,16 @@ static void step_add(track_t *t, uint32_t idx, uint32_t note, uint32_t vel, uint
  * never over a step with notes (overdub keeps them); a release before the middle of the last one
  * puts that step back (rec_release), so a short note stays one step. A note recorded into another
  * step ends the hold before (the step model ties the notes of one step only). */
-static void rec_note(track_t *t, uint32_t note, uint32_t vel, uint32_t rat, int hold)
+static void rec_note(track_t *t, uint32_t note, uint32_t vel, uint32_t rat, int hold)   /* hold < 0: the arp's note */
 {
     uint32_t len = trk_len(t), later, abs = rec_target(t, &later), idx = abs % len, k;
     undo_mark(t, UNDO_REC(t));
-    step_add(t, idx, note, vel, vel_lvl(vel), rat);
+    step_add(t, idx, note, vel, vel_lvl(vel), rat, hold < 0);
+    if (hold < 0) {
+        hold = 0;
+        if (later && t->rskip_abs == abs)
+            t->rskip_n = 0;                         /* (the note it replaced is not in the step any more) */
+    }
     t->seq_active = 1;
     if (later) {                                    /* it sounds now: the step must not trigger it again */
         if (t->rskip_abs != abs)
@@ -1030,7 +1046,8 @@ static uint32_t arp_next(track_t *t)
     }
     if (!cnt)
         return KB_SILENT;                           /* (every key silent now: a black key under WHITE since) */
-    if (!t->p[P_AORDER])
+    if (!t->p[P_AORDER] && t->p[P_AMODE] != 5)    /* (MODE ORD: always as pressed, 28 Nov 2026; ORD on ARP 2 is the
+                                                   * order UP, DN and UPDN walk: NOTE low to high, PLAY as pressed) */
         for (i = 1; i < cnt; i++)
             for (j = i; j > 0 && list[j - 1] > list[j]; j--) {
                 uint32_t x = list[j];
@@ -1125,7 +1142,7 @@ static void arp_tick(track_t *t, uint32_t adv)
         trk_note_on(t, n, 100);
         seq_out_on(t, n, 100);
         if (((song.rec >> trk_index(t)) & 1u) && song.playing)
-            rec_note(t, n, 100, 0, 0);
+            rec_note(t, n, 100, 0, -1);               /* (one note a step: the latest) */
     }
 }
 
@@ -1471,19 +1488,6 @@ static void key_down(uint32_t k)
     default:
         break;
     }
-    if (layer == LY_PLAY && kb_grid && stl_view && punch_key(k) < 0) {   /* (wave 14: any voice) */   /* (wave 13, Ben: "The black keys
-                                                       * on the stutter sequencer should just do stutters / beat repeat fx")
-                                                       * the STUTTER lane: a black key repeats the mix, as PERFORM's stutter
-                                                       * pads (punch.c perf_lane_press; OCT+ held: latch) */
-        uint32_t bi;
-        for (bi = 0; bi < 11u && PUNCH_BLACK[bi] != k; bi++)
-            ;
-        kb_kind[k] = KS_FX;
-        kb_nt[k][0] = (uint8_t)(0x80u | bi);
-        kb_n[k] = 1;
-        perf_lane_press(bi, (fm1_in.buttons & dyn_bit[1]) != 0u);
-        return;
-    }
     if (layer == LY_PLAY && kb_grid) {                /* the GRID (every track): a step key */
         kb_kind[k] = KS_UI;
         kb_nt[k][0] = (uint8_t)KB_GRID;
@@ -1577,9 +1581,7 @@ static void key_up(uint32_t k)
     kb_kind[k] = KS_NONE;
     switch (kind) {
     case KS_FX:
-        if (kb_n[k] && (kb_nt[k][0] & 0x80u))         /* (wave 13) the STUTTER lane's black key */
-            perf_lane_release(kb_nt[k][0] & 0x7Fu);
-        else if (kb_n[k])                             /* its key is up: the mix comes back (a latched pad stays) */
+        if (kb_n[k])                             /* its key is up: the mix comes back (a latched pad stays) */
             perf_release(kb_nt[k][0]);
         return;
     case KS_UI:
@@ -1781,15 +1783,23 @@ static volatile int8_t sec_fresh = -1;             /* (3.0.5, issue #3) the part
                                                     * not stick to it until a part is picked or played again */
 static uint32_t live_bar = 0xFFFFFFFFu;            /* clk_beat / 4 of the last bar seen */
 static void seq_reset_tracks(uint32_t pos);
+static int32_t chain_due(void);                    /* (28 Nov 2026) project.c (arranger_scene.c): CHAIN's next, on a bar; */
+static int chain_take(uint32_t s);                 /* .. onto s, 1 (CHAIN off, or nothing playing from a pattern: 0) */
 static void live_block(void)                       /* once a block while playing */
 {
     if ((clk_beat & 3u) || (clk_beat >> 2) == live_bar)
         return;
     live_bar = clk_beat >> 2;                       /* a new bar */
+    if (live_req < 0 && song.g[G_CHAIN])
+        live_req = (int8_t)chain_due();             /* (CHAIN: the pattern playing has played its length: the next) */
     if (live_req >= 0) {
         uint32_t s = (uint32_t)live_req;
         live_req = -1;
-        {                                           /* (the UI asked for a section it checked: no hash here) */
+        if (chain_take(s)) {                        /* (CHAIN: the steps of s, the sounds kept, the take goes on) */
+            sec_fresh = -1;
+            seq_reset_tracks(clk_pos);
+            live_bar = 0;
+        } else {                                    /* (the UI asked for a section it checked: no hash here) */
             arrangement_apply(s);
             song.rec = 0;                           /* (a take does not run on into another section) */
             live_sec = (int8_t)s;

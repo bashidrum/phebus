@@ -189,12 +189,12 @@ EXPORT void web_demo(void)
         if (BEAT[j] & 8u) dtest_set(j, 3, LV_GHOST, 0);
         if (BEAT[j] & 0x10u) dtest_set(j, 4, j % 4u ? LV_SOFT : LV_NORM, j == 14u ? 2u : 0u);
         if (BEAT[j] & 0x20u) dtest_set(j, 5, LV_NORM, 0);
-        if (BASS[j]) { trk[0].step[j].n = 1; trk[0].step[j].note[0] = BASS[j]; trk[0].step[j].time = ST_NOTE; }
+        if (BASS[j]) { trk[1].step[j].n = 1; trk[1].step[j].note[0] = BASS[j]; trk[1].step[j].time = ST_NOTE; }   /* (voice 2 the bass) */
         if (LEAD[j]) { trk[2].step[j].n = 1; trk[2].step[j].note[0] = LEAD[j]; trk[2].step[j].time = ST_NOTE; }
     }
     for (j = 0; j < 16u; j += 8u) {
-        trk[1].step[j].n = 3; trk[1].step[j].note[0] = 60; trk[1].step[j].note[1] = 63; trk[1].step[j].note[2] = 67;
-        trk[1].step[j].time = ST_NOTE;
+        trk[0].step[j].n = 3; trk[0].step[j].note[0] = 60; trk[0].step[j].note[1] = 63; trk[0].step[j].note[2] = 67;
+        trk[0].step[j].time = ST_NOTE;                   /* (voice 1 the chords) */
     }
     for (j = 0; j < NTRK; j++)
         trk[j].seq_active = 1;

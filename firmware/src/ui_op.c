@@ -814,7 +814,7 @@ static void op_arp_scene(const track_t *t)
         base[0] = 60, base[1] = 64, base[2] = 67;
         nb = 3;
     }
-    if (mode != 5u)                                 /* (ORD: as pressed; the others from the lowest) */
+    if (mode != 5u && !t->p[P_AORDER])              /* (ORD, or ARP 2's ORD on PLAY: as pressed; else from the lowest) */
         for (i = 1; i < nb; i++)
             for (j = i; j > 0 && base[j - 1] > base[j]; j--) {
                 uint8_t s = base[j];
@@ -1476,10 +1476,8 @@ static void op_home_body(void)
     {
         uint32_t L = stl.len ? stl.len : 16u, pg = playing ? stl_pos / 16u : 0u, lat = perf.lat;
         sig = stl.act * 3u + lat * 7u + L * 13u + (playing ? stl_pos + 1u : 0u) * 977u + pg;
-        for (j = 0; j < sizeof stl.on; j++)
-            sig = sig * 31u + stl.on[j];
-        for (j = 0; j < sizeof stl.lc; j++)
-            sig = sig * 31u + stl.lc[j];
+        for (j = 0; j < sizeof stl; j++)                /* (the lit steps and the moves) */
+            sig = sig * 31u + ((const uint8_t *)&stl)[j];
         home_zone_sig[2] = sig;
         if (ui.force || sig != zsig[2]) {
             char t[32];
@@ -1510,8 +1508,8 @@ static void op_home_body(void)
                 int32_t xx = 4 + (int32_t)j * 14 + (int32_t)(j / 4u) * 2;
                 if (s >= L)
                     continue;
-                if (stl_lit(s)) {
-                    int join = j < 15u && s + 1u < L && stl_lit(s + 1u) && stl_code(s + 1u) == stl_code(s);
+                if (stl_any_at(s)) {                    /* (a move of any pad: ui_stut.c) */
+                    int join = j < 15u && s + 1u < L && stl_any_at(s + 1u) == stl_any_at(s);
                     cv_rect(xx, 19, join ? (j % 4u == 3u ? 16 : 14) : 12, 13, stl.act ? TE_G4 : TE_G2);
                 } else {
                     op_box(xx, 19, 12, 13, j % 4u ? TE_G1 : TE_G2);

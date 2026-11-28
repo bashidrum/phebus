@@ -128,6 +128,8 @@ enum {                          /* global parameters */
     G_KNOBS,                                /* GLO > MIDI 3: CC 70-77 the EDIT knobs, or the GM map (a setting of the FM-1) */
     G_COUNT
 };
+#define G_CHAIN G_ENGGO         /* (28 Nov 2026) SEQ > A-D's CHAIN, 0 OFF, 1 ON: the unused G_ENGGO's place in RAM (no page,
+                                 * nothing else sets it); a project keeps it in its core's rsv[1] (project.c), not by id */
 
 /* ----------------------------------------------------------- voices --- */
 typedef struct {

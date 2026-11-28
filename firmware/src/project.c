@@ -808,7 +808,7 @@ static int proj_import(proj_core_t *q, const void *b, int n, project_v7_t *v7)
 }
 
 /* ---- the working project <-> a project */
-static void proj_capture_core(proj_core_t *c)  /* what is playing now, as a project's core */
+static void proj_capture_raw(proj_core_t *c)   /* what is playing now, as a project's core, its sum not yet made */
 {
     uint32_t i, k;
     memset(c, 0, sizeof *c);
@@ -850,6 +850,11 @@ static void proj_capture_core(proj_core_t *c)  /* what is playing now, as a proj
         c->d.dsend[k] = pkit.s[k].send;
     memcpy(c->d.lock, TDRUM->lock, sizeof c->d.lock);
     c->d.pat = dpat;
+    c->rsv[1] = (uint8_t)(song.g[G_CHAIN] != 0);       /* (28 Nov 2026) CHAIN, the project's (rsv[1] bit 0: old projects 0, OFF) */
+}
+static void proj_capture_core(proj_core_t *c)  /* what is playing now, as a project's core */
+{
+    proj_capture_raw(c);
     c->sum = proj_sum(c);
 }
 static void proj_capture(project_t *p)        /* .. as a whole project, as stored (the ext: the project's kit, wave 12's 16 slots) */
@@ -931,12 +936,75 @@ _Static_assert(sizeof proj_tmp == sizeof(project_t) && sizeof(project_v3_t) <= s
 /* a project's tracks (and its globals, all: a load; or only the drum level / reverb / delay: a song
  * section) into the working one, every value back inside its range. The audio ISR must not run
  * meanwhile (the song sections: called from it; a load: IRQ off) */
+/* (PHEBUS) the STUTTER lane of a core: a load and a section (and a chain's section, 28 Nov 2026) */
+static void proj_lane_in(const proj_core_t *p)
+{
+    uint32_t k;
+    memcpy(stl.on, p->perf.on, sizeof stl.on);
+    memcpy(stl.lc, p->perf.lc, sizeof stl.lc);
+    memcpy(stl.lx, p->perf.lx, sizeof stl.lx);
+    stl.len = (uint8_t)(p->perf.len >= 1u && p->perf.len <= 64u ? p->perf.len : 16u);
+    stl.act = (uint8_t)(p->perf.act != 0u);
+    memcpy(stl.ev, p->perf.fx, sizeof stl.ev);          /* (wave 6) the pads recorded (zero before: none) */
+    if (p->perf.rsv[0] != PEV_V13) {                    /* (wave 13) saved by waves 6 to 12: onto the PERFORM set (punch.c) */
+        uint32_t dr = pev_convert_old(stl.ev);
+        pev_drop_n = (uint8_t)(pev_drop_n + dr > 99u ? 99u : pev_drop_n + dr);
+    }
+    for (k = 0; k < PEV_N; k++)                         /* (a span that cannot be: dropped) */
+        if ((stl.ev[k].fx & 31u) > PF_NPAD || stl.ev[k].st >= NSTEP || !stl.ev[k].len || stl.ev[k].len > NSTEP)
+            stl.ev[k].fx = 0;
+    perf_rec_drop();
+}
+/* a synth track's steps, nudges and conditions from a core's track */
+static void proj_steps_in(track_t *t, const proj_syn_t *s)
+{
+    uint32_t i;
+    memcpy(t->step, s->step, sizeof t->step);
+    memset(t->fill, 0, sizeof t->fill);
+    for (i = 0; i < NSTEP; i++) {                       /* the nudges and conditions */
+        int32_t m = s->mf[i] & 63;
+        t->micro[i] = (int8_t)clamp(m >= 32 ? m - 64 : m, MICRO_MIN, MICRO_MAX);
+        t->fill[i / 4u] |= (uint8_t)(((uint32_t)s->mf[i] >> 6) << (2u * (i % 4u)));
+    }
+    for (i = 0; i < NSTEP; i++) {
+        step_t *st = &t->step[i];
+        uint32_t j;
+        if (st->n > 4u)
+            st->n = 4;
+        if (st->time > ST_REST)
+            st->time = ST_REST;
+        for (j = 0; j < 4u; j++)
+            st->note[j] &= 127u;
+    }
+}
+/* a track's locks from a core's, each inside its parameter's range on engine e (the drum track: P_E0 the kit) */
+static void proj_locks_in(track_t *t, const plock_t *pl, uint32_t e)
+{
+    uint32_t i;
+    int drum = is_drum(t);
+    for (i = 0; i < NLOCK; i++) {
+        const plock_t *l = &pl[i];
+        uint32_t id = l->param;
+        if (l->step < NSTEP && id < P_COUNT && p_lockable(id)) {
+            const param_desc_t *d = drum && id == P_E0 ? &DRUM_KIT_DESC :
+                                    id >= P_E0 && id <= P_E7 ? &ENGINES[e % NENGINES]->edit[id - P_E0] : &TP[id];
+            t->lock[i].step = l->step;
+            t->lock[i].param = (uint8_t)id;
+            t->lock[i].val = (int16_t)clamp(l->val, d->min, d->max);
+        } else {
+            t->lock[i].step = LOCK_FREE;                /* no such step or parameter: the slot is free */
+            t->lock[i].param = 0;
+            t->lock[i].val = 0;
+        }
+    }
+}
 static void proj_apply(const proj_core_t *p, int all)
 {
+    perf.pchg = 1;                                      /* (the steps held on screen: theirs no more) */
     uint32_t i, k;
     for (i = 0; i < PROJ_NG; i++)
         if (all ? i != G_SLOT && i != G_LOAD && i != G_SAVE && i != G_SYNC && i != G_MIDI && i != G_ROUTE && i != G_DRCH &&
-                      i != G_INFO
+                      i != G_INFO && i != G_CHAIN                       /* (CHAIN: the working project's rsv[1], below) */
                 : i == G_DRLVL || i == G_DRREV)                 /* (2.6: the drum channel a setting of the FM-1, GLO > MIDI;
                                                                  * its slot and G_INFO's held KARMA's TEXTURE) */
             song.g[i] = (int16_t)clamp(p->g[i], GP[i].min, GP[i].max);
@@ -959,20 +1027,7 @@ static void proj_apply(const proj_core_t *p, int all)
     song.g[G_FILT] = 0;                                 /* (wave 8: the master DJ filter is gone, PERFORM's LP / HP) */
     /* (wave 12) each drum sound's own sends are its slot's: the kit is the project's (proj_kit_take), a section never
      * changes it (its dsend and P_E0 only say what they were) */
-    memcpy(stl.on, p->perf.on, sizeof stl.on);          /* (PHEBUS) the STUTTER lane: a load and a section */
-    memcpy(stl.lc, p->perf.lc, sizeof stl.lc);
-    memcpy(stl.lx, p->perf.lx, sizeof stl.lx);
-    stl.len = (uint8_t)(p->perf.len >= 1u && p->perf.len <= 64u ? p->perf.len : 16u);
-    stl.act = (uint8_t)(p->perf.act != 0u);
-    memcpy(stl.ev, p->perf.fx, sizeof stl.ev);          /* (wave 6) the pads recorded (zero before: none) */
-    if (p->perf.rsv[0] != PEV_V13) {                    /* (wave 13) saved by waves 6 to 12: onto the PERFORM set (punch.c) */
-        uint32_t dr = pev_convert_old(stl.ev);
-        pev_drop_n = (uint8_t)(pev_drop_n + dr > 99u ? 99u : pev_drop_n + dr);
-    }
-    for (k = 0; k < PEV_N; k++)                         /* (a span that cannot be: dropped) */
-        if ((stl.ev[k].fx & 31u) > PF_NPAD || stl.ev[k].st >= NSTEP || !stl.ev[k].len || stl.ev[k].len > NSTEP)
-            stl.ev[k].fx = 0;
-    perf_rec_drop();
+    proj_lane_in(p);
     for (k = 0; k < NTRK; k++) {
         track_t *t = &trk[k];
         int drum = k == TRK_DRUM;
@@ -1007,39 +1062,9 @@ static void proj_apply(const proj_core_t *p, int all)
             const proj_syn_t *s = &p->t[k];
             t->preset = (uint8_t)(ENGINES[e]->npresets ? (s->preset == 0xFFu ? 0u : s->preset >= ENGINES[e]->npresets ? ENGINES[e]->npresets - 1u : s->preset) : 0u);   /* (3.1.3: a removed
                                                          * sound, OMEN BELL: the engine's last, not its first) */
-            memcpy(t->step, s->step, sizeof t->step);
-            memset(t->fill, 0, sizeof t->fill);
-            for (i = 0; i < NSTEP; i++) {               /* the nudges and conditions */
-                int32_t m = s->mf[i] & 63;
-                t->micro[i] = (int8_t)clamp(m >= 32 ? m - 64 : m, MICRO_MIN, MICRO_MAX);
-                t->fill[i / 4u] |= (uint8_t)(((uint32_t)s->mf[i] >> 6) << (2u * (i % 4u)));
-            }
-            for (i = 0; i < NSTEP; i++) {
-                step_t *st = &t->step[i];
-                uint32_t j;
-                if (st->n > 4u)
-                    st->n = 4;
-                if (st->time > ST_REST)
-                    st->time = ST_REST;
-                for (j = 0; j < 4u; j++)
-                    st->note[j] &= 127u;
-            }
+            proj_steps_in(t, s);
         }
-        for (i = 0; i < NLOCK; i++) {
-            const plock_t *l = &pl[i];
-            uint32_t id = l->param;
-            if (l->step < NSTEP && id < P_COUNT && p_lockable(id)) {
-                const param_desc_t *d = drum && id == P_E0 ? &DRUM_KIT_DESC :
-                                        id >= P_E0 && id <= P_E7 ? &ENGINES[e]->edit[id - P_E0] : &TP[id];
-                t->lock[i].step = l->step;
-                t->lock[i].param = (uint8_t)id;
-                t->lock[i].val = (int16_t)clamp(l->val, d->min, d->max);
-            } else {
-                t->lock[i].step = LOCK_FREE;            /* no such step or parameter: the slot is free */
-                t->lock[i].param = 0;
-                t->lock[i].val = 0;
-            }
-        }
+        proj_locks_in(t, pl, e);
         if (!drum && p->rsv[0] < PROJ_VOICE_V)          /* (wave 4) its filter's locks onto the voice filter's */
             voice_locks_from_engine(t, e);
         if (!drum && p->rsv[0] < PROJ_SEND_V)           /* (wave 8) a lock of the old FILT: the filter is gone (it had no
@@ -1329,6 +1354,7 @@ static void autosave_resume(void)              /* power-on: the project as it wa
     proj_kit_take(proj_tmp.raw, old ? 0 : n, q);        /* (wave 12) the project's kit, from its ext (older: converted) */
     autosave_hash = old ? 0u : work_sum(q->sum);       /* (converted: saved in the new format when next quiet) */
     proj_apply(q, 1);
+    song.g[G_CHAIN] = (int16_t)(q->rsv[1] & 1u);       /* (28 Nov 2026) the project's CHAIN (old ones: OFF) */
     song.sel = (uint8_t)(q->sel < NTRK ? q->sel : 0u);
     for (n = 0; n < NPART; n++)
         trk[n].engine = trk[n].eng_req;        /* (nothing sounds yet: no fade) */
@@ -1652,6 +1678,18 @@ static void section_store(uint32_t s)
 static void section_load(uint32_t s)                    /* stopped: the section is the loop now */
 {
     s &= 3u;
+    if (song.g[G_CHAIN] && live_sec >= 0 && PSLOT(s)->rsv[0] >= PROJ_DSEND_V) {   /* (28 Nov 2026) CHAIN on: the one left
+                                                         * keeps its steps, this one's steps come in, the sounds stay */
+        int32_t was = live_sec;
+        fm1_irq_off();
+        chain_go(s);
+        fm1_irq_on();
+        if (PSLOT(was)->magic == PROJ_MAGIC)
+            PSLOT(was)->sum = proj_sum(PSLOT(was));
+        live_sec = (int8_t)s;
+        sec_fresh = -1;
+        return;
+    }
     project_apply(PSLOT(s));
     live_sec = (int8_t)s;
     sec_fresh = -1;                                     /* (picked: edits stick to it again) */
@@ -1730,10 +1768,16 @@ static void sections_flush(void)                        /* main loop */
 #if FELUCCA_ARRANGER
     section_keep_ui(fm1_ms, ui_input_ms);              /* edits stick (arranger_scene.c) */
     if (sec_kept) {                                     /* sections that kept edits while they played (the ISR) */
+        uint32_t kb, i;
         fm1_irq_off();
+        kb = sec_kept;
         sec_dirty |= sec_kept;
         sec_kept = 0;
         fm1_irq_on();
+        for (i = 0; i < 4u; i++)                        /* (28 Nov 2026) a chain's section left: kept by the ISR without
+                                                         * its sum (chain_go); made here (it is not left again before) */
+            if ((kb >> i) & 1u && PSLOT(i)->magic == PROJ_MAGIC)
+                PSLOT(i)->sum = proj_sum(PSLOT(i));
     }
 #endif
     if ((!sec_dirty && !song_dirty) || song.playing || transport_req || !audio_quiet() || fm1_ms - ui_input_ms < 1500u ||
@@ -1757,7 +1801,8 @@ static void sections_flush(void)                        /* main loop */
  *   SWAP  the live and the bank change places: the live one written to flash first, then ONE write, the pointer's flip (its
  *         A/B commit); then the new live one read into RAM as at power-on. Nothing is copied, so at every instant both
  *         projects exist whole in flash. SWAP twice is where you started. It replaces a LOAD (which would lose the live one)
- *   NEW   a fresh live project, its patterns A to D emptied too; the bank untouched
+ *   NEW   a fresh live project, its patterns A to D emptied too; the bank untouched. (28 Nov 2026) With the bank empty, the
+ *         project being left is KEPT into it first (as KEEP), so NEW loses nothing; with it full, NEW asks: A-D ERASED, NO UNDO
  * Only while stopped (a flash erase stalls the audio ~50 ms): refused while playing, with a message. Flash wear: rare, chosen */
 #define BANK_MAGIC 0x314B4E42u                         /* "BNK1" */
 typedef struct {
@@ -1873,6 +1918,7 @@ static void bank_live_load(void)                       /* the live area into RAM
     proj_kit_take(proj_tmp.raw, n, q);
     autosave_hash = work_sum(q->sum);
     project_apply(q);
+    song.g[G_CHAIN] = (int16_t)(q->rsv[1] & 1u);       /* (28 Nov 2026) its CHAIN */
     undo_init();                                       /* (the other project's undo would undo into this one) */
 }
 static uint32_t bank_gen_next(void)                    /* a generation neither area has (0xFFFFFFFF: the one of before) */
@@ -1894,6 +1940,9 @@ static int bank_op(uint32_t op)
     if (!flash_ok)
         return 3;
     if (op == 2u) {                                    /* NEW: the live project afresh, the bank untouched */
+        if (!bank_summary(&i, &bp, kb) && bank_op(0))  /* (28 Nov 2026) the bank empty: the project being left, A to D too,
+                                                        * KEPT there first (a failed keep: no NEW, nothing changed) */
+            return -3;
         project_new();
         for (i = 0; i < 4u; i++)
             if (proj_ok(PSLOT(i)) && st_save_big(OBJ_PRJ0 + i, PSLOT(i), 0, 0) == 0) {

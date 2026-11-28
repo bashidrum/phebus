@@ -205,8 +205,8 @@ static void rec_toggle(void)
         ui_message("REC OFF");
         return;
     }
-    rec_lane = (uint8_t)stl_shown();    /* (wave 14) on FX's STUTTER lane: its own take (its black keys' stutters, the
-                                         * PERFORM pads), no voice armed by surprise */
+    rec_lane = (uint8_t)stl_shown();    /* (wave 14) on FX's STUTTER lane: its own take (the PERFORM pads, hold FX), no
+                                         * voice armed by surprise */
     if (song.playing)
         rec_begin();                    /* playing: record now */
     else
@@ -412,7 +412,7 @@ static uint32_t lvl_rank(uint32_t lvl) { return lvl == LV_GHOST ? 0u : lvl == LV
 
 /* the DRUMS screen (the SC_DRUM page): the STUTTER lane (ui_stut.c, FX's STUT on any voice), a synth track's GRID
  * (ui_grid.c), the drum screen or its MUTE mode (ui_drum.c) */
-static void drum_screen_draw(void)
+static __attribute__((noinline)) void drum_screen_draw(void)
 {
     uint32_t len = trk_len(TDRUM);
     if (stl_shown()) {                                  /* (wave 14: FX's STUT, whichever voice is selected) */
@@ -541,7 +541,7 @@ static void rec_screen_draw(void)
     sig = 2000003u + rec_count * 13u + count * 17u + ci_beat * 19u + blink * 31u + rec_lane * 37u;
     if (ui.force || sig != body) {
         static const char *const L1[3] = {"play a note", "press play", "press play"};
-        static const char *const L2[3] = {"it starts the loop", "4 clicks, then rec", "pads go into the lane"};
+        static const char *const L2[3] = {"it starts the loop", "4 clicks, then rec", "hold FX, play the pads"};
         static const char *const L3[3] = {"play: go, rec: cancel", "rec: cancel", "play: go, rec: cancel"};   /* (review V5: clear
                                                          * of the screen's edge, as the count-in's "rec: cancel") */
         uint32_t m = rec_count ? 1u : rec_lane ? 2u : 0u;   /* (wave 14: the lane's take, NOTE: no note starts it) */

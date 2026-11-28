@@ -719,7 +719,9 @@ static void hold_screen_draw(void)
 {
     static uint32_t cache;
     uint32_t span = HOLD_CLEAR_MS, el = fm1_ms - ui.hold_t0;
-    const char *what = ui.msg + 11;                     /* (the question's action, after "HOLD SAVE: ") */
+    const char *what = ui.ask == ASK_BANK && ui.ask_arg == BANK_NEW_FULL ? "NEW: A-D ERASED, NO UNDO"   /* (28 Nov 2026: the
+                                                         * bar's 29 letters hold less) */
+                     : ui.msg + 11;                     /* (the question's action, after "HOLD SAVE: ") */
     uint16_t rc = ask_keeps ? C_WHITE : TE_RED;
     int32_t ratio = el >= span ? 1000 : (int32_t)(el * 1000u / span);
     int stops = ui.ask == ASK_UKIT && (ui.ask_arg & UK_ASK_STOP);   /* (Ben, 26 Nov 2026: a user kit while playing, ui_kit.c) */

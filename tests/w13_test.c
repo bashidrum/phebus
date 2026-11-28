@@ -205,17 +205,17 @@ static void lane_lights(void)
     w13_setup();
     song.sel = TRK_DRUM; studio_open(SC_DRUM); frames(2);
     stl_view = 1, stl_pg = 0; ui.force = 1; frames(3);
-    for (i = 0; i < 11u; i++)
-        ok &= led_lv[14u + PUNCH_BLACK[i]] != LL_OFF;
-    check(ok && bk_drawn == 0x7FFu, "the lane: its 11 black keys drawn (the repeats) and lit");
-    for (i = 0; i < 11u; i++) {
+    for (i = 0; i < 11u; i++)                       /* (Ben, 28 Nov 2026: "Remove it, SELECT does that job"; "Black keys 1-4
+                                                     * pick the page; it stays put": the page tiles, as many as the lane has) */
+        ok &= (led_lv[14u + PUNCH_BLACK[i]] == LL_OFF) == (i >= stl_pages() || i >= 4u);
+    check(ok, "the lane: black keys 1 to 4 its page tiles (lit), the other black keys not drawn, dark (SELECT picks the pad)");
+    for (i = 4; i < 11u; i++) {
         fm1_in.notes = 1u << PUNCH_BLACK[i]; frames(2);
-        ok &= led_lv[14u + PUNCH_BLACK[i]] == LL_LIT && (perf.held & (1u << lane_pad_of(i)));
+        ok &= led_lv[14u + PUNCH_BLACK[i]] == LL_OFF && !perf.held && stl_pg == 0u;
         if (i == 6u) { ui.force = 1; frame(); ppm("w13-lane-key"); }
         fm1_in.notes = 0; frames(2);
-        ok &= !perf.held;
     }
-    check(ok, "the lane: each black key held plays its repeat and lights; let go, off");
+    check(ok, "the lane: a black key past the page tiles held does nothing and stays dark");
     stl_view = 0; go_home(); frames(2);
 }
 static void perform_shot(void)

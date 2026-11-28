@@ -23,7 +23,7 @@ MIX = "MIX"
 STUT = "STUT"                                   # the STUTTER lane, the whole mix's too: after MIX, no divider
 B = [
     ("EDIT", "sound", [("OSC", "1 to 4"), ("FILT", "1 to 2")], [("SRC", "1 to 3"), ("FLTR", "1 to 2"), ("KIT FLT", "the kit's")],
-     "MASTER's pair only", "- CLEAR the voice (then hold SAVE)", "LEVEL", "synth: OSC the oscillator Type, FILT the filter TYPE"),
+     "MASTER's pair only", "- CLEAR the voice, again RESET it (then hold SAVE)", "LEVEL", "synth: OSC the oscillator Type, FILT the filter TYPE"),
     ("ENV", "envelopes", [("AMP", ""), ("FILT", "")], [("AMP", "1 to 2")],
      "on a synth sound page: MAP the envelope last shown (SEL the other): wiggle a knob; elsewhere MASTER's pair only",
      "- REMOVE this envelope's mappings here", "ENV LENGTH (drums: the decay)", "synth: nothing (no type)"),

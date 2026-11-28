@@ -97,6 +97,7 @@ static struct {
 
 static const page_t *cur_page(void) { return &PAGES[ui.page]; }
 enum { ASK_NONE, ASK_GO, ASK_UP, ASK_KIT, ASK_PADS, ASK_STORE, ASK_HALVE, ASK_CLEAR, ASK_UKIT, ASK_BANK };
+#define BANK_NEW_FULL 5u                               /* ASK_BANK's NEW with the bank full (bank_do: 5 % 3 = NEW) */
 static void ask_set(uint32_t kind, uint32_t arg, const char *what);   /* (ui_input.c, wave 8: the one confirm) */
 static int32_t accel(uint32_t role, int32_t s, int32_t range);   /* ui_input.c */
 static void layer_screen_draw(void);                            /* ui_layers.c */
@@ -242,6 +243,33 @@ static void step_clear(step_t *st)
 #define UNDO_KIT 0xF0u                                /* (wave 12, ui_kit.c) the kit and the locks */
 static void kit_undo_swap(void);
 static int kit_pc(uint32_t n);
+/* (28 Nov 2026) what RESET VOICE leaves as it is: the mix (LEVEL, PAN, MUTE, the voice's FILTER), the pattern's own
+ * parameters (STEPS, DIV, SWING, GATE) and the key (ROOT, SCALE, QUANT); the rest of the sound goes back to the voice's start */
+static int reset_keeps(uint32_t i)
+{
+    return i == P_LEVEL || i == P_PAN || i == P_MUTE || i == P_TFLT || (i >= P_SLEN && i <= P_SGATE) ||
+           (i >= P_ROOT && i <= P_QUANT);
+}
+static void undo_sound_swap(track_t *t)              /* (RESET VOICE's undo / redo; IRQ off) the sound and the one kept swap */
+{
+    uint32_t i, ti = trk_index(t) % NPART;
+    undo_snd_t *u = &undo.so;
+    uint8_t x, *a = (uint8_t *)&mxt[ti], *b = (uint8_t *)&u->mx;
+    locks_restore(t);                                 /* (a lock in force: its base first) */
+    sound_change(t);
+    panic_req |= (uint8_t)(1u << trk_index(t));
+    for (i = 0; i < P_COUNT; i++)
+        if (!reset_keeps(i)) {
+            int16_t v = t->p[i];
+            t->p[i] = u->p[i];
+            u->p[i] = v;
+        }
+    for (i = 0; i < __builtin_offsetof(mxt_t, l2ph); i++)   /* (the matrix as stored; the ISR's own LFO 2 state stays) */
+        x = a[i], a[i] = b[i], b[i] = x;
+    x = t->eng_req, t->eng_req = u->eng, u->eng = x;
+    x = t->preset, t->preset = u->preset, u->preset = x;
+    x = t->user, t->user = u->user, u->user = x;
+}
 /* undo / redo (EDIT + OCT- / OCT+): the marked pattern and the one now swap places */
 static int undo_swap(int redo)
 {
@@ -311,6 +339,8 @@ static int undo_swap(int redo)
             undo.fill[i] = f;
         }
     }
+    if (undo.snd && !is_drum(t))                      /* (RESET VOICE) its sound too */
+        undo_sound_swap(t);
     {
         uint32_t i;
         for (i = 0; i < NLOCK; i++) {                   /* (the locks in force follow at the next step: seq.c lock_step) */
@@ -462,10 +492,10 @@ static void go_home(void)
 /* LIVE: no factory sequence patterns. Loading a sound (factory or user preset) never
  * writes the sequencer: every pattern is the one the player records or enters. */
 
-/* the parts' sounds at power-on (engine, preset): bass, pad, lead */
-static const uint8_t TRK_DEF[NPART][2] = {{ENGI_ACID, ACID_INIT}, {ENGI_JUNO, JUNO_INIT}, {ENGI_PRISM, PRISM_INIT}};   /* (PHEBUS)
-                                                                 * INIT ACID (Ben, 21 Nov 2026, picker "ACID for bass"), INIT
-                                                                 * JUNO, INIT PLAITS: plain saws */
+/* the voices' sounds at power-on and NEW (engine, preset), 28 Nov 2026: chords, bass, lead. INIT JUNO, INIT ACID, INIT
+ * JUNO: plain saws, dry (trk_def_sound) */
+static const uint8_t TRK_DEF[NPART][2] = {{ENGI_JUNO, JUNO_INIT}, {ENGI_ACID, ACID_INIT}, {ENGI_JUNO, JUNO_INIT}};
+#define PAT_LEN_DEF 64u                                  /* (28 Nov 2026) a new pattern: 4 bars on every voice and the lane */
 static uint32_t trk_def_engine(uint32_t i) { return i < NPART ? TRK_DEF[i][0] : 0u; }
 
 static int seq_is_empty(const track_t *t) { return track_empty(t); }
@@ -480,6 +510,27 @@ static int param_kept(uint32_t i)
 {
     return i == P_LEVEL || i == P_PAN || i == P_MUTE || (i >= P_SLEN && i <= P_SGATE) ||
            (i >= P_ROOT && i <= P_QUANT) || i == P_CHORD || i == P_TFLT || i == P_STRUM || i == P_VLEAD;
+}
+
+/* a sound made dry: every FX slot OFF, no send (a voice's own start, an INIT preset) */
+static void sound_dry(track_t *t)
+{
+    uint32_t k;
+    for (k = 0; k < NXSLOT; k++)                       /* (wave 5) every FX slot OFF, no send */
+        xs_defaults(t->p, k, XT_OFF);
+    t->p[P_DIST] = t->p[P_CHOR] = t->p[P_DLY] = t->p[P_REV] = 0;
+}
+
+/* (28 Nov 2026) an engine's INIT preset (INIT ACID, INIT JUNO, INIT ELEMNT, INIT PLAITS: its plain start), else its first */
+static int preset_is_init(const char *n) { return n[0] == 'I' && n[1] == 'N' && n[2] == 'I' && n[3] == 'T' && n[4] == ' '; }
+static uint32_t eng_init_preset(uint32_t ei)
+{
+    const engine_t *e = ENGINES[ei % NENGINES];
+    uint32_t k;
+    for (k = 0; k < e->npresets; k++)
+        if (preset_is_init(e->presets[k].name))
+            return k;
+    return 0;
 }
 
 /* preset pi of the engine the track asked for: the whole sound (not the pattern parameters) */
@@ -525,26 +576,30 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     mx_clear_sound(trk_index(t));
     fx_from_legacy(t->p, 0);                         /* its sends (and DIST) as FX slots; its LFO > SHP, ENV > SHP */
     mx_from_legacy(trk_index(t), t->p, t->eng_req % NENGINES);   /* as grid cells */
+    if (preset_is_init(e->presets[pi].name))
+        sound_dry(t);                                /* (28 Nov 2026) an INIT loads dry; the other factory presets wet */
 }
 
 static void set_engine_of(track_t *t, uint32_t ei);
-/* (PHEBUS, 21 Nov 2026, Ben: "I don't like having fx on by default"; "just a plain sawtooth is fine for the bass, chords,
- * and lead") a part's power-on / TOOLS > NEW sound (TRK_DEF): a plain saw, dry (no DIST, chorus, delay or reverb send;
- * a factory preset loaded later still brings its own sends). Track 1 the bass: mono, an octave down on the keys;
- * track 2 the chords: polyphonic; track 3 the lead: mono */
+/* (PHEBUS: no effects by default, plain saws) a voice's own start (power-on, NEW, RESET VOICE; TRK_DEF), dry: no FX slot,
+ * no send, no arp, no chord (a factory preset loaded later still brings its own sends). 28 Nov 2026: voice 1 the chords and
+ * voice 3 the lead, INIT JUNO polyphonic; voice 2 the bass, INIT ACID as a plain, full bass: MONO, an octave down, the
+ * filter opened up (CUTOFF 100 of 127, about 1.5 kHz on the 303), RESO 0, no filter envelope, no drive */
 static void trk_def_sound(track_t *t, uint32_t i)
 {
     i %= NPART;
     set_engine_of(t, TRK_DEF[i][0]);
     apply_preset_to(t, TRK_DEF[i][1]);
-    {
-        uint32_t k;
-        for (k = 0; k < NXSLOT; k++)                   /* (wave 5) every FX slot OFF, no send */
-            xs_defaults(t->p, k, XT_OFF);
+    sound_dry(t);
+    t->p[P_VOICE] = i == 1u ? V_MONO : V_POLY;
+    t->p[P_TRANS] = i == 1u ? -12 : 0;
+    t->p[P_CHORD] = 0;
+    if (i == 1u) {
+        t->p[P_FCUT] = 100;
+        t->p[P_FRES] = 0;
+        t->p[P_ED_FLT] = 0;
+        t->p[P_FDRV] = 0;
     }
-    t->p[P_DIST] = t->p[P_CHOR] = t->p[P_DLY] = t->p[P_REV] = 0;
-    t->p[P_VOICE] = i == 1u ? V_POLY : V_LEGATO;
-    t->p[P_TRANS] = i == 0u ? -12 : 0;
 }
 
 /* the engine's defaults and its first preset. With the audio IRQ off: the ISR sees the old engine with
@@ -574,6 +629,7 @@ static void track_defaults(track_t *t)
     for (i = 0; i < P_COUNT; i++)                     /* (wave 4: the ids after P_E7 too) */
         if (i < P_E0 || i > P_E7)
             t->p[i] = TP[i].def;
+    t->p[P_SLEN] = PAT_LEN_DEF;                       /* (4 bars; TP's 16 stays what old formats' conversions fill in) */
     if (trk_index(t) < NPART) {                       /* (wave 5) no matrix cell, no Spice */
         mx_clear_sound(trk_index(t));
         mxt[trk_index(t)].spice = mxt[trk_index(t)].dice = 0;

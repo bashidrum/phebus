@@ -238,7 +238,9 @@ static struct {
     uint8_t seq16;                /* a 1/2 or 1/1 pad: the replay's span in 1/16s */
     volatile uint8_t full;        /* a recorded pad found the lane full (the UI says so once) */
     uint8_t rmark;                /* a recording pass began: its first span marks the lane's undo */
-    volatile uint8_t lkeys;       /* (wave 13) the lane's black keys held that play PF_LSTUT (a bit a length code) */
+    volatile uint8_t pchg;        /* (28 Nov 2026) other steps came in (CHAIN, a pattern picked or loaded: project.c proj_apply,
+                                   * chain_go): the UI ends its holds on steps (ui_stut.c pat_hold_end). (The byte the lane's
+                                   * old black keys had) */
     uint8_t lso;                  /* .. recording: the length its open span plays */
     int32_t thr[2];               /* the throws: the reverb's and the delay's send asked for, Q15 */
     int32_t fb;                   /* ECHO: the delay's feedback at least (fx.c), G_DFDBK * 230 scale */
@@ -285,56 +287,6 @@ static void perf_release(uint32_t p)
 {
     if (p < PF_NPAD)
         perf.held &= ~PFB(p);
-}
-/* (wave 13) the lane's black keys (seq.c key_down with the STUTTER lane shown): 0..4 the 1/1 .. 1/16 pads, 5..10 PF_LSTUT at
- * its lengths (LST_*); the last pressed plays, and let go it falls back to another still held */
-static uint32_t lane_pad_of(uint32_t bi) { static const uint8_t P[5] = {PF_S1, PF_S2, PF_S4, PF_S8, PF_S16}; return bi < 5u ? P[bi] : PF_LSTUT; }
-static void perf_lane_press(uint32_t bi, uint32_t latch)
-{
-    uint32_t c = bi - 5u;
-    if (bi < 5u) {
-        perf_press(lane_pad_of(bi), latch);
-        return;
-    }
-    if (c >= LST_N)
-        return;
-    if (((perf.held | perf.lat) >> PF_LSTUT) & 1u && perf.par[PF_LSTUT][0] != (int8_t)c && !latch) {
-        perf.par[PF_LSTUT][0] = (int8_t)c;  /* (another length while one plays: it takes over, a new span) */
-        perf.knv[PF_LSTUT] = (int8_t)c;
-        perf.kn[PF_LSTUT] = 1;
-        perf.lkeys |= (uint8_t)(1u << c);
-        perf.held |= PFB(PF_LSTUT);
-        perf.rsplit |= PFB(PF_LSTUT);
-        return;
-    }
-    perf.par[PF_LSTUT][0] = (int8_t)c;
-    perf_press(PF_LSTUT, latch);
-    perf.knv[PF_LSTUT] = (int8_t)c;
-    perf.kn[PF_LSTUT] = 1;
-    if (perf.held & PFB(PF_LSTUT))
-        perf.lkeys |= (uint8_t)(1u << c);
-}
-static void perf_lane_release(uint32_t bi)
-{
-    uint32_t c = bi - 5u, i;
-    if (bi < 5u) {
-        perf_release(lane_pad_of(bi));
-        return;
-    }
-    if (c >= LST_N)
-        return;
-    perf.lkeys &= (uint8_t)~(1u << c);
-    if (!perf.lkeys) {
-        perf_release(PF_LSTUT);
-        return;
-    }
-    if (perf.par[PF_LSTUT][0] == (int8_t)c) {         /* (the one playing let go, another still held: that one) */
-        for (i = 0; i < LST_N && !((perf.lkeys >> i) & 1u); i++)
-            ;
-        perf.par[PF_LSTUT][0] = (int8_t)i;
-        perf.knv[PF_LSTUT] = (int8_t)i;
-        perf.rsplit |= PFB(PF_LSTUT);
-    }
 }
 static void perf_latch_held(void) { perf.lat |= perf.held; }   /* OCT+ with pads held (UI) */
 static void perf_unlatch(void) { perf.lat = 0; }                /* OCT-: every latch off (UI); STOP */
@@ -1019,17 +971,6 @@ static uint32_t punch_key_of_fx(uint32_t fx)          /* a pad -> its key (the l
         return PUNCH_BLACK[fx - 16u];
     return PUNCH_BLACK[5u + (uint32_t)clamp(perf.par[PF_LSTUT][0], 0, (int32_t)LST_N - 1)];   /* (the lane's: its key there) */
 }
-/* (wave 13) the lane's black key i (0..10) -> the pad it plays, and the lane's keys lit by the pads playing */
-static uint32_t lane_keys_lit(void)
-{
-    uint32_t on = perf.held | perf.lat, m = 0, i;
-    for (i = 0; i < 5u; i++)
-        if ((on >> lane_pad_of(i)) & 1u)
-            m |= 1u << PUNCH_BLACK[i];
-    if ((on >> PF_LSTUT) & 1u)
-        m |= 1u << PUNCH_BLACK[5u + (uint32_t)clamp(perf.par[PF_LSTUT][0], 0, (int32_t)LST_N - 1)];
-    return m;
-}
 /* (wave 13) a saved lane of waves 6 to 12 (22 pads, another numbering): each span onto the pad it is now, where one is honest
  * (LP -> SWEEP DOWN, HP -> SWEEP UP, KILL DRUMS -> SH+CL (the drum mute that leaves least), KILL BASS -> the voice its knob
  * picked (V1 to start), FLNG -> JET, 1/32 8T 16T -> the lane's repeats at that length, the rest as they were); GATE, DROP and
@@ -1064,4 +1005,297 @@ static uint32_t pev_convert_old(pev_t *ev)
         e->fx = (uint8_t)(((uint32_t)p + 1u) | (kn ? ((kn - 1u) << 5 | 0x80u) : 0u));
     }
     return dropped;
+}
+
+/* ---- (PHEBUS, Ben 28 Nov 2026: "a selector similar to the drums that you could then add in step by step") the STUTTER lane's
+ * moves by pad: what FX > STUT edits (ui_stut.c), on the spans a take records (stl.ev) and an old lane's lit steps */
+/* ---- the pads SELECT picks: the 27 on the keys, then PF_LSTUT at each of its lengths ---- */
+#define STL_NE (PF_NKEY + LST_N)
+static uint32_t ste_pad(uint32_t i) { return i < PF_NKEY ? i : PF_LSTUT; }
+static int ste_is(const pev_t *e, uint32_t i)           /* a span is pad i's */
+{
+    uint32_t p = (e->fx & 31u) - 1u;
+    if (!e->fx)
+        return 0;
+    return i < PF_NKEY ? p == i : p == PF_LSTUT && e->kv == (int8_t)(i - PF_NKEY);
+}
+static uint32_t ste_of(const pev_t *e)                  /* a span -> its pad here (STL_NE: none) */
+{
+    uint32_t p = (e->fx & 31u) - 1u;
+    if (!e->fx || p >= PF_NPAD)
+        return STL_NE;
+    return p < PF_NKEY ? p : PF_NKEY + (uint32_t)clamp(e->kv, 0, (int32_t)LST_N - 1);
+}
+static uint32_t ste_of_code(uint32_t c)                 /* an old lit step's length (stl_code) -> its pad */
+{
+    static const uint8_t M[6] = {PF_S4, PF_S8, PF_S16, PF_NKEY + 5u, PF_S2, PF_S1};
+    return M[c % 6u];
+}
+/* the knob a move's amount turns, the pad's own as PERFORM names it: AMOUNT where it has one, TAPE STOP its TIME, the sweeps
+ * their RANGE (never a LENGTH beside the move's own LEN); -1 none (the replays, the mutes, the lane's repeats: their knob is
+ * their length). A recorded move that kept another knob (the one turned while it played) plays it on; its amount edited, the
+ * amount takes that knob's place */
+static int32_t ste_knob(uint32_t i, const pev_t *e)
+{
+    static const int8_t K[PF_NKEY] = {-1, -1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,   /* the white keys */
+                                      -1, -1, -1, -1, -1, -1, -1, 3, 0, 2, 2};             /* the black row */
+    (void)e;
+    return i < PF_NKEY ? K[i] : -1;
+}
+
+/* ---- the steps of a pad as a mask (bit s: the lane's step s), and back ---- */
+static uint32_t stl_L(void) { return stl.len ? stl.len : 16u; }
+static uint64_t stl_full(uint32_t L) { return L >= 64u ? ~(uint64_t)0 : ((uint64_t)1 << L) - 1u; }
+static int pev_covers(const pev_t *e, uint32_t s)       /* the span plays at the lane's step s */
+{
+    uint32_t L = stl_L(), ln = e->len < L ? e->len : L;
+    return e->fx && e->st < L && s < L && (s + L - e->st) % L < ln;
+}
+static uint64_t ste_mask(uint32_t i)                    /* the steps pad i's spans cover */
+{
+    uint32_t L = stl_L(), j, k;
+    uint64_t m = 0;
+    for (j = 0; j < PEV_N; j++) {
+        const pev_t *e = &stl.ev[j];
+        if (!ste_is(e, i) || e->st >= L)
+            continue;
+        for (k = 0; k < e->len && k < L; k++)
+            m |= (uint64_t)1 << ((e->st + k) % L);
+    }
+    return m;
+}
+static uint64_t ste_lit(uint32_t i)                     /* its old lit steps (a lane saved before the spans) */
+{
+    uint32_t L = stl_L(), s;
+    uint64_t m = 0;
+    for (s = 0; s < L; s++)
+        if (stl_lit(s) && ste_of_code(stl_code(s)) == i)
+            m |= (uint64_t)1 << s;
+    return m;
+}
+static int bit64(uint64_t m, uint32_t s) { return (int)((m >> (s & 63u)) & 1u); }
+/* the runs of m, round the lane's end (a run over the loop's seam is one: it plays on through it): *st, *ln; how many */
+static uint32_t ste_runs(uint64_t m, uint32_t L, uint8_t *st, uint8_t *ln)
+{
+    uint32_t z, j, n = 0, prev = 0;
+    m &= stl_full(L);
+    if (!m)
+        return 0;
+    if (m == stl_full(L)) {
+        st[0] = 0, ln[0] = (uint8_t)L;
+        return 1;
+    }
+    for (z = 0; bit64(m, z); z++)                       /* (a step none covers: the scan starts after it) */
+        ;
+    for (j = 1; j <= L; j++) {
+        uint32_t s = (z + j) % L, b = (uint32_t)bit64(m, s);
+        if (b && !prev)
+            st[n] = (uint8_t)s, ln[n++] = 1;
+        else if (b)
+            ln[n - 1u]++;
+        prev = b;
+    }
+    return n;
+}
+static uint64_t ste_run_at(uint64_t m, uint32_t s)      /* the run of m that step s is in (0: none) */
+{
+    uint8_t st[32], ln[32];
+    uint32_t L = stl_L(), n = ste_runs(m, L, st, ln), r, k;
+    uint64_t o = 0;
+    for (r = 0; r < n; r++)
+        if ((s + L - st[r]) % L < ln[r]) {
+            for (k = 0; k < ln[r]; k++)
+                o |= (uint64_t)1 << ((st[r] + k) % L);
+            break;
+        }
+    return o;
+}
+/* pad i's spans become m's runs, each one span (neighbours joined, a gap split), each keeping the knob of the span it began
+ * in (else of one it overlaps); 0: not room (LANE FULL), nothing changed */
+static int ste_put(uint32_t i, uint64_t m)
+{
+    uint8_t st[32], ln[32], oi[PEV_N];
+    pev_t old[PEV_N];
+    uint32_t L = stl_L(), n = ste_runs(m, L, st, ln), nold = 0, nfree = 0, j, r;
+    fm1_irq_off();                                      /* (the audio ISR reads them, perf_block, and a take writes them,
+                                                         * perf_rec_put: counted and written in one go) */
+    for (j = 0; j < PEV_N; j++) {
+        if (ste_is(&stl.ev[j], i))
+            oi[nold] = (uint8_t)j, old[nold++] = stl.ev[j];
+        else if (!stl.ev[j].fx)
+            nfree++;
+    }
+    if (n > nold + nfree) {
+        fm1_irq_on();
+        return 0;
+    }
+    for (j = 0; j < nold; j++)
+        stl.ev[oi[j]].fx = 0;
+    for (r = 0; r < n; r++) {
+        pev_t e = {(uint8_t)(ste_pad(i) + 1u), st[r], ln[r], 0};
+        const pev_t *o = 0;
+        uint32_t q, k;
+        if (i >= PF_NKEY) {                             /* (the lane's repeat: its length its knob) */
+            e.fx |= 0x80u;
+            e.kv = (int8_t)(i - PF_NKEY);
+        } else {
+            for (j = 0; j < nold && !o; j++)
+                if (pev_covers(&old[j], st[r]))
+                    o = &old[j];
+            for (j = 0; j < nold && !o; j++)
+                for (k = 0; k < ln[r] && !o; k++)
+                    if (pev_covers(&old[j], (st[r] + k) % L))
+                        o = &old[j];
+            if (o && (o->fx & 0x80u)) {
+                e.fx |= (uint8_t)(o->fx & 0xE0u), e.kv = o->kv;
+            } else if (!o && ste_knob(i, 0) >= 0) {     /* (a new move: the amount for new steps, the pad's PERFORM knob now) */
+                e.fx |= (uint8_t)((uint32_t)ste_knob(i, 0) << 5 | 0x80u);
+                e.kv = perf.par[ste_pad(i)][ste_knob(i, 0)];
+            }
+        }
+        for (q = 0; q < PEV_N && stl.ev[q].fx; q++)
+            ;
+        stl.ev[q].st = e.st, stl.ev[q].len = e.len, stl.ev[q].kv = e.kv;
+        stl.ev[q].fx = e.fx;
+    }
+    fm1_irq_on();
+    return 1;
+}
+static void stl_put_step(uint32_t s, int32_t code)      /* an old lit step: code < 0 off (bytes: the ISR reads them whole) */
+{
+    if (code < 0) {
+        stl.on[s >> 3] &= (uint8_t)~(1u << (s & 7u));
+    } else {                                            /* (its length first, then lit) */
+        stl.lc[s >> 2] = (uint8_t)((stl.lc[s >> 2] & ~(3u << 2u * (s & 3u))) | ((uint32_t)code & 3u) << 2u * (s & 3u));
+        stl.lx[s >> 3] = (uint8_t)((stl.lx[s >> 3] & ~(1u << (s & 7u))) | ((uint32_t)code >> 2 & 1u) << (s & 7u));
+        stl.on[s >> 3] |= (uint8_t)(1u << (s & 7u));
+    }
+}
+static void stl_unlit(uint64_t m)                       /* old lit steps off */
+{
+    uint32_t s;
+    for (s = 0; s < 64u; s++)
+        if (bit64(m, s))
+            stl_put_step(s, -1);
+}
+/* an old lit run of pad i that step s is in, or is next to (each side), made one of its spans: the bits it adds */
+static uint64_t ste_adopt_near(uint32_t i, uint32_t s, int with_s)
+{
+    uint32_t L = stl_L();
+    uint64_t lm = ste_lit(i), a = 0;
+    if (!lm)
+        return 0;
+    if (with_s)
+        a |= ste_run_at(lm, s);
+    if (L > 1u) {
+        a |= ste_run_at(lm, (s + L - 1u) % L);
+        a |= ste_run_at(lm, (s + 1u) % L);
+    }
+    return a;
+}
+
+static int ste_on(uint32_t i, uint32_t s)               /* pad i over step s (an old lit run beside it joins); 0: LANE FULL */
+{
+    uint64_t a = ste_adopt_near(i, s, 0);
+    if (!ste_put(i, ste_mask(i) | a | (uint64_t)1 << s))
+        return 0;
+    stl_unlit(a);
+    return 1;
+}
+static int ste_off(uint32_t i, uint32_t s)              /* .. off over step s (a move's middle: split); 0: LANE FULL */
+{
+    uint64_t sm = ste_mask(i);
+    if (bit64(ste_lit(i), s))
+        stl_put_step(s, -1);
+    return !bit64(sm, s) || ste_put(i, sm & ~((uint64_t)1 << s));
+}
+static int ste_lit_any(void)
+{
+    uint32_t s;
+    for (s = 0; s < stl_L(); s++)
+        if (stl_lit(s))
+            return 1;
+    return 0;
+}
+static int ste_has(uint32_t i, uint32_t s) { return bit64(ste_mask(i) | ste_lit(i), s); }
+static int ste_adopt(uint32_t i, uint32_t s)            /* a knob on an old lit step: its run a span first; 0: LANE FULL */
+{
+    uint64_t a = bit64(ste_lit(i), s) ? ste_adopt_near(i, s, 1) : 0;
+    if (!a)
+        return 1;
+    if (!ste_put(i, ste_mask(i) | a))
+        return 0;
+    stl_unlit(a);
+    return 1;
+}
+static pev_t *ste_span_at(uint32_t i, uint32_t s)       /* pad i's span over step s */
+{
+    uint32_t j;
+    for (j = 0; j < PEV_N; j++)
+        if (ste_is(&stl.ev[j], i) && pev_covers(&stl.ev[j], s))
+            return &stl.ev[j];
+    return 0;
+}
+static int ste_len_turn(uint32_t i, uint32_t s, int32_t d)   /* KNOB 1 with step s held: its move a step longer / shorter
+                                                         * (from its first step; on round the lane's end); 0: LANE FULL */
+{
+    uint32_t L = stl_L(), n, a, k;
+    uint64_t sm, run, m;
+    uint8_t st[32], ln[32];
+    if (!ste_adopt(i, s))
+        return 0;
+    sm = ste_mask(i), run = ste_run_at(sm, s);
+    if (!run)
+        return 1;
+    ste_runs(run, L, st, ln);
+    a = st[0], n = ln[0];
+    m = sm & ~run;
+    n = (uint32_t)clamp((int32_t)n + (d > 0 ? 1 : -1), 1, (int32_t)L);
+    for (k = 0; k < n; k++)
+        m |= (uint64_t)1 << ((a + k) % L);
+    return ste_put(i, m);
+}
+/* KNOB 2 with step s held: its move's amount dx further (the knob ste_knob names; stored with the move). -1: the pad has no
+ * amount; 0: LANE FULL; 1: done */
+static int32_t ste_amt_of(uint32_t i, const pev_t *e)  /* a move's amount now: its own, else the pad's live knob (PERFORM's) */
+{
+    int32_t k = ste_knob(i, e);
+    if (k < 0)
+        return 0;
+    return e && (e->fx & 0x80u) && (uint32_t)((e->fx >> 5) & 3u) == (uint32_t)k ? e->kv : perf.par[ste_pad(i)][k];
+}
+static int ste_amt_step(uint32_t i, uint32_t s, int32_t dx)
+{
+    pev_t *e;
+    int32_t k, x;
+    const pk_t *kd;
+    if (!ste_adopt(i, s))
+        return 0;
+    if (!(e = ste_span_at(i, s)))
+        return 1;
+    if ((k = ste_knob(i, e)) < 0)
+        return -1;
+    kd = &PFD[ste_pad(i)].k[k];
+    x = ste_amt_of(i, e) + dx;
+    fm1_irq_off();
+    e->kv = (int8_t)clamp(x, kd->lo, kd->hi);
+    e->fx = (uint8_t)((e->fx & 31u) | (uint32_t)k << 5 | 0x80u);
+    fm1_irq_on();
+    return 1;
+}
+static uint32_t pev_count(void)                         /* the moves (spans) in the lane: of PEV_N */
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < PEV_N; i++)
+        n += stl.ev[i].fx != 0u;
+    return n;
+}
+/* (HOME's PERFORM zone, ui_op.c) the pad of the first move over step s, + 1; 0: none */
+static uint32_t stl_any_at(uint32_t s)
+{
+    uint32_t j;
+    for (j = 0; j < PEV_N; j++)
+        if (pev_covers(&stl.ev[j], s) && ste_of(&stl.ev[j]) < STL_NE)
+            return ste_of(&stl.ev[j]) + 1u;
+    return s < stl.len && stl_lit(s) ? ste_of_code(stl_code(s)) + 1u : 0u;
 }

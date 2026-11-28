@@ -30,15 +30,23 @@ static uint8_t led_ctx;                                 /* the hold the lights s
 enum { HC_NONE, HC_ASK, HC_STEP, HC_KEY, HC_OCTDN, HC_OCTUP, HC_LY0 };   /* HC_LY0 + LY_*: a layer held (or kept open) */
 _Static_assert(HC_LY0 == HC_LY(0) && HC_STEP == HC_STEPS, "HC_LY, HC_STEPS (ui_layers.c) are these");
 static uint32_t black_keys(void);
+/* (28 Nov 2026) the page tiles of the GRID, the drum screen and the STUTTER lane: black keys 1 to 4, as many as the
+ * pattern (the lane) has bars, as key bits (0: not drawn) */
+static uint32_t page_n(void) { return kb_grid && stl_shown() ? stl_pages() : sg_pages_live() ? sg_npages(TSEL) : 0u; }
+static uint32_t page_keys(void)
+{
+    uint32_t j, m = 0, n = page_n();
+    for (j = 0; j < n && j < 4u; j++)
+        m |= 1u << PUNCH_BLACK[j];
+    return m;
+}
 /* (Ben: black keys "Only live when drawn") the black keys with no job here: the GRID, the drum voice's sounds (not CHROMATIC),
  * a chord mode where the modifiers are not drawn */
 static int key_strip_on(void);
 static uint32_t keys_dead(void)
 {
-    if (kb_grid && stl_shown())                         /* (wave 13) the STUTTER lane: its black keys repeat (drawn) */
-        return 0u;
     return kb_grid || (is_drum(TSEL) && drum_keys != DK_CHROM) || (TSEL->p[P_CHORD] && !key_strip_on() && !is_drum(TSEL))
-               ? black_keys() : 0u;
+               ? black_keys() & ~page_keys() : 0u;
 }
 static uint32_t hold_ctx(void)
 {
@@ -99,13 +107,13 @@ static int combo_live(uint32_t h, uint32_t c)
         return c == B_SAVE;
     case HC_STEP:                                       /* a step: the page buttons its locks are made from, SEL, OCT- erases;
                                                          * the other steps (held together, one lock for all) */
-        if (stl_shown()) {                              /* (wave 14) a lane step: OCT- erases its pads, the other steps of the
-                                                         * page join the hold (KNOB 1: their length), the black keys stay
-                                                         * the stutters; no page button (none has a lock here) */
+        if (stl_shown()) {                              /* a lane step: OCT- erases its move, the other steps of the page
+                                                         * join the hold; no page button (none has a lock here), no black key
+                                                         * (Ben, 28 Nov 2026: the lane's black keys removed, SELECT picks) */
             if (c < 14u)
                 return c == B_OCTDN;
             if (w < 0)
-                return bi >= 0 && bi < 11;
+                return 0;
             return stl_pg * 16u + (uint32_t)w < stl.len && !((stl_held >> w) & 1u);
         }
         if (c < 14u)                                    /* (a page button or SEL: only if there is another page to show) */
@@ -115,11 +123,7 @@ static int combo_live(uint32_t h, uint32_t c)
     case HC_KEY:                                        /* a note or a drum sound held: OCT- erases it from the pattern */
         return c == B_OCTDN;
     case HC_OCTDN:
-    case HC_OCTUP:                                      /* the other: octave 0 (wave 12: no ghost / hard hits on the keys);
-                                                         * (wave 13, lit since wave 14) OCT+ held on the STUTTER lane: its
-                                                         * black keys latch their stutter */
-        if (h == HC_OCTUP && kb_grid && stl_shown() && c >= 14u && bi >= 0 && bi < 11)
-            return 1;
+    case HC_OCTUP:                                      /* the other: octave 0 (wave 12: no ghost / hard hits on the keys) */
         return c == (h == HC_OCTDN ? B_OCTUP : B_OCTDN);
     case HC_LY0 + LY_FX:                                /* PERFORM: the pads; OCT+ latches the held ones, OCT- lets latches go */
         if (c == B_OCTUP)
@@ -219,6 +223,21 @@ static uint32_t black_keys(void)
         m |= 1u << PUNCH_BLACK[i];
     return m;
 }
+/* (28 Nov 2026) the page tiles' lights: each bar there glows, the one in view lit, the one the playhead is on (not in view)
+ * blinks */
+static void pg_tiles_lit(uint32_t view, uint32_t php, uint32_t quiet, uint32_t blink)
+{
+    uint32_t i, n = page_n();
+    for (i = 0; i < n && i < 4u; i++) {
+        uint32_t key = 14u + PUNCH_BLACK[i];
+        if (i == view)
+            ll_set(key, LL_LIT, LK_STATE);
+        else if (i == php && !quiet)
+            ll_set(key, blink ? LL_LIT : LL_GLOW, LK_MOTION);
+        else
+            ll_set(key, LL_GLOW, LK_STATE);
+    }
+}
 static void ui_leds(void)
 {
     uint8_t nl[FM1_NCOL] = {0}, dl[FM1_NCOL] = {0}, bl[FM1_NCOL] = {0};
@@ -282,9 +301,8 @@ static void ui_leds(void)
             uint32_t a = stl_keys_lit(0), b = stl_keys_lit(1);
             ll_keys(a & b, LL_LIT, LK_STATE);
             ll_keys((a ^ b) & (blink ? b : a), LL_LIT, LK_MOTION);
-            ll_keys(fm1_in.notes, LL_LIT, LK_STATE);
-            ll_keys(bk, LL_GLOW, LK_HINT);              /* (wave 13) its black keys: the repeats, drawn in the strip; the ones */
-            ll_keys(lane_keys_lit(), LL_LIT, LK_STATE); /* playing lit */
+            pg_tiles_lit(stl_pg, song.playing ? stl_pos / 16u : 0xFFu, quiet, blink);
+            ll_keys(fm1_in.notes & ~dead, LL_LIT, LK_STATE);   /* (its other black keys: dark, no job here) */
         } else if (kb_grid) {                           /* the steps; the play head blinks over them (MOTION) */
             const track_t *t = TSEL;
             uint32_t i, len = trk_len(t), b0 = sg_page() * 16u, ph = song.playing ? t->seq_idx : 0xFFFFu;
@@ -300,6 +318,7 @@ static void ui_leds(void)
                 if ((sg_held >> i) & 1u)
                     ll_set(key, LL_LIT, LK_STATE);
             }
+            pg_tiles_lit(sg_page(), song.playing ? t->seq_idx % len / 16u : 0xFFu, quiet, blink);
             ll_keys(fm1_in.notes & ~dead, LL_LIT, LK_STATE);
         } else {
             keys = fm1_in.notes & ~dead;

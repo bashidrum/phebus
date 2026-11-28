@@ -34,6 +34,9 @@
 #include "fm1_lcd_hw.h"
 #include "felucca_tables.h"
 
+/* (image size) str_cpy is called from a few hundred places, most of them the screens: one copy, not one inlined at each
+ * (about 11 KB on the rv32 stand-in compile) */
+static void str_cpy(char *d, const char *s, unsigned max) __attribute__((noinline));
 #include "libc.c"
 #include "lcd.c"
 #include "gfx.c"

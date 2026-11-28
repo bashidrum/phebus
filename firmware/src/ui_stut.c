@@ -1,45 +1,88 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The STUTTER lane on the GRID (PHEBUS, 21 Nov 2026, Ben: "would be cool if there was a stutter sequencer tbh where you
- * could set the length of the stutter pattern and then turn stutter on my step?"; picker: length "Per step", a step
- * repeats "The whole mix"). Included by ui_studio.c after ui_grid.c; the lane itself and its sound: punch.c stl_*.
- * (wave 14) FX's last category, STUT, after MIX: tag MIX, white and grey, whichever voice is selected. It is not a voice
- * (ALGORITHM picks 1, 2, 3, DRUM only, and the lane stays on screen).
- *   tap a step       an unlit one lights with the length for new steps; a lit one goes when its key comes up (unless
- *                    KNOB 1 turned meanwhile)
- *   hold a step      KNOB 1: that step's length (1/1 1/2 1/4 1/8 1/16 1/32; right: shorter), the steps held together
- *   KNOB 1           the length for new steps (1/4 to start); KNOB 2 the lane ON / OFF (its steps kept); KNOB 4 its
- *                    length, 1..64 steps, looping by itself under the tracks
- *   OCT- / OCT+      the page of steps before / after (wave 13: the black keys are hand-played stutters)
- * (wave 6, Ben: "Keep, and record played FX into it") the PERFORM pads played while the sequencer records land here as
- * spans of steps (punch.c stl.ev), drawn under the steps, each named; they play with the pattern while the lane is ON.
- *   hold a step + OCT-   the recorded pads over that step go
- *   KNOB 3               PADS: how many are recorded; turned, it asks to clear them all (wave 8: hold REC, the ring)
- * A lit step under the playhead: the mix repeats the span just played at the step's length (steps in a row with the
- * same length: one loop); 1/2 and 1/1: the sequencer replays the half bar / bar before instead (punch.c rep_*); FX held
- * + a key comes first. Saved with the project and each section (project.c stl_put). */
-/* the lengths by code (punch.c stl_code: 4 and 5 the sequencer's replay), and in the knobs' order, longest first: KNOB 1
- * turned right goes shorter (as before), left longer (Ben, 21 Nov 2026: "1/4 is preferably ... 1/2 would even be nice to
- * play with ... we may as well go the full 1/1"; picker "Replay the steps": 1/4 the default) */
-static const char *const STL_LEN[6] = {"1/4", "1/8", "1/16", "1/32", "1/2", "1/1"};
-static const uint8_t STL_BY_LEN[6] = {5, 4, 0, 1, 2, 3}, STL_RANK[6] = {2, 3, 4, 5, 1, 0};
-static uint8_t stl_new = 0;                             /* the length a new step takes: 1/4 */
-static uint32_t stl_turn(uint32_t code, int32_t s)      /* a length one longer (s < 0) or shorter */
-{
-    return STL_BY_LEN[clamp((int32_t)STL_RANK[code % 6u] + (s > 0 ? 1 : -1), 0, 5)];
-}
+/* The STUTTER lane, FX's last category STUT, after MIX: tag MIX, white and grey, whichever voice is selected. It is not a
+ * voice (ALGORITHM picks 1, 2, 3, DRUM only, and the lane stays on screen). Included by ui_studio.c after ui_grid.c; the
+ * lane itself and its sound: punch.c stl_*, perf_block.
+ * The PERFORM pads sequenced step by step (Ben, 28 Nov 2026: "would work if it had a selector similar to the drums that you
+ * could then add in step by step?"; reading confirmed "Yes, exactly that"), the drum screen's way:
+ *   SELECT           the pad, in the PERFORM grid's order (the 16 white keys column by column, then the black row), then
+ *                    the lane's own repeats (1/4T 1/8T 1/16T 1/8D 1/16D 1/32); named in the header's chip and the caption
+ *   the white keys   the pad's steps on the page shown (16 a page, a page a bar): lit = the pad plays over that step
+ *   tap a step       unlit: it lights (joined to a lit neighbour of the same pad: one move); lit: it goes when its key
+ *                    comes up (unless a knob turned meanwhile; a step out of the middle of a move splits it in two)
+ *   hold a step      KNOB 1 LEN: its move's length in steps (from the move's first step), KNOB 2 its amount (the pad's
+ *                    one knob, named as PERFORM names it: AMOUNT where the pad has one, TIME on STOP, RANGE on the sweeps;
+ *                    none on the replays, mutes and the lane's repeats); + OCT- the pad's move over it goes
+ *   KNOB 1           the amount new steps take: the pad's own PERFORM knob (Ben, 28 Nov 2026: "AMOUNT for new steps");
+ *                    KNOB 2 the lane ON / OFF (its moves kept); KNOB 3 PADS: how many moves of 31 (turned, it asks to clear
+ *                    them all: hold SAVE, the ring); KNOB 4 its length, 1..64 steps, looping by itself under the tracks
+ *   OCT- / OCT+      the page of steps before / after (stl_page_set)
+ *   black keys 1..4  the page, bar 1 to 4, as on the GRID (Ben, 28 Nov 2026: "Black keys 1-4 pick the page; it stays put"),
+ *                    drawn as the drum screen's 1 to 4 tiles; the other black keys have no job here (Ben, 28 Nov 2026:
+ *                    "Remove it, SELECT does that job")
+ * A move is a span of the lane's steps (punch.c pev_t, stl.ev: 31 of them, saved with each pattern): each costs one; a 32nd:
+ * LANE FULL. The PERFORM pads played while the sequencer records land in the same spans, under their pad.
+ * Lanes saved before this keep their lit steps (stl.on / lc / lx) and play them as they always did; each length shows as
+ * its pad (1/4 1/8 1/16 as REPEAT's, 1/1 1/2 as the replays, 1/32 as the lane's), costs none of the 31, goes with a tap
+ * or OCT-, and becomes a move (a span) when a neighbour joins it or a knob edits it. Saved with the project and each
+ * section (project.c stl_put). */
+static uint8_t stl_sel0;                                /* the pad SELECT picked, counted from 1/4 (zero at power-on: 1/4;
+                                                         * kept in .bss, as the byte it replaces) */
+static uint32_t stl_sel(void) { return (stl_sel0 + PF_S4) % STL_NE; }
+static void stl_sel_put(uint32_t i) { stl_sel0 = (uint8_t)((i % STL_NE + STL_NE - PF_S4) % STL_NE); }
 static uint16_t stl_held, stl_pend;                     /* white keys held; of those, lit steps that go when let go */
-static uint16_t stl_fresh;                              /* (wave 6) of those, steps this press lit (OCT- to erase pads: unlit again) */
+static uint16_t stl_fresh;                              /* of those, steps this press lit (OCT- to erase: unlit again) */
 static uint8_t stl_pg;                                  /* the page of steps shown */
 static uint32_t stl_sess;                               /* the undo session (one hold, or one knob's turns) */
 _Static_assert(sizeof stl <= sizeof undo.st, "the lane fits the undo's room");
+static uint16_t pf_col(uint32_t p);                     /* (ui_perf.c) */
+static void pf_knob_fmt(uint32_t p, uint32_t k, int32_t x, char *v, int32_t *ratio);
+static uint16_t te_dim_of(uint16_t c);                  /* (ui_op.c) */
+static const char *ste_short(uint32_t i) { return i < PF_NKEY ? PFD[i].pad : LST_NAME[(i - PF_NKEY) % LST_N]; }
 
-static int stl_shown(void) { return stl_view && on_drum_page(); }   /* (wave 14: whichever voice is selected) */
+static void ste_name(uint32_t i, char *t, uint32_t n)   /* its name in words, as PERFORM's caption */
+{
+    if (i < PF_NKEY) {
+        str_cpy(t, PFD[i].name, n);
+    } else {
+        str_cpy(t, LST_NAME[(i - PF_NKEY) % LST_N], n);
+        str_cpy(t + str_len(t), " REPEAT", n - str_len(t));
+    }
+}
+static uint16_t ste_col(uint32_t i) { return pf_col(ste_pad(i)); }   /* a mute its voice's colour, an effect white */
+static uint16_t ste_fill(uint32_t i)                    /* a move's fill: an effect light grey, a mute its voice's colour */
+{
+    uint16_t c = ste_col(i);
+    return c == C_WHITE ? TE_G4 : c;
+}
+/* ---- the edits (each marks the undo first; the lane's own: punch.c ste_*) ---- */
+static int stl_full_say(int ok)                         /* not room for another move: it says so */
+{
+    if (!ok)
+        ui_message("LANE FULL");
+    ui.force = 1;
+    return ok;
+}
+static void ste_amt_turn(uint32_t i, uint32_t s, int32_t d)   /* KNOB 2 with step s held: its move's amount */
+{
+    const pev_t *e = ste_span_at(i, s);
+    int32_t k = ste_knob(i, e), r;
+    if (k < 0) {
+        ui_message("NO AMOUNT ON THIS PAD");
+        return;
+    }
+    {
+        const pk_t *kd = &PFD[ste_pad(i)].k[k];
+        r = ste_amt_step(i, s, kd->hi - kd->lo > 20 ? accel(EN_K2, d, kd->hi - kd->lo) : (d > 0 ? 1 : -1));
+    }
+    stl_full_say(r != 0);
+}
+static int stl_shown(void) { return stl_view && on_drum_page(); }   /* (whichever voice is selected) */
 static uint32_t stl_pages(void) { return (stl.len + 15u) / 16u; }
-static void stl_mark(void)                              /* undo (EDIT + OCT-): the lane before this edit (ui.c undo_swap) */
+static void stl_mark(void)                              /* undo (SAVE + OCT-): the lane before this edit (ui.c undo_swap) */
 {
     if (undo.valid && !undo.undone && undo.trk == NTRK && undo.sess == stl_sess)
         return;
-    fm1_irq_off();                                      /* (wave 6: a take marks it from the audio ISR too) */
+    fm1_irq_off();                                      /* (a take marks it from the audio ISR too) */
     memcpy(undo.st, &stl, sizeof stl);
     undo.trk = NTRK;
     undo.sess = stl_sess;
@@ -47,34 +90,7 @@ static void stl_mark(void)                              /* undo (EDIT + OCT-): t
     undo.undone = 0;
     fm1_irq_on();
 }
-/* (wave 6) the recorded pads */
-static uint32_t pev_count(void)
-{
-    uint32_t i, n = 0;
-    for (i = 0; i < PEV_N; i++)
-        n += stl.ev[i].fx != 0u;
-    return n;
-}
-static int pev_covers(const pev_t *e, uint32_t s)       /* the span plays at the lane's step s */
-{
-    uint32_t L = stl.len ? stl.len : 16u, ln = e->len < L ? e->len : L;
-    return e->fx && e->st < L && s < L && (s + L - e->st) % L < ln;
-}
-static uint32_t pev_erase_held(void)                    /* hold a step + OCT-: the spans over the steps held go */
-{
-    uint32_t i, w, n = 0;
-    for (i = 0; i < PEV_N; i++)
-        for (w = 0; w < 16u; w++)
-            if ((stl_held >> w) & 1u && pev_covers(&stl.ev[i], stl_pg * 16u + w)) {
-                if (!n)
-                    stl_mark();
-                stl.ev[i].fx = 0;                       /* (a byte: the ISR reads it whole) */
-                n++;
-                break;
-            }
-    return n;
-}
-/* (wave 8) the recorded pads cleared: the question KNOB 3 asked, confirmed (hold REC: ui_input.c ask_do) */
+/* the moves cleared: the question KNOB 3 asked, confirmed (hold SAVE: ui_input.c ask_do); the old lit steps too */
 static void stl_pads_clear(void)
 {
     uint32_t i;
@@ -82,21 +98,18 @@ static void stl_pads_clear(void)
     stl_mark();
     for (i = 0; i < PEV_N; i++)
         stl.ev[i].fx = 0;
+    for (i = 0; i < 8u; i++)
+        stl.on[i] = 0;
     ui_message("PADS CLEARED");
 }
-static void stl_put_step(uint32_t s, int32_t code)      /* code < 0: off (bytes: the audio ISR reads them whole) */
+/* the page of steps shown (OCT- / OCT+ here; a page picked any other way: the same) */
+static void stl_page_set(uint32_t pg)
 {
-    if (code < 0) {
-        stl.on[s >> 3] &= (uint8_t)~(1u << (s & 7u));
-    } else {                                            /* (its length first, then lit) */
-        stl.lc[s >> 2] = (uint8_t)((stl.lc[s >> 2] & ~(3u << 2u * (s & 3u))) | ((uint32_t)code & 3u) << 2u * (s & 3u));
-        stl.lx[s >> 3] = (uint8_t)((stl.lx[s >> 3] & ~(1u << (s & 7u))) | ((uint32_t)code >> 2 & 1u) << (s & 7u));
-        stl.on[s >> 3] |= (uint8_t)(1u << (s & 7u));
-    }
+    stl_pg = (uint8_t)(pg < stl_pages() ? pg : stl_pages() - 1u);
     ui.force = 1;
 }
-/* (wave 14, Ben 23 Nov 2026, 15:55: "Both on FX ... don't walk the PERFORM page") FX's last category opens the lane, from any
- * screen and whichever voice is selected (the voice stays selected: ALGORITHM still picks 1, 2, 3, DRUM; the lane stays) */
+/* FX's last category opens the lane, from any screen and whichever voice is selected (the voice stays selected: ALGORITHM
+ * still picks 1, 2, 3, DRUM; the lane stays) */
 static void stl_open(void)
 {
     if (!on_drum_page())
@@ -113,18 +126,55 @@ static void stl_leave(void)                             /* another category, HOM
         stl_held = stl_pend = stl_fresh = 0, ui.force = 1;
     stl_view = 0;
 }
-static void stl_fix(void)                               /* once a frame (ui_input.c): left by any way off its screen */
+/* (28 Nov 2026) other steps came in under a hold (CHAIN's next pattern, a pattern picked or loaded: perf.pchg): every hold on
+ * steps ends there and writes nothing more: the steps held on the GRID, the drum screen and the STUTTER lane (let go, they
+ * clear nothing; a knob turned edits no lock), and the notes held in STEP REC (let go, they write nothing). What a press
+ * already did stays with the pattern it was made in (CHAIN keeps the pattern left as it is). Each frame and before a key */
+static void pat_hold_end(void)
+{
+    if (!perf.pchg)
+        return;
+    perf.pchg = 0;
+    if (sg_held) {
+        sg_drop();
+        if (syn_tab && !is_drum(TSEL))                  /* (the step's locks were on show: TRIG again, as when let go) */
+            syn_go(0u, syn_half[0] < TH_PATT ? syn_half[0] : 0u);
+    }
+    stl_held = stl_pend = stl_fresh = 0;
+    if (sr_down)
+        sr_done = 1;
+    ui.force = 1;
+}
+static void stl_fix(void)                               /* once a frame (ui_input.c): left by any way off its screen; a page
+                                                         * the lane does not have (a shorter lane loaded or chained in) */
 {
     if (stl_view && !on_drum_page())
         stl_leave();
+    pat_hold_end();
+    if (stl_pg >= stl_pages())
+        stl_page_set(stl_pages() - 1u);
+}
+/* SELECT on the lane (ui_sel.c): the next / previous pad, round from the last to the first; a step held: it stays */
+static void stl_sel_turn(int32_t s)
+{
+    if (stl_held) {
+        ui_message("LET GO OF THE STEP");
+        return;
+    }
+    stl_sel_put(stl_sel() + (s > 0 ? 1u : STL_NE - 1u));
+    ui.force = 1;
 }
 /* a key on the lane (ui_grid.c grid_key) */
 static void stl_key(uint32_t k, uint32_t down)
 {
     int32_t w = punch_key(k);
-    uint32_t s, b;
-    if (w < 0)                                          /* (wave 10: black keys only where drawn; the page: -/+) */
+    uint32_t s, b, i = stl_sel();
+    if (w < 0) {                                        /* (black keys only where drawn) 1 to 4: the page tiles, no step held */
+        int32_t bi = punch_fx_of_key(k) - 16;
+        if (down && bi >= 0 && bi < 4 && (uint32_t)bi < stl_pages() && !stl_held)
+            stl_page_set((uint32_t)bi);
         return;
+    }
     b = 1u << w;
     s = stl_pg * 16u + (uint32_t)w;
     if (!down) {
@@ -133,7 +183,7 @@ static void stl_key(uint32_t k, uint32_t down)
         stl_held &= (uint16_t)~b;
         stl_fresh &= (uint16_t)~b;
         if ((stl_pend & b) && s < stl.len)
-            stl_put_step(s, -1);                        /* a tap on a lit step: it goes */
+            stl_full_say(ste_off(i, s));                /* a tap on a lit step: it goes */
         stl_pend &= (uint16_t)~b;
         ui.force = 1;
         return;
@@ -144,34 +194,49 @@ static void stl_key(uint32_t k, uint32_t down)
         stl_sess = (undo_sess += 4u) | 3u;
     stl_mark();
     stl_held |= (uint16_t)b;
-    if (stl_lit(s)) {
+    if (ste_has(i, s))
         stl_pend |= (uint16_t)b;
-    } else {
-        stl_put_step(s, stl_new);
+    else if (stl_full_say(ste_on(i, s)))
         stl_fresh |= (uint16_t)b;
-    }
     ui.force = 1;
 }
 /* the lane's knobs and buttons (ui_studio.c drum_screen_input, while it is shown) */
 static void stl_input(uint32_t pressed)
 {
-    uint32_t k, w;
+    uint32_t k, w, i = stl_sel();
     int32_t s;
+    pat_hold_end();
     if ((pressed & 1u << panel.btn[B_OCTDN]) | (pressed & 1u << panel.btn[B_OCTUP]) && !stl_held) {
-        stl_pg = (uint8_t)((stl_pg + ((pressed >> panel.btn[B_OCTUP]) & 1u ? 1u : stl_pages() - 1u)) % stl_pages());
-        ui.force = 1;
-    } else if ((pressed & 1u << panel.btn[B_OCTDN]) && stl_held) {   /* (wave 6) a step held + OCT-: its recorded pads go */
-        uint32_t n = pev_erase_held(), w;
+        stl_page_set((stl_pg + ((pressed >> panel.btn[B_OCTUP]) & 1u ? 1u : stl_pages() - 1u)) % stl_pages());
+    } else if ((pressed & 1u << panel.btn[B_OCTDN]) && stl_held) {   /* a step held + OCT-: the pad's move over it goes */
+        uint32_t n = 0;
+        stl_mark();
         for (w = 0; w < 16u; w++)                       /* (a step lit by this very press: unlit, the press was for this) */
             if ((stl_fresh >> w) & 1u && stl_pg * 16u + w < stl.len)
-                stl_put_step(stl_pg * 16u + w, -1);
+                stl_full_say(ste_off(i, stl_pg * 16u + w));
+        for (w = 0; w < 16u; w++) {
+            uint32_t st = stl_pg * 16u + w;
+            uint64_t lr, sr;
+            if (!((stl_held >> w) & 1u) || st >= stl.len || ((stl_fresh >> w) & 1u))
+                continue;
+            lr = ste_run_at(ste_lit(i), st), sr = ste_run_at(ste_mask(i), st);
+            if (lr)
+                stl_unlit(lr);
+            if (sr)
+                ste_put(i, ste_mask(i) & ~sr), ui.force = 1;   /* (fewer spans: always room) */
+            n += lr || sr;
+        }
         stl_fresh = 0;
         stl_pend &= (uint16_t)~stl_held;                /* (a lit step stays when let go) */
-        ui_message(n ? "PADS ERASED" : "NO PADS ON THIS STEP");
+        if (n)
+            ui_say(ste_short(i), " ERASED");
+        else
+            ui_say(ste_short(i), " NOT ON THIS STEP");
         ui.force = 1;
     }
     panel_enc(EN_PRESET);                               /* (nothing here: no turn waits) */
-    panel_enc(EN_SELECT);
+    if ((s = panel_enc(EN_SELECT)) != 0)                /* SELECT: the pad (ui_sel.c, its chip) */
+        sel_turn(s);
     for (k = 0; k < 4u; k++) {
         uint32_t again;
         if ((s = panel_enc(EN_K1 + k)) == 0)
@@ -179,25 +244,58 @@ static void stl_input(uint32_t pressed)
         again = ui.hot_t && ui.hot_col == k;             /* (turning on: the same undo) */
         ui.hot_col = (uint8_t)k;
         ui.hot_t = 40;
-        if (stl_held) {                                 /* a step held: KNOB 1 its length */
-            if (k)
+        if (stl_held) {                                 /* a step held: KNOB 1 its move's length, KNOB 2 its amount */
+            int32_t f = -1;
+            uint32_t done = 0;
+            if (k > 1u)
                 continue;
             stl_mark();
-            for (w = 0; w < 16u; w++)
-                if ((stl_held >> w) & 1u && stl_pg * 16u + w < stl.len && stl_lit(stl_pg * 16u + w))
-                    stl_put_step(stl_pg * 16u + w, (int32_t)stl_turn(stl_code(stl_pg * 16u + w), s));
+            for (w = 0; w < 16u && f < 0; w++)
+                if ((stl_held >> w) & 1u && stl_pg * 16u + w < stl.len)
+                    f = (int32_t)w;
+            if (f >= 0 && k == 0u) {                    /* (the first step held's move) */
+                stl_full_say(ste_len_turn(i, stl_pg * 16u + (uint32_t)f, s));
+            } else if (f >= 0) {                        /* (each move held, once) */
+                for (w = 0; w < 16u; w++) {
+                    uint32_t st = stl_pg * 16u + w;
+                    pev_t *e;
+                    if (!((stl_held >> w) & 1u) || st >= stl.len || !ste_has(i, st))
+                        continue;
+                    if (!stl_full_say(ste_adopt(i, st)))
+                        continue;
+                    e = ste_span_at(i, st);
+                    if (!e || (done >> (e - stl.ev)) & 1u)
+                        continue;
+                    done |= 1u << (e - stl.ev);
+                    ste_amt_turn(i, st, s);
+                }
+            }
             stl_pend &= (uint16_t)~stl_held;            /* (edited: kept when let go) */
             stl_fresh = 0;
+            ui.force = 1;
             continue;
         }
-        if (k == 0u) {
-            stl_new = (uint8_t)stl_turn(stl_new, s);
+        if (k == 0u) {                                  /* the amount new steps take: the pad's PERFORM knob itself (what a
+                                                         * pad plays with live; no byte of its own) */
+            uint32_t p = ste_pad(stl_sel()), q;
+            int32_t ka = ste_knob(stl_sel(), 0), x;
+            const pk_t *kd;
+            if (ka < 0) {
+                ui_message("NO AMOUNT ON THIS PAD");
+                continue;
+            }
+            kd = &PFD[p].k[ka];
+            x = clamp(perf.par[p][ka] + (kd->hi - kd->lo > 20 ? accel(EN_K1, s, kd->hi - kd->lo) : (s > 0 ? 1 : -1)),
+                      kd->lo, kd->hi);
+            if (p >= PF_ISOL && p <= PF_ISOH)           /* (the three isolators share their knobs, as on PERFORM) */
+                for (q = PF_ISOL; q <= PF_ISOH; q++)
+                    perf.par[q][ka] = (int8_t)x;
+            perf.par[p][ka] = (int8_t)x;
         } else if (k == 1u) {
             stl.act = (uint8_t)(s > 0);
-        } else if (k == 2u) {                           /* (wave 6) PADS: turned, it asks to clear the recorded pads
-                                                         * (wave 8: hold REC until the ring fills; was a second turn) */
-            if (!pev_count())
-                ui_message("NO PADS RECORDED");
+        } else if (k == 2u) {                           /* PADS: turned, it asks to clear every move (hold SAVE, the ring) */
+            if (!pev_count() && !ste_lit_any())
+                ui_message("NO PADS IN THE LANE");
             else if (ui.ask != ASK_PADS)
                 ask_set(ASK_PADS, 0, "CLEAR PADS");
         } else if (k == 3u) {
@@ -206,147 +304,141 @@ static void stl_input(uint32_t pressed)
             stl_mark();
             stl.len = (uint8_t)clamp((int32_t)stl.len + accel(EN_K4, s, 63), 1, NSTEP);
             if (stl_pg >= stl_pages())
-                stl_pg = (uint8_t)(stl_pages() - 1u);
+                stl_page_set(stl_pages() - 1u);
         }
         ui.force = 1;
     }
 }
-/* the keys' lights: the lit steps of the page shown, the playhead blinking, the keys held */
+/* the keys' lights: the selected pad's steps on the page shown, the playhead blinking, the keys held (the drum screen's
+ * way: only the sound picked; the other pads' moves are in the picture) */
 static uint32_t stl_keys_lit(uint32_t blink)
 {
-    uint32_t i, m = 0;
+    uint32_t i, m = 0, sel = stl_sel();
+    uint64_t on = ste_mask(sel) | ste_lit(sel);
     for (i = 0; i < 16u; i++) {
-        uint32_t s = stl_pg * 16u + i, on;
+        uint32_t s = stl_pg * 16u + i, o;
         if (s >= stl.len)
             continue;
-        on = (uint32_t)stl_lit(s);
+        o = (uint32_t)bit64(on, s);
         if (song.playing && s == stl_pos)
-            on = !on || blink;
-        if (on || ((stl_held >> i) & 1u))
+            o = !o || blink;
+        if (o || ((stl_held >> i) & 1u))
             m |= 1u << key_of_white(i);
     }
     return m;
 }
-/* (wave 13, Ben 23 Nov 2026: "The black keys on the stutter sequencer should just do stutters / beat repeat fx") the black
- * keys' repeats, drawn in the strip's place: the first octave's five (1/1 1/2 1/4 1/8 1/16) on the top row, the second
- * octave's six (the triplets, the dotted, 1/32: the lane's own short names) under them; playing: white, latched: a dot */
-static const char *const STL_BK[11] = {"1/1", "1/2", "1/4", "1/8", "1/16", "4T", "8T", "16T", "8D", "16D", "32"};
-static void stl_bk_box(uint32_t i, int32_t *x, int32_t *y, int32_t *w)
+static uint32_t pop64(uint64_t m)
 {
-    if (i < 5u)
-        *x = 1 + (int32_t)i * 48, *y = 0, *w = 46;
-    else
-        *x = 1 + (int32_t)(i - 5u) * 40, *y = 13, *w = 38;
+    uint32_t n = 0;
+    for (; m; m &= m - 1u)
+        n++;
+    return n;
 }
-static uint32_t stl_bk_state(uint32_t i)               /* 1 playing (held), 2 latched, 0 not */
+/* the moves as the picture draws them: the spans (q < PEV_N), then the old lit steps a length at a time; *id its pad, *m the
+ * steps of the page shown it covers, *now: playing at the playhead. 0: none there */
+static int stl_move(uint32_t q, uint32_t *id, uint32_t *m, uint32_t *now)
 {
-    uint32_t p = lane_pad_of(i), on = (i < 5u || perf.par[PF_LSTUT][0] == (int8_t)(i - 5u));
-    if (!on)
-        return 0;
-    return (perf.held >> p) & 1u ? 1u : (perf.lat >> p) & 1u ? 2u : 0u;
+    uint32_t w, s, c;
+    *m = 0, *now = 0;
+    if (q < PEV_N) {
+        const pev_t *e = &stl.ev[q];
+        if ((*id = ste_of(e)) >= STL_NE)
+            return 0;
+        for (w = 0; w < 16u; w++)
+            if (pev_covers(e, stl_pg * 16u + w))
+                *m |= 1u << w;
+        *now = song.playing && stl.act && pev_covers(e, stl_pos);
+        return 1;
+    }
+    c = q - PEV_N;
+    *id = ste_of_code(c);
+    for (w = 0; w < 16u; w++)
+        if ((s = stl_pg * 16u + w) < stl.len && stl_lit(s) && stl_code(s) == c)
+            *m |= 1u << w;
+    *now = song.playing && stl.act && stl_pos < stl.len && stl_lit(stl_pos) && stl_code(stl_pos) == c;
+    return 1;
 }
-/* the lane: what the lit steps do (or the step held) and the length a new step takes; the black keys' repeats; the 16 steps
- * of the page as tiles (two rows of eight), a lit step filled grey with its length (4 8 16 32), the step held white, the
- * playhead a white bar; the page slots; the recorded pads as spans (wave 6); the knobs; the tracks */
+static int32_t cv_text_tall_n(int32_t x, int32_t y, const char *s, uint16_t c, int32_t adv);   /* (ui_drum.c) */
+/* the lane, the drum screen's way (Ben, 28 Nov 2026: "Tiles = picked pad; rows = only the others"): first the pad picked, its
+ * short name tall in its colour (an effect white, a mute its voice's), beside it its name in words (a step held: STEP n) and
+ * PADS n/31; then its steps, the 16 of the page as tiles in two rows of eight, a move one bar with its amount at its start,
+ * the step held white, the playhead a white line; then every other pad's moves, quieter, named, under the steps they cover
+ * (the same two rows of 8); the knobs; the tracks. The page tiles 1 to 4 (black keys 1 to 4, as many as the lane has
+ * bars) at the PADS line's right end, as on the drum screen; the other black keys have no job here: not drawn */
 static void stl_draw(void)
 {
     static uint32_t head, sig_was, footer, bar;
     static char v[4][8];
-    const char *lab[4] = {"len", "on", "pads", "steps"}, *val[4] = {v[0], v[1], v[2], v[3]};
+    const char *lab[4] = {"", "on", "pads", "steps"}, *val[4] = {v[0], v[1], v[2], v[3]};
     int32_t ratio[4] = {0, 0, 0, 0};
-    uint32_t j, sig, hs = 0xFFu, c;
-    char t[16];
+    uint32_t j, sig, hs = 0xFFu, sel = stl_sel(), L = stl_L(), np = pev_count(), dim = 0;
+    uint64_t sm = ste_mask(sel), on = sm | ste_lit(sel);
+    uint16_t pc = ste_col(sel), pf = ste_fill(sel), poff = pc == C_WHITE ? TE_G2 : te_dim_of(pc);
+    int32_t ka = ste_knob(sel, 0);
+    char t[32];
     for (j = 16u; j--;)                                 /* (the first step held) */
-        if ((stl_held >> j) & 1u)
+        if ((stl_held >> j) & 1u && stl_pg * 16u + j < stl.len)
             hs = stl_pg * 16u + j;
-    c = hs < NSTEP ? stl_code(hs) : stl_new;
-    /* (wave 14) tag MIX as DELAY, REV/CHO and MASTER: FX's whole-mix group; the title the category (the page of steps
-     * shown: the four slots under the steps) */
+    /* tag MIX as DELAY, REV/CHO and MASTER: FX's whole-mix group; the pad picked in SELECT's chip (ui_sel.c) */
     op_header("MIX", TE_G4, "STUTTER", &head);
-    sig = studio_hash(stl.len * 7u + stl.act * 131u + stl_pg * 977u + stl_held * 3u + stl_new * 7919u +
-                      (song.playing ? stl_pos + 1u : 0u) * 71u + (perf.held | perf.lat) * 13u + (uint32_t)perf.par[PF_LSTUT][0], "");
-    bk_drawn = 0x7FFu, bk_drawn_f = ui.frame;          /* (wave 13: every black key a repeat, drawn: live, lit) */
+    sig = studio_hash(stl.len * 7u + stl.act * 131u + stl_pg * 977u + stl_held * 3u + sel * 7919u +
+                      (song.playing ? stl_pos + 1u : 0u) * 71u, "");
     for (j = 0; j < sizeof stl; j++)
         sig = sig * 31u + ((const uint8_t *)&stl)[j];
     if (ui.force || sig != sig_was) {
+        uint32_t more = 0;                              /* (other pads' moves the rows cannot show) */
         sig_was = sig;
-        cv_begin(240, 124, C_BLACK);                    /* (the tiles as ui_grid.c sg_tiles_draw) */
-        for (j = 0; j < 11u; j++) {                     /* (wave 13) the black keys' repeats, at y 40 */
-            int32_t x, y, w;
-            uint32_t st = stl_bk_state(j);
-            stl_bk_box(j, &x, &y, &w);
-            y += 18;
-            cv_rect(x, y, w, 12, st == 1u ? C_WHITE : st == 2u ? TE_G3 : TE_G1);
-            te_text_c(x + w / 2, y - 2, STL_BK[j], st == 1u ? C_BLACK : st == 2u ? C_WHITE : TE_G4);
-            if (st == 2u)
-                cv_rect(x + w - 4, y + 1, 3, 3, C_WHITE);
-        }
-        for (j = 0; j < 16u; j++) {
+        cv_begin(240, 124, C_BLACK);
+        for (j = 0; j < 16u; j++) {                     /* the pad's steps */
             uint32_t s = stl_pg * 16u + j, h = (stl_held >> j) & 1u;
-            int32_t x = 4 + (int32_t)(j % 8u) * 29, y = 45 + (int32_t)(j / 8u) * 16;   /* (wave 13: 15 px, under the strip) */
+            int32_t x = 4 + (int32_t)(j % 8u) * 29, y = 30 + (int32_t)(j / 8u) * 24;
             if (s >= stl.len)
                 continue;
-            if (stl_lit(s)) {                           /* (wave 7, "stutter lengths as spans": lit steps in a row with one
-                                                         * length are one loop, drawn as one bar across them, its length
-                                                         * named once at its start; a held step white) */
-                uint32_t cd = stl_code(s), first = !(j % 8u) || !stl_lit(s - 1u) || stl_code(s - 1u) != cd, n = 1, q;
-                int join = j % 8u != 7u && s + 1u < stl.len && stl_lit(s + 1u) && stl_code(s + 1u) == cd;
-                uint16_t bg = h ? C_WHITE : stl.act ? TE_G4 : TE_G2;
-                cv_rect(x, y, join ? 29 : 27, 15, bg);
+            if (bit64(on, s)) {                         /* (a move: one bar across its steps, its amount at its start) */
+                uint32_t sp = (uint32_t)bit64(sm, s), q, n = 1;
+                int join = j % 8u != 7u && s + 1u < stl.len && bit64(on, s + 1u) && (uint32_t)bit64(sm, s + 1u) == sp;
+                int first = !(j % 8u) || !bit64(on, s - 1u) || (uint32_t)bit64(sm, s - 1u) != sp;
+                uint16_t bg = stl.act ? pf : poff;
+                cv_rect(x, y, join ? 29 : 27, 22, h ? C_WHITE : bg);
                 if (h && join)
-                    cv_rect(x + 27, y, 2, 15, stl.act ? TE_G4 : TE_G2);
-                if (first) {
-                    const char *nm;
-                    for (q = j + 1u; q % 8u && stl_pg * 16u + q < stl.len && stl_lit(stl_pg * 16u + q) &&
-                         stl_code(stl_pg * 16u + q) == cd; q++)
+                    cv_rect(x + 27, y, 2, 22, bg);
+                if (first && sp && ka >= 0) {
+                    const pev_t *e = ste_span_at(sel, s);
+                    int32_t r;
+                    char a[10];
+                    for (q = j + 1u; q % 8u && stl_pg * 16u + q < stl.len && bit64(on, stl_pg * 16u + q) &&
+                         (uint32_t)bit64(sm, stl_pg * 16u + q) == sp; q++)
                         n++;
-                    nm = n > 1u ? STL_LEN[cd % 6u] : STL_LEN[cd % 6u] + 2;   /* (one tile: "16", "4"; a span: "1/16") */
-                    cv_text(x + (n > 1u ? 3 : (27 - text_w(&FONT_S, nm)) / 2), y - 1, &FONT_S, nm,
-                            stl.act || h ? C_BLACK : TE_G4);
+                    pf_knob_fmt(ste_pad(sel), (uint32_t)ka, ste_amt_of(sel, e), a, &r);
+                    if (text_w(&FONT_S, a) + 4 <= (int32_t)n * 29 - 2)
+                        cv_text(x + 3, y + 3, &FONT_S, a, stl.act || h ? C_BLACK : TE_G4);
                 }
             } else {
-                op_box(x, y, 27, 15, h ? C_WHITE : j % 4u ? TE_G2 : TE_G3);
+                op_box(x, y, 27, 22, h ? C_WHITE : j % 4u ? TE_G2 : TE_G3);
             }
             if (song.playing && s == stl_pos)
-                cv_rect(x, y + 14, 27, 1, C_WHITE);
+                cv_rect(x, y + 20, 27, 2, C_WHITE);
         }
-        for (j = 0; j < 4u; j++)                        /* the page slots: the one shown light, the others in use grey */
-            cv_rect(4 + (int32_t)j * 58, 77, 54, 3, j >= stl_pages() ? TE_G1 : j == stl_pg ? TE_G4 : TE_G2);
-        if (hs < NSTEP) {                               /* a step held: its number and length; OCT- erases its pads */
-            str_cpy(t, "STEP ", 16);
-            fmt_int(t + 5, (int32_t)hs + 1);
-            if (stl_lit(hs)) {
-                str_cpy(t + str_len(t), "  ", 3);
-                str_cpy(t + str_len(t), STL_LEN[c % 6u], 6);
-            }
-            cv_text(4, 0, &FONT_S, t, C_WHITE);
-            for (j = 0; j < PEV_N && !pev_covers(&stl.ev[j], hs); j++)
-                ;
-            (void)j;                                    /* (pads recorded over it: OCT- erases them; wave 10: the -/+ legend
-                                                         * in the tab row says so) */
-        } else {                                        /* what the lit steps do; the length new steps take */
-            cv_text(4, 0, &FONT_S, !stl.act ? "OFF: KEPT, SILENT" : c >= 4u ? "THE STEPS REPLAY" : "LIT STEPS REPEAT",
-                    stl.act ? TE_G4 : TE_G3);
+        for (j = 0; j < stl_pages() && j < 4u; j++) {   /* the page tiles on black keys 1 to 4 (the drum screen's, at the PADS
+                                                         * line's right end, under the name): the one shown light, the others
+                                                         * grey; the playhead a white line under its bar */
+            int32_t x = 158 + (int32_t)j * 20;
+            char lb[2] = {(char)('1' + j), 0};
+            cv_rect(x, 14, 18, 12, j == stl_pg ? TE_G4 : TE_G1);
+            te_text_c(x + 9, 12, lb, j == stl_pg ? C_BLACK : TE_G4);
+            if (song.playing && stl_pos / 16u == j)
+                cv_rect(x, 27, 18, 2, C_WHITE);
         }
-        {   /* (wave 6) the recorded pads; (review V7, Ben: "Same columns as the steps") in the same two rows of 8 as the steps,
-             * under the same columns: steps 1 to 8 the first row, 9 to 16 the second, a bar a span, named; a pad over one
-             * already drawn in its row counts in "+n"; the ones playing now light, the ones over a held step white. The line's
-             * right says PADS and how many */
-            uint32_t rows[2] = {0, 0}, more = 0, i, any = 0, np = 0;
-            for (i = 0; i < PEV_N; i++) {
-                const pev_t *e = &stl.ev[i];
-                uint32_t m = 0, r, w, held = 0, clash = 0;
-                if (!e->fx)
+        {   /* (review, Ben: "Same columns as the steps") the other pads' moves, in the same two rows of 8 as the steps, under
+             * the same columns, a bar a run, named, dark (a mute's in its voice's dark shade); one over one already drawn
+             * in its row counts in "+n"; one playing now: a white line under it */
+            uint32_t rows[2] = {0, 0}, q, any = 0;
+            for (q = 0; q < PEV_N + 6u; q++) {
+                uint32_t id, m, now, r, w, clash = 0;
+                uint16_t c, bg, fg;
+                if (!stl_move(q, &id, &m, &now) || id == sel || !m)
                     continue;
                 any = 1;
-                np++;
-                for (w = 0; w < 16u; w++)
-                    if (pev_covers(e, stl_pg * 16u + w)) {
-                        m |= 1u << w;
-                        held |= (stl_held >> w) & 1u;
-                    }
-                if (!m)
-                    continue;
                 for (r = 0; r < 2u; r++)
                     clash |= (rows[r] >> (r * 8u)) & (m >> (r * 8u)) & 0xFFu;
                 if (clash) {
@@ -354,67 +446,101 @@ static void stl_draw(void)
                     continue;
                 }
                 rows[0] |= m & 0xFFu, rows[1] |= m & 0xFF00u;
+                c = ste_col(id);
+                bg = c == C_WHITE ? TE_G1 : te_dim_of(c), fg = c == C_WHITE ? TE_G3 : c;
                 for (w = 0; w < 16u; w++) {             /* each run of steps it covers, broken at the row's end */
-                    uint32_t e0 = w, p = (e->fx & 31u) - 1u, now;
+                    uint32_t e0 = w;
                     int32_t x, wd, y;
-                    uint16_t bg, fg;
+                    const char *nm = ste_short(id);
                     if (!((m >> w) & 1u))
                         continue;
                     while (w + 1u < 16u && (w + 1u) % 8u && (m >> (w + 1u)) & 1u)
                         w++;
-                    x = 4 + (int32_t)(e0 % 8u) * 29, wd = (int32_t)(w - e0 + 1u) * 29 - 2, y = 82 + (int32_t)(e0 / 8u) * 14;
-                    now = song.playing && stl.act && pev_covers(e, stl_pos);
-                    bg = held ? C_WHITE : now ? TE_G4 : TE_G2, fg = held || now ? C_BLACK : C_WHITE;
-                    cv_rect(x, y, wd, 12, bg);
-                    {   /* (wave 13: the lane's own repeats by their length) */
-                        const char *nm = p == PF_LSTUT ? LST_NAME[clamp(e->kv, 0, (int32_t)LST_N - 1)] : p < PF_NPAD ? PFD[p].pad : "";
-                        if ((int32_t)text_w(&FONT_S, nm) + 3 <= wd)
-                            cv_text(x + 2, y - 2, &FONT_S, nm, fg);
-                    }
+                    x = 4 + (int32_t)(e0 % 8u) * 29, wd = (int32_t)(w - e0 + 1u) * 29 - 2, y = 85 + (int32_t)(e0 / 8u) * 12;
+                    cv_rect(x, y, wd, 11, bg);
+                    if (now)
+                        cv_rect(x, y + 10, wd, 1, C_WHITE);
+                    if ((int32_t)text_w(&FONT_S, nm) + 3 <= wd)
+                        cv_text(x + 2, y - 3, &FONT_S, nm, fg);
                 }
             }
-            if (hs >= NSTEP || np) {                    /* (the line's right: the pads, how many, and how many more than the
-                                                         * rows show; none yet: the length new steps take) */
-                if (np) {
-                    str_cpy(t, "PADS ", 16);
-                    fmt_int(t + 5, (int32_t)np);
-                    if (more) {
-                        str_cpy(t + str_len(t), " +", 3);
-                        fmt_int(t + str_len(t), (int32_t)more);
-                    }
-                } else {
-                    str_cpy(t, "NEW ", 16);
-                    str_cpy(t + 4, STL_LEN[c % 6u], 6);
-                }
-                cv_text(236 - text_w(&FONT_S, t), 0, &FONT_S, t, TE_G4);
-            }
-            if (!any)
-                cv_text(4, 84, &FONT_S, "PADS YOU RECORD SHOW HERE", TE_G3);
+            if (!any && !np && !ste_lit_any())
+                cv_text(4, 86, &FONT_S, "TAP A KEY TO ADD A STEP", TE_G3);
         }
-        cv_h = 131 - SG_BODY_Y;                        /* (wave 10: down to the tab row) */
+        {   /* the pad picked: its short name tall; its name in words (a step held: STEP n), PADS n/31 */
+            char r[24];
+            int32_t x;
+            str_cpy(t, ste_short(sel), sizeof t);
+            x = cv_text_tall_n(4, -3, t, stl.act ? pc : TE_G3, 9) + 6;
+            if (hs < NSTEP) {
+                str_cpy(t, "STEP ", sizeof t);
+                fmt_int(t + 5, (int32_t)hs + 1);
+            } else {
+                ste_name(sel, t, sizeof t);
+            }
+            while (t[0] && x + text_w(&FONT_S, t) > 236)
+                t[str_len(t) - 1u] = 0;
+            cv_text(x, 0, &FONT_S, t, hs < NSTEP ? C_WHITE : stl.act ? TE_G4 : TE_G3);
+            if (!stl.act) {
+                str_cpy(r, "LANE OFF", sizeof r);
+            } else {
+                str_cpy(r, "PADS ", sizeof r);
+                fmt_int(r + 5, (int32_t)np);
+                str_cpy(r + str_len(r), "/31", 4);
+                if (more) {                             /* (only where it fits left of the page tiles) */
+                    uint32_t e = str_len(r);
+                    str_cpy(r + e, " +", 3);
+                    fmt_int(r + str_len(r), (int32_t)more);
+                    if (x + text_w(&FONT_S, r) > 154)
+                        r[e] = 0;
+                }
+            }
+            cv_text(x, 13, &FONT_S, r, np >= PEV_N && stl.act ? C_WHITE : TE_G3);
+        }
+        cv_h = 131 - SG_BODY_Y;                        /* (down to the tab row) */
         cv_blit(0, SG_BODY_Y);
     }
     {
         static uint32_t tabs;
-        nav_tabs(TE_G4, 0, &tabs);                     /* (wave 10: no categories; the -/+ legend) */
+        nav_tabs(TE_G4, 0, &tabs);                     /* (no categories; the -/+ legend) */
     }
-    str_cpy(v[0], STL_LEN[c % 6u], 8);
-    ratio[0] = (int32_t)STL_RANK[c % 6u] * 200;
-    str_cpy(v[1], stl.act ? "ON" : "OFF", 8);
-    ratio[1] = stl.act ? 1000 : 0;
-    fmt_int(v[3], (int32_t)stl.len);
-    fmt_int(v[2], (int32_t)pev_count());                /* (wave 6) the recorded pads */
-    ratio[2] = (int32_t)pev_count() * 1000 / (int32_t)PEV_N;
-    ratio[3] = ((int32_t)stl.len - 1) * 1000 / 63;
-    if (hs < NSTEP)
-        lab[1] = lab[2] = lab[3] = "";
-    {   /* (wave 7) the pages' dials, white-grey (the lane is everyone's) */
+    for (j = 0; j < 4u; j++)
+        v[j][0] = 0;
+    if (hs < NSTEP) {                                   /* a step held: its move's length, its amount */
+        uint32_t n = pop64(ste_run_at(on, hs));
+        const pev_t *e = ste_span_at(sel, hs);
+        lab[0] = "len", lab[1] = lab[2] = lab[3] = "";
+        if (n) {
+            fmt_int(v[0], (int32_t)n);
+            ratio[0] = (int32_t)n * 1000 / (int32_t)L;
+        } else {
+            str_cpy(v[0], "-", 8);
+        }
+        if (ka >= 0 && n) {
+            lab[1] = PFD[ste_pad(sel)].k[ka].lab;
+            pf_knob_fmt(ste_pad(sel), (uint32_t)ka, ste_amt_of(sel, e), v[1], &ratio[1]);
+        }
+    } else {                                            /* KNOB 1: the amount new steps take (the pad's PERFORM knob) */
+        if (ka >= 0) {
+            lab[0] = PFD[ste_pad(sel)].k[ka].lab;
+            pf_knob_fmt(ste_pad(sel), (uint32_t)ka, perf.par[ste_pad(sel)][ka], v[0], &ratio[0]);
+        } else {
+            lab[0] = "amount", str_cpy(v[0], "-", 8), dim = 1u;
+        }
+        str_cpy(v[1], stl.act ? "ON" : "OFF", 8);
+        ratio[1] = stl.act ? 1000 : 0;
+        fmt_int(v[3], (int32_t)stl.len);
+        fmt_int(v[2], (int32_t)np);
+        ratio[2] = (int32_t)np * 1000 / (int32_t)PEV_N;
+        ratio[3] = ((int32_t)stl.len - 1) * 1000 / 63;
+    }
+    {   /* the dials, white-grey (the lane is everyone's) */
         static char lu[4][8];
         for (j = 0; j < 4u; j++) {
             te_upper(lu[j], lab[j], sizeof lu[j]);
             lab[j] = lu[j];
         }
-        op_dials(lab, val, ratio, 0, 0, TE_G4, 101u + (hs < NSTEP), &footer);
+        op_dials(lab, val, ratio, 0, dim, TE_G4, 101u + (hs < NSTEP), &footer);
     }
     op_trackbar(&bar);
 }

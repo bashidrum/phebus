@@ -16,13 +16,15 @@
  *                    and ALGORITHM do nothing (KARMA's hidden lock of the last knob touched is cut); OCT- the step's
  *                    locks go (on a lock page: that page's only; on the grid: locks, nudge and condition, a drum trig's
  *                    retrig too), OCT+ its condition
- *   black keys 1..4  the page of steps (1-16 .. 49-64); OCT- / OCT+ (no step held) the page before / after
+ *   black keys 1..4  (28 Nov 2026) the page of steps, BAR 1 to BAR 4 (1-16 .. 49-64), drawn as tiles (sg_pages_live); OCT- /
+ *                    OCT+ (no step held) the page before / after. A page picked by hand stays in view (sg_pin)
  * The screen shows the steps in the track's colour, the playhead, the page, and what the step held (or under the
  * cursor) holds: its notes, length, velocity, flags, condition, nudge and every lock. */
 /* (the bands of ui_op.c, included after this: OP_BODY_Y, OP_KNOB_Y) */
 #define SG_BODY_Y 22u
 #define SG_KNOB_Y 154u
 #define SG_SCENE_H 96u
+#define SG_TILES_LIVE_H 78u                             /* (28 Nov 2026) the steps with the page tiles under them */
 static uint16_t sg_held;                                /* the white keys held on the grid (steps of the page shown) */
 static uint16_t sg_pend;                                /* of those, the set steps that clear when let go (untouched) */
 static uint8_t sg_alt;                                  /* a synth step held: 0 NOTE LEN VEL COND, 1 FLAG RETRIG NUDGE */
@@ -100,6 +102,8 @@ static void pattern_rotate(track_t *t, int32_t d);      /* (ui_layers.c) */
 static void patt_pick(int32_t w);                       /* (ui_layers.c: play pattern w, queued while playing) */
 static int32_t patt_shown(void);                        /* (ui_layers.c: the pattern playing or asked for, -1 none) */
 static void ad_tap(uint32_t up);                        /* (ui_input.c: SEQ > A-D's -/+, Ben 26 Nov 2026: "Wait 0.3 s on load pages") */
+static int32_t chain_next(uint32_t s);                  /* (28 Nov 2026, project.c arranger_scene.c: CHAIN's next pattern, */
+static uint32_t chain_bars(void);                       /* the pattern playing's length in bars) */
 static void patt_vals(const track_t *t, uint32_t h, const char *lab[4], char v[4][12], int32_t ratio[4], uint32_t *dim)
 {
     static const char *const L[4] = {"GATE", "DIV", "SWING", "STEPS"};
@@ -117,6 +121,9 @@ static void patt_vals(const track_t *t, uint32_t h, const char *lab[4], char v[4
             if (p >= 0)
                 v[0][0] = (char)('A' + (p & 3));
             ratio[0] = p < 0 ? 0 : p * 333;
+            lab[3] = "CHAIN";                           /* (28 Nov 2026) A > B > C > D in a row: OFF, ON */
+            str_cpy(v[3], song.g[G_CHAIN] ? "ON" : "OFF", 4);
+            ratio[3] = song.g[G_CHAIN] ? 1000 : 0;
         }
         return;
     }
@@ -138,15 +145,31 @@ static void patt_vals(const track_t *t, uint32_t h, const char *lab[4], char v[4
  * it plays at the next bar, as HOME's) or EMPTY; above them what -/+ does now. Into the canvas begun, from row y0 (52 rows) */
 static uint32_t patt_tiles_sig(void)
 {
-    return arrangement_ready() * 131u + (uint32_t)(live_sec + 1) * 7u + (uint32_t)(live_req + 1) * 977u + song.playing * 3u;
+    return arrangement_ready() * 131u + (uint32_t)(live_sec + 1) * 7u + (uint32_t)(live_req + 1) * 977u + song.playing * 3u +
+           (song.g[G_CHAIN] ? 7919u + (song.playing ? (clk_beat >> 2) * 104729u : 0u) : 0u);
 }
 static void patt_tiles(int32_t y0)
 {
     uint32_t i, ready = arrangement_ready();
-    char ln[24];
+    int32_t cn = song.g[G_CHAIN] && live_sec >= 0 ? chain_next((uint32_t)live_sec) : -1;   /* (CHAIN: the one after) */
+    char ln[30];
+    if (cn == live_sec)
+        cn = -1;
     if (!ready)
         str_cpy(ln, "HOLD SAVE + KEY 1-4: STORE", sizeof ln);
-    else if (live_req >= 0 && live_req != live_sec) {
+    else if (song.g[G_CHAIN] && live_sec < 0)           /* (28 Nov 2026) CHAIN: where it stands */
+        str_cpy(ln, "CHAIN: PICK A PATTERN", sizeof ln);
+    else if (song.g[G_CHAIN] && song.playing) {         /* CHAIN: BAR 2 OF 4, THEN B */
+        uint32_t l = chain_bars();
+        str_cpy(ln, "CHAIN: BAR ", sizeof ln);
+        fmt_int(ln + str_len(ln), (int32_t)((clk_beat >> 2) % l + 1u));
+        str_cpy(ln + str_len(ln), " OF ", 5);
+        fmt_int(ln + str_len(ln), (int32_t)l);
+        if (cn >= 0)
+            str_cpy(ln + str_len(ln), ", THEN A", 9), ln[str_len(ln) - 1u] = (char)('A' + cn);
+    } else if (song.g[G_CHAIN]) {
+        str_cpy(ln, "CHAIN ON: PLAY RUNS A TO D", sizeof ln);
+    } else if (live_req >= 0 && live_req != live_sec) {
         str_cpy(ln, "NEXT: A, AT THE BAR", sizeof ln);
         ln[6] = (char)('A' + (live_req & 3));
     } else {
@@ -155,7 +178,7 @@ static void patt_tiles(int32_t y0)
     cv_text(4, y0, &FONT_S, ln, TE_G4);
     for (i = 0; i < 4u; i++) {
         int32_t x = 1 + (int32_t)i * 60, y = y0 + 18, used = (ready >> i) & 1u, on = live_sec == (int8_t)i,
-                next = live_req == (int8_t)i && !on;
+                next = (live_req == (int8_t)i || (live_req < 0 && cn == (int32_t)i)) && !on;   /* (CHAIN: its next, framed) */
         char b[2] = {(char)('A' + i), 0};
         uint16_t fg = used || next ? C_WHITE : TE_G4;
         cv_rect(x, y, 58, 34, used ? TE_G2 : TE_G1);
@@ -164,7 +187,8 @@ static void patt_tiles(int32_t y0)
         else if (next)
             op_box(x, y, 58, 34, C_WHITE);
         te_text_c(x + 29, y + 3, b, fg);
-        te_text_c(x + 29, y + 18, on ? "PLAYING" : next ? "QUEUED" : used ? "STORED" : "EMPTY", fg);
+        te_text_c(x + 29, y + 18, on ? "PLAYING" : next && live_req < 0 ? "NEXT" : next ? "QUEUED" : used ? "STORED" :
+                                  song.g[G_CHAIN] ? "SKIPPED" : "EMPTY", fg);
     }
 }
 static void patt_turn(track_t *t, uint32_t h, uint32_t k, int32_t s)
@@ -178,6 +202,9 @@ static void patt_turn(track_t *t, uint32_t h, uint32_t k, int32_t s)
         if (k == 0u) {
             int32_t p = patt_shown();
             patt_pick(clamp((p < 0 ? 0 : p) + (s > 0 ? 1 : -1), 0, 3));
+        } else if (k == 3u && (s > 0) != (song.g[G_CHAIN] != 0)) {   /* (28 Nov 2026) CHAIN: right ON, left OFF */
+            song.g[G_CHAIN] = (int16_t)(s > 0);
+            ui_message(s > 0 ? "CHAIN ON: A TO D IN A ROW" : "CHAIN OFF");
         }
         return;
     }
@@ -199,6 +226,20 @@ static const char *const SG_FLAG[4] = {"-", "ACC", "SLD", "A+S"};
 
 static uint32_t sg_cur(void) { return is_drum(TSEL) ? drum_cursor : ui.cursor; }
 static uint32_t sg_page(void) { return sg_cur() / 16u; }
+/* (28 Nov 2026) THE PAGES ON THE BLACK KEYS: F#3 G#3 A#3 C#4 pick bar 1 to 4 of the pattern (as many as it has), drawn as page
+ * tiles on the GRID and the drum screen (black keys are live only where drawn). A page picked by hand (a black key, or OCT- /
+ * OCT+) stays in view while the playhead goes on (sg_pin); the playhead still shows as it passes. It follows the playhead
+ * again once the page picked is the one the playhead is on (playing), or the screen is left, or the voice changes */
+static uint8_t sg_pin = 0xFF, sg_pin_trk;               /* the page picked (0xFF: following the playhead), on which voice */
+static int sg_pages_live(void);                         /* (ui_drum.c: the tiles drawn, the black keys live) */
+static uint32_t sg_npages(const track_t *t) { return (trk_len(t) + 15u) / 16u; }
+static void sg_pages_mark(void)                         /* (every frame the screen is drawn: the tiles' keys live, for the
+                                                         * lights, as the black-key strip's) */
+{
+    uint32_t n = sg_npages(TSEL);
+    if (sg_pages_live())
+        bk_drawn = (uint16_t)((1u << (n < 4u ? n : 4u)) - 1u), bk_drawn_f = ui.frame;
+}
 static void sg_cur_set(uint32_t c)
 {
     if (is_drum(TSEL)) {
@@ -374,17 +415,30 @@ static void sg_page_add(track_t *t)
     fmt_int(b, (int32_t)(dst + 16u));
     ui_say(b, lost ? " STEPS, LOCKS FULL" : " STEPS");
 }
-/* the shown page follows the playhead as it goes onto another page (a page picked by hand stays until it does) */
+/* a page picked by hand (a black key, OCT- / OCT+): it stays in view, unless it is the one the playhead is on (playing): then
+ * the view follows the playhead again */
+static void sg_page_pick(uint32_t pg)
+{
+    const track_t *t = TSEL;
+    uint32_t len = trk_len(t);
+    sg_cur_set((uint32_t)clamp((int32_t)(pg * 16u + sg_cur() % 16u), 0, (int32_t)len - 1));
+    sg_pin = song.playing && pg == t->seq_idx % len / 16u ? 0xFFu : (uint8_t)pg;
+    sg_pin_trk = song.sel;
+    ui.force = 1;
+}
+/* the shown page follows the playhead as it goes onto another page, unless a page was picked by hand (sg_pin) */
+static uint8_t sg_was = 0xFF;                           /* (the playhead's page sg_follow saw last; 0xFF: snap to it) */
 static void sg_follow(void)
 {
-    static uint8_t was = 0xFF;
     const track_t *t = TSEL;
     uint32_t pg = song.playing ? t->seq_idx % trk_len(t) / 16u : 0xFFu;
-    if (pg != was && pg != 0xFFu && !sg_held && pg != sg_page()) {
+    if (sg_pin != 0xFFu && (sg_pin_trk != song.sel || sg_pin >= sg_npages(t)))
+        sg_pin = 0xFF, sg_was = 0xFF;                   /* (another voice, or the page gone: following again, from now) */
+    if (pg != sg_was && pg != 0xFFu && !sg_held && pg != sg_page() && sg_pin == 0xFFu) {
         sg_cur_set(pg * 16u + sg_cur() % 16u < trk_len(t) ? pg * 16u + sg_cur() % 16u : trk_len(t) - 1u);
         ui.force = 1;
     }
-    was = (uint8_t)pg;
+    sg_was = (uint8_t)pg;
 }
 /* the GRID shown, no layer held: its keys are steps (seq.c kb_grid). The drum track's MUTE and CHROMATIC modes: the
  * keys mute, play (PHEBUS wave 3) */
@@ -397,18 +451,25 @@ static int grid_keys_on(void)
 }
 /* a key of the GRID (seq.c lk_q KB_GRID), down or up: a white key is a step of the page shown, the first four
  * black keys pick the page (steps 1-16, 17-32, 33-48, 49-64). The cursor follows */
+static void pat_hold_end(void);                         /* (ui_stut.c: CHAIN or a pick brought other steps in) */
 static void grid_key(uint32_t k, uint32_t down)
 {
-    track_t *t = TSEL;
-    uint32_t len = trk_len(t), idx;
+    track_t *t;
+    uint32_t len, idx;
     int32_t w = punch_key(k);
+    pat_hold_end();
+    t = TSEL, len = trk_len(t);
     if (stl_shown()) {                                  /* (PHEBUS) the STUTTER lane's (ui_stut.c; wave 14: any voice) */
         stl_key(k, down);
         return;
     }
-    if (w < 0)                                          /* (wave 10, Ben: black keys "Only live when drawn": the GRID draws
-                                                         * none; the pages of steps are -/+, the FILL is SEQ + PLAY) */
+    if (w < 0) {                                        /* (wave 10: black keys only live where drawn) (28 Nov 2026) black keys
+                                                         * 1 to 4: the page tiles, bar 1 to 4 (no step held) */
+        int32_t bi = punch_fx_of_key(k) - 16;
+        if (down && bi >= 0 && bi < 4 && (uint32_t)bi < sg_npages(t) && !sg_held && sg_pages_live())
+            sg_page_pick((uint32_t)bi);
         return;
+    }
     if (!down) {
         uint32_t b = 1u << w;
         if (!(sg_held & b))
@@ -874,6 +935,7 @@ static void sr_tie(track_t *t)                          /* the note before the c
  * every note down before the last comes up */
 static void sr_event(uint32_t note, uint32_t on)
 {
+    pat_hold_end();
     uint32_t i;
     if (on) {
         if (!sr_down)
@@ -1006,10 +1068,9 @@ static void sg_synth_input(uint32_t pressed)
             ad_tap(up);                                 /* (stopped: once no second tap came, ui_input.c) */
         } else if (up && sg_page() + 1u == pages && pages < 4u) {
             sg_page_add(TSEL);                          /* past the last page: one added, a copy of it */
-        } else {                                        /* the page of steps before / after (64 steps: round) */
+        } else {                                        /* the page of steps before / after (64 steps: round), picked */
             pg = (sg_page() + (up ? 1u : pages - 1u)) % pages;
-            sg_cur_set((uint32_t)clamp((int32_t)(pg * 16u + sg_cur() % 16u), 0, (int32_t)trk_len(TSEL) - 1));
-            ui.force = 1;
+            sg_page_pick(pg);
         }
     }
     if (!on_drum_page())
@@ -1245,8 +1306,8 @@ static void sr_detail_draw(uint32_t y, uint32_t h)
 static void sg_tiles_draw(uint32_t y, uint32_t big)
 {
     const track_t *t = TSEL;
-    uint32_t j, len = trk_len(t), b0 = sg_page() * 16u, pages = (len + 15u) / 16u, sel = song.sel & 3u;
-    uint32_t th = big ? 26u : 22u, row = big ? 30u : 0u, h = big ? 72u : 36u;
+    uint32_t j, len = trk_len(t), b0 = sg_page() * 16u, pages = (len + 15u) / 16u, sel = song.sel & 3u, live = big && sg_pages_live();
+    uint32_t th = big ? 26u : 22u, row = big ? 30u : 0u, h = live ? SG_TILES_LIVE_H : big ? 72u : 36u;
     cv_begin(240, h, C_BLACK);
     for (j = 0; j < 16u; j++) {
         uint32_t idx = b0 + j, held = (sg_held >> j) & 1u;
@@ -1321,7 +1382,20 @@ static void sg_tiles_draw(uint32_t y, uint32_t big)
         if (song.playing && idx == t->seq_idx % len)
             cv_rect(x, ty + (int32_t)th + 1, w, 2, C_WHITE);
     }
-    for (j = 0; j < 4u && big; j++) {                    /* the four page slots: the one shown filled, the others in
+    if (live) {                                         /* (28 Nov 2026) the page tiles on black keys 1 to 4, BAR 1 .. BAR n:
+                                                         * the one shown in the voice's colour, the others grey; the playhead
+                                                         * a white line under its bar */
+        for (j = 0; j < pages && j < 4u; j++) {
+            int32_t x = 4 + (int32_t)j * 58;
+            char lb[6] = "BAR 1";
+            lb[4] = (char)('1' + j);
+            cv_rect(x, 62, 54, 12, j == sg_page() ? TE_COL[sel] : TE_G1);
+            te_text_c(x + 27, 60, lb, j == sg_page() ? C_BLACK : TE_G4);
+            if (song.playing && t->seq_idx % len / 16u == j)
+                cv_rect(x, 75, 54, 2, C_WHITE);
+        }
+    }
+    for (j = 0; j < 4u && big && !live; j++) {           /* the four page slots: the one shown filled, the others in
                                                          * use grey, the unused ones an outline (OCT+ past the last
                                                          * adds one); the one playing marked */
         int32_t x = 4 + (int32_t)j * 58;
@@ -1344,6 +1418,7 @@ static void sg_info_draw(uint32_t y, uint32_t h, uint32_t idx, uint32_t held)
     char ln[4][31], top[32], nm[20], pr[24];
     uint32_t i, n = (sg_lines_held = (uint8_t)held, sg_lines(t, idx, ln)), len = trk_len(t), b0 = sg_page() * 16u;
     const char *two = ln[0];
+    int32_t y2 = h < 34u ? 16 : 20, y1 = h < 34u ? 1 : 2;   /* (28 Nov 2026: under the page tiles, 31 px: closer) */
     cv_begin(240, h, C_BLACK);
     if (step_on(&t->step[idx]))
         sg_notes_str(nm, t->step[idx].note, t->step[idx].n, 20);
@@ -1358,14 +1433,14 @@ static void sg_info_draw(uint32_t y, uint32_t h, uint32_t idx, uint32_t held)
         if (sg_held & (sg_held - 1u))
             str_cpy(top + str_len(top), " +", 3);       /* (more steps held: edited together) */
         str_cpy(top + str_len(top), " HELD", 6);
-        cv_text(4, 2, &FONT_S, top, C_WHITE);
-        cv_text(236 - text_w(&FONT_S, nm), 2, &FONT_S, nm, col);
-        cv_text(4, 20, &FONT_S, two, two != ln[0] ? col : TE_G4);
+        cv_text(4, y1, &FONT_S, top, C_WHITE);
+        cv_text(236 - text_w(&FONT_S, nm), y1, &FONT_S, nm, col);
+        cv_text(4, y2, &FONT_S, two, two != ln[0] ? col : TE_G4);
     } else {
-        cv_text(4, 2, &FONT_S, nm, col);
+        cv_text(4, y1, &FONT_S, nm, col);
         sg_notes_str(pr, pen_n ? pen_note : &last_note, pen_n ? pen_n : 1u, 24);
-        cv_text(236 - text_w(&FONT_S, pr), 2, &FONT_S, pr, col);
-        cv_text(236 - text_w(&FONT_S, pr) - 4 - text_w(&FONT_S, "PEN"), 2, &FONT_S, "PEN", TE_G3);
+        cv_text(236 - text_w(&FONT_S, pr), y1, &FONT_S, pr, col);
+        cv_text(236 - text_w(&FONT_S, pr) - 4 - text_w(&FONT_S, "PEN"), y1, &FONT_S, "PEN", TE_G3);
         fmt_int(pr, (int32_t)b0 + 1);
         str_cpy(pr + str_len(pr), "-", 2);
         fmt_int(pr + str_len(pr), (int32_t)(b0 + 16u < len ? b0 + 16u : len));
@@ -1376,9 +1451,9 @@ static void sg_info_draw(uint32_t y, uint32_t h, uint32_t idx, uint32_t held)
             str_cpy(b, two, 31);
             while (b[0] && text_w(&FONT_S, b) > 226 - text_w(&FONT_S, pr))
                 b[str_len(b) - 1u] = 0;
-            cv_text(4, 20, &FONT_S, b, TE_G4);
+            cv_text(4, y2, &FONT_S, b, TE_G4);
         }
-        cv_text(236 - text_w(&FONT_S, pr), 20, &FONT_S, pr, TE_G3);
+        cv_text(236 - text_w(&FONT_S, pr), y2, &FONT_S, pr, TE_G3);
     }
     cv_blit(0, y);
 }
@@ -1397,6 +1472,7 @@ static void sg_draw(void)
     uint32_t locked = 0, dim = 0;
     if (ui.cursor >= len)
         sg_cur_set(len - 1u);
+    sg_pages_mark();
     c = h0 >= 0 ? (uint32_t)h0 : sg_cur();
     if (sr_on || (((song.rec >> song.sel) & 1u) && sr_here()))   /* (PHEBUS) the state: STEP REC, or a live take on the GRID */
         str_cpy(title, sr_on ? "STEP REC" : "LIVE REC", 20);
@@ -1415,6 +1491,7 @@ static void sg_draw(void)
     sig = sig * 31u + sr_on * 5u + sr_down * 11u + sr_n * 13u + sr_nt[0] * 17u + sr_nt[1] * 19u + sr_nt[2] * 23u +
           sr_nt[3] * 29u;
     sig = sig * 31u + (uint32_t)mxt[song.sel % NPART].spice * 101u + (uint32_t)mxt[song.sel % NPART].dice * 7u;   /* (wave 5) */
+    sig = sig * 31u + (uint32_t)sg_pages_live() * 4099u;   /* (28 Nov 2026: the page tiles) */
     if (!syn_tab && syn_hcur() == TH_AD && !sr_on && !sg_held)   /* (U4) SEQ > A-D: the four patterns, not the steps (a step
                                                          * held: the steps, as on the drums) */
         sig = patt_tiles_sig() * 7919u + 104729u;
@@ -1425,11 +1502,12 @@ static void sg_draw(void)
         cv_blit(0, SG_BODY_Y);
     } else if (ui.force || sig != tiles_sig) {
         tiles_sig = sig;
+        uint32_t th = sg_pages_live() ? SG_TILES_LIVE_H : 72u;
         sg_tiles_draw(SG_BODY_Y, 1);
         if (sr_on)
-            sr_detail_draw(SG_BODY_Y + 72u, 131u - SG_BODY_Y - 72u);
+            sr_detail_draw(SG_BODY_Y + th, 131u - SG_BODY_Y - th);
         else
-            sg_info_draw(SG_BODY_Y + 72u, 131u - SG_BODY_Y - 72u, c, h0 >= 0);
+            sg_info_draw(SG_BODY_Y + th, 131u - SG_BODY_Y - th, c, h0 >= 0);
     }
     if (sr_on) {                                        /* STEP REC: OCT STEP VEL STEPS */
         static const char *const LS[4] = {"OCT", "STEP", "VEL", "STEPS"};

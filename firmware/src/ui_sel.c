@@ -9,13 +9,15 @@
  *   on the drum screen (Ben, 23 Nov 2026, picker "Drum sound pick: SELECT knob") the selected SOUND, one of the 16 a detent,
  *                   on every tab (it was SEL held + a key); the sound's own WAVE, MODEL, filter TYPE stay on its knobs. The
  *                   kit's INSERT and SLICER pages (review 26 Nov, "Type on SELECT, as synths"): their type, as a synth's
+ *   on the STUTTER lane (Ben, 28 Nov 2026: "a selector similar to the drums") the PERFORM pad whose steps the keys show,
+ *                   in the PERFORM grid's order, then the lane's own repeats; round from the last to the first (ui_stut.c)
  *   with a step held the type is LOCKED on it, as a knob's value is (Ben's Rytm lock), where it can be: the oscillator's TYPE,
  *                   an FX slot's TYPE cannot (the Rytm's machine): NOT LOCKABLE. The drum screen with a step held: the
  *                   sound stays (the held step is that sound's)
  *   where it shows  the header's title place (op_header): a chip, the knob's little dial and the value, in the voice's colour;
  *                   filled for a moment after a turn, as a touched dial's label is. No chip: SELECT does nothing here */
 static int vis_shown(void);                             /* (ui_vis.c) */
-enum { SK_NONE, SK_PAGE, SK_SOUND };
+enum { SK_NONE, SK_PAGE, SK_SOUND, SK_PAD };
 /* the type on the screen shown: SK_PAGE (*pg its page, *id its sel) or SK_DRUM (*id a drum sound parameter), else SK_NONE */
 static uint32_t sel_target(const page_t **pg, uint32_t *id)
 {
@@ -24,8 +26,8 @@ static uint32_t sel_target(const page_t **pg, uint32_t *id)
     if (ui.menu || ui.layer != LY_PLAY || ui.hold_kind || rec_wait || ui.home || vis_shown())
         return SK_NONE;
     if (on_drum_page()) {
-        if (stl_shown())
-            return SK_NONE;
+        if (stl_shown())                                /* the STUTTER lane: the pad (ui_stut.c) */
+            return SK_PAD;
         if (song.sel == TRK_DRUM && !dpg_bus())         /* the drum screen: the sound */
             return SK_SOUND;
         if (song.sel == TRK_DRUM)                       /* (review 26 Nov, "Type on SELECT, as synths") the kit's pages: their
@@ -95,6 +97,10 @@ static int sel_turn(int32_t s)
         return 0;
     sel_t = 40;
     ui.force = 1;
+    if (kind == SK_PAD) {
+        stl_sel_turn(s);
+        return 1;
+    }
     if (kind == SK_SOUND) {                             /* the drum screen: the next / previous of the 16 sounds, in key order
                                                          * (the drum grid in the Rytm order, drums.c DG_SEL: KICK RIM SNARE 2
                                                          * SNARE, KICK 2 ...), round from CRASH to KICK */
@@ -146,7 +152,11 @@ static int sel_chip(char *v, int32_t *ratio, uint16_t *col)
     *col = TE_COL[song.sel & 3u];
     if (kind == SK_NONE)
         return 0;
-    if (kind == SK_SOUND) {
+    if (kind == SK_PAD) {                               /* the STUTTER lane's pad, in its colour (an effect white) */
+        str_cpy(v, ste_short(stl_sel()), 8);
+        *ratio = (int32_t)(stl_sel()) * 1000 / (int32_t)(STL_NE - 1u);
+        *col = ste_col(stl_sel());
+    } else if (kind == SK_SOUND) {
         str_cpy(v, LANE_SHORT[drum_lane & 15u], 8);
         *ratio = (int32_t)white_of_lane_o(drum_lane, DG_SEL) * 1000 / (DRUM_LANES - 1);   /* (its key's place) */
         *col = TE_DRUM;

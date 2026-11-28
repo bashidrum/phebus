@@ -62,6 +62,10 @@ static void project_load(uint32_t i) { (void)i; loads++; }
 static void project_erase(uint32_t i) { (void)i; erases++; ui_message("ERASED"); }
 static uint32_t arrangement_ready(void) { return 3; }
 static void arrangement_apply(uint32_t s) { (void)s; }
+static int32_t chain_due(void) { return -1; }        /* (28 Nov 2026: CHAIN, project.c arranger_scene.c; tests/w15_test.c) */
+static int chain_take(uint32_t s) { (void)s; return 0; }
+static int32_t chain_next(uint32_t s) { return (int32_t)s; }
+static uint32_t chain_bars(void) { return 1; }
 static uint32_t sec_stores, sec_loads;
 static void section_store(uint32_t s) { sec_stores++; live_sec = (int8_t)s; }
 static void section_load(uint32_t s) { sec_loads++; live_sec = (int8_t)s; }
@@ -175,33 +179,32 @@ static const char *sub_line(void) { return layer_sub_shown; }
 static uint32_t px_count(uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, uint16_t c)   /* pixels of colour c in a box */
 { uint32_t x, y, n = 0; for (y = y0; y < y0 + h; y++) for (x = x0; x < x0 + w; x++) n += swap16(screen[y * 240u + x]) == c; return n; }   /* the layer's sub line as last drawn (ui_layers.c) */
 
-/* PHEBUS (Ben, 21 Nov 2026: "just a plain sawtooth is fine for the bass, chords, and lead"; "Keep presets, plain start";
- * "JUNO on track 2"; picker "ACID for bass"): the default sounds. Track 1 INIT ACID mono, an octave down (a saw through
- * the 303's filter, part open, a moderate envelope: AC below); track 2 JUNO polyphonic; track 3 PLAITS VA
- * mono; each a plain saw (JUNO: SAW, PW 0, SUB 0, NOISE 0, CUT 127, RES 0, ENV 0, CHORUS OFF; VA: MODEL 5, HARM 64,
- * TIMB 0, MRPH 64, ENV 0, SUB 0), the INIT preset, no send, no LFO routing, no glide, no insert, full sustain */
+/* PHEBUS: the default sounds (28 Nov 2026: voice 1 chords, voice 2 bass on ACID, voice 3 lead). Voices 1 and 3 INIT JUNO
+ * polyphonic (a plain saw: SAW, PW 0, SUB 0, NOISE 0, CUT 127, RES 0, ENV 0, CHORUS OFF, the voice filter open); voice 2
+ * INIT ACID MONO, an octave down, its filter opened up (CUTOFF 100), RESO 0, no filter envelope, no drive. Each the INIT
+ * preset, no FX slot, no send, no LFO routing, no glide, no insert, no arp, no chord, full sustain */
 static int plain_defaults(void)
 {
-    static const int8_t JU[8] = {0, 0, 0, 0, 127, 0, 0, 0}, VA[8] = {5, 64, 0, 64, 0, 0, 0, 0}, AC[8] = {0, 45, 45, 55, 55, 0, 0, 21};
+    static const int8_t JU[8] = {0, 0, 0, 0, 127, 0, 0, 0}, AC[8] = {0, 45, 45, 55, 55, 0, 0, 21};
     uint32_t i, k;
-    int ok = trk[0].eng_req == ENGI_ACID && trk[1].eng_req == ENGI_JUNO && trk[2].eng_req == ENGI_PRISM &&
-             !strcmp(ENGINES[ENGI_ACID]->presets[trk[0].preset].name, "INIT ACID") && trk[0].preset == ACID_INIT &&
-             !strcmp(ENGINES[ENGI_JUNO]->presets[trk[1].preset].name, "INIT JUNO") &&
-             !strcmp(ENGINES[ENGI_PRISM]->presets[trk[2].preset].name, "INIT PLAITS") &&
-             trk[0].p[P_VOICE] != V_POLY && trk[1].p[P_VOICE] == V_POLY && trk[2].p[P_VOICE] != V_POLY &&
-             trk[0].p[P_TRANS] == -12 && trk[1].p[P_TRANS] == 0 && trk[2].p[P_TRANS] == 0;
+    int ok = trk[0].eng_req == ENGI_JUNO && trk[1].eng_req == ENGI_ACID && trk[2].eng_req == ENGI_JUNO &&
+             !strcmp(ENGINES[ENGI_JUNO]->presets[trk[0].preset].name, "INIT JUNO") &&
+             !strcmp(ENGINES[ENGI_ACID]->presets[trk[1].preset].name, "INIT ACID") && trk[1].preset == ACID_INIT &&
+             !strcmp(ENGINES[ENGI_JUNO]->presets[trk[2].preset].name, "INIT JUNO") &&
+             trk[0].p[P_VOICE] == V_POLY && trk[1].p[P_VOICE] == V_MONO && trk[2].p[P_VOICE] == V_POLY &&
+             trk[0].p[P_TRANS] == 0 && trk[1].p[P_TRANS] == -12 && trk[2].p[P_TRANS] == 0;
     for (i = 0; i < NPART; i++) {
         const track_t *t = &trk[i];
         for (k = 0; k < 8u; k++)
-            ok &= t->p[P_E0 + k] == (i == 0u ? AC[k] : i == 1u ? JU[k] : VA[k]);
+            ok &= t->p[P_E0 + k] == (i == 1u ? AC[k] : JU[k]);
+        for (k = 0; k < NXSLOT; k++)
+            ok &= t->p[P_XS(k, 0)] == XT_OFF;
         ok &= !t->p[P_DIST] && !t->p[P_CHOR] && !t->p[P_DLY] && !t->p[P_REV] && !t->p[P_ITYPE] && !t->p[P_GLIDE] &&
-              !t->p[P_LD_PIT] && !t->p[P_LD_FLT] && !t->p[P_LD_SHP] && !t->p[P_LD_AMP] &&
+              !t->p[P_LD_PIT] && !t->p[P_LD_FLT] && !t->p[P_LD_SHP] && !t->p[P_LD_AMP] && !t->p[P_CHORD] &&
               !t->p[P_ED_PIT] && !t->p[P_ED_SHP] && t->p[P_SUS] == 127 && t->p[P_ATK] <= 10 && t->p[P_REL] <= 20 &&
-              !t->p[P_SLCR] && !t->p[P_TFLT] && !t->p[P_AMODE] && t->p[P_FTYPE] == VF_LP24 && !t->p[P_OCT] && !t->p[P_TUNE];
-        /* (wave 4) the voice filter: ACID's 303 speaks (its envelope, OWN, a decay, a little ENV amount: the ENVMOD 55 it
-         * had), JUNO and PLAITS open, no envelope on it */
-        ok &= i == 0u ? t->p[P_ED_FLT] > 0 && t->p[P_FLINK] == 1 && t->p[P_FCUT] == 45 && t->p[P_FRES] == 45 && !t->p[P_FSUS]
-                      : !t->p[P_ED_FLT] && t->p[P_FCUT] == 127 && !t->p[P_FRES] && !t->p[P_FLINK];
+              !t->p[P_SLCR] && !t->p[P_TFLT] && !t->p[P_AMODE] && t->p[P_FTYPE] == VF_LP24 && !t->p[P_OCT] && !t->p[P_TUNE] &&
+              !t->p[P_ED_FLT] && !t->p[P_FRES] && !t->p[P_FDRV] && !t->p[P_SSWING];
+        ok &= i == 1u ? t->p[P_FCUT] == 100 : t->p[P_FCUT] == 127 && !t->p[P_FLINK];
     }
     return ok;
 }
@@ -263,7 +266,7 @@ static uint32_t st_hash(void)
     v[13] = ly_lock, v[14] = fx_wet, v[15] = (uint32_t)(mac_env[0] + 100) | (uint32_t)(mac_dep[0] + 100) << 8;
     v[16] = syn_tab | syn_pg << 8, v[17] = drum_lane, v[18] = sg_held, v[19] = (uint32_t)song.sel | drum_keys << 4;
     v[20] = cur_cat(), v[21] = sr_on, v[22] = syn_half[0] | (uint32_t)syn_hcur() << 8, v[23] = drum_pg | dpg_half() << 8;
-    v[24] = stl_pg | (uint32_t)stl_new << 8 | (uint32_t)stl_view << 16 | (uint32_t)stl_held << 17, v[25] = song.rec | (uint32_t)rec_wait << 8;   /* (wave 14) */
+    v[24] = stl_pg | (uint32_t)stl_sel() << 8 | (uint32_t)stl_view << 16 | (uint32_t)stl_held << 17, v[25] = song.rec | (uint32_t)rec_wait << 8;   /* (wave 14) */
     st_part[0] = h32(h, v, sizeof v);
     h = 2166136261u;
     for (i = 0; i < NTRK; i++) {
@@ -878,7 +881,7 @@ int main(int argc, char **argv)
         ok &= !TDRUM->p[P_DIST] && !TDRUM->p[P_DLY] && !TDRUM->p[P_REV] && !TDRUM->p[P_ITYPE] && !song.g[G_DRREV] &&
               !song.g[G_DRDLY] && !song.g[G_SWING] && !song.g[G_DUST] && !song.g[G_DUCK] && !song.g[G_FILT];
         check(ok, "power-on: every send 0 (tracks, drum sounds), no DIST / INSERT, no swing, master FX off");
-        check(plain_defaults(), "power-on: plain saws: INIT ACID bass (mono, -12), JUNO chords (poly), PLAITS VA lead (mono)");
+        check(plain_defaults(), "power-on: plain saws, dry: JUNO chords (poly), ACID bass (mono, -12, open), JUNO lead (poly)");
         check(ACID_INIT == NELEM(ACID_PRESETS) - 1u && ACID_INIT == 6u && !strcmp(ACID_PRESETS[ACID_INIT].name, "INIT ACID") &&
               ACID_PRESETS[ACID_INIT].e[0] == 0 && !ACID_PRESETS[ACID_INIT].e[5] && !ACID_PRESETS[ACID_INIT].e[6] &&
               ACID_PRESETS[ACID_INIT].mono && preset_trim(ENGI_ACID, ACID_INIT) == 18 && preset_trim(ENGI_ACID, 0) == 23,
@@ -980,7 +983,7 @@ int main(int argc, char **argv)
         set_engine_of(&trk[0], ENGI_JUNO); frame();
         check(home_knob(0, &d) == &trk[0].p[P_FCUT] && str_eq(d->label, "CUTOFF") && home_knob(1, &d) == &trk[0].p[P_DEC],
               "HOME knobs, JUNO: CUTOFF the voice filter's, DECAY the amp ENV's (LINK)");
-        song.sel = 2; frame();
+        set_engine_of(&trk[2], ENGI_PRISM); song.sel = 2; frame();   /* (28 Nov 2026: voice 3 starts on JUNO; PLAITS put on) */
         check(trk[2].eng_req == ENGI_PRISM && home_knob(0, &d) == &trk[2].p[P_FCUT] && home_knob(1, &d) == &trk[2].p[P_DEC],
               "HOME knobs, PLAITS: CUTOFF the voice filter's, DECAY the ENV's DEC");
         set_engine_of(&trk[1], ENGI_ELEM); song.sel = 1; frame();
@@ -1960,8 +1963,10 @@ int main(int argc, char **argv)
             mxt[0].spice = 0; mxt[0].dice = d0;
         }
         tap(B_SCL); frame();                            /* (TRIG 1/2: NOTE STEP HIT VEL) */
-        key(3);                                           /* (wave 10: a black key turns no page: not drawn) */
-        check(ui.cursor / 16u == 0u, "GRID: black key 2 (wave 10, not drawn): no page turned");
+        key(3);                                           /* (28 Nov 2026: black keys 1 to 4 are the page tiles, drawn) */
+        check(ui.cursor / 16u == 1u, "GRID: black key 2 (the page tile BAR 2, drawn): bar 2 shown");
+        key(1);
+        check(ui.cursor / 16u == 0u, "GRID: black key 1: bar 1 again");
         press(B_OCTUP); release(B_OCTUP); frames(20);     /* (wave 10) OCT+ tapped: the next page of steps */
         check(ui.cursor / 16u == 1u, "GRID: OCT+ tapped: the page of steps 17-32");
         ui.force = 1; frame(); ppm("grid-synth-p2");
@@ -2191,7 +2196,8 @@ int main(int argc, char **argv)
         memcpy(trk, keep, sizeof keep); dpat = keep_dp; sync_reload = 1;
         song.sel = TRK_DRUM;
     }
-    {   /* REVIEW 4: the GRID follows the playhead onto the next page; a page picked by hand stays until it moves on */
+    {   /* REVIEW 4: the GRID follows the playhead onto the next page; a page picked by hand stays (28 Nov 2026: until another is
+         * picked) */
         track_t *t = &trk[0];
         static track_t keep[NTRK];
         static dpat_t keep_dp;                          /* (PHEBUS wave 2: the drum pattern is not in trk[]) */
@@ -2212,7 +2218,7 @@ int main(int argc, char **argv)
         frames(2);
         check(t->seq_idx % 32u < 16u && ui.cursor / 16u == 0u, "  ... and the playhead back on page 1: page 1");
         for (j = 0; j < 400u && t->seq_idx % 32u < 17u; j++) frame();
-        check(ui.cursor / 16u == 1u, "  ... onto page 2 again: page 2");
+        check(ui.cursor / 16u == 0u, "  ... onto page 2 again: page 1 stays, picked by hand (28 Nov 2026: until another is picked)");
         transport_req = 2; frames(4);
         go_home(); frames(4);
         memcpy(trk, keep, sizeof keep); dpat = keep_dp; sync_reload = 1;
@@ -2737,8 +2743,10 @@ int main(int argc, char **argv)
         check((keys_lit() >> key_of_white(2)) & 1u, "grid: its key lit");
         key(key_of_white(2));
         check(!dt_mask(2), "grid: the key again clears it");
-        key(3);                                                     /* (G#3: wave 10, not drawn: nothing) */
-        check(drum_cursor / 16u == 0u, "grid: a black key (wave 10, not drawn): no page");
+        key(3);                                                     /* (G#3: 28 Nov 2026, the page tile 2, drawn) */
+        check(drum_cursor / 16u == 1u, "grid: black key 2 (the page tile 2, drawn): its page");
+        key(1);
+        check(drum_cursor / 16u == 0u, "grid: black key 1: page 1 again");
         tap(B_OCTUP); frames(20);
         check(drum_cursor / 16u == 1u, "grid: OCT+ tapped: the page of steps (17-32)");
         key(key_of_white(0));
@@ -2763,13 +2771,17 @@ int main(int argc, char **argv)
         check(dt_has(25, 2), "grid: a white key sets the step of the sound picked");
         key(key_of_white(9)); frame();
         check(!dt_has(25, 2), "grid: again: cleared");
-        {   /* PHEBUS (21 Nov 2026): the STUTTER lane, after DRUM on the GRID (ui_stut.c, punch.c stl) */
+        {   /* PHEBUS: the STUTTER lane, the PERFORM pads sequenced step by step (Ben, 28 Nov 2026: "a selector similar to the
+             * drums that you could then add in step by step"; reading confirmed: SELECT picks a pad, named; the white keys
+             * show and toggle its steps, a page a bar; hold a step + a knob: how long it lasts and its amount; neighbouring
+             * steps of one pad join into one move; 31 moves) (ui_stut.c, punch.c stl) */
             uint32_t j, kw0 = key_of_white(0), kw12 = key_of_white(12);
-            check(stl_new == 0u && !strcmp(STL_LEN[stl_new], "1/4"),
-                  "STUTTER (Ben, 21 Nov: \"1/4 is preferably\"): new steps start at 1/4");
-            memset(&stl, 0, sizeof stl); stl.len = 16; stl.act = 1; stl_new = 1;
+            char cv_[10]; int32_t cr; uint16_t cc;
+            const pev_t *e;
+            check(stl_sel() == PF_S4, "STUTTER: the pad picked to start: 1/4 (Ben, 21 Nov: \"1/4 is preferably\")");
+            memset(&stl, 0, sizeof stl); stl.len = 16; stl.act = 1;
             ui.force = 1; frame();
-            for (j = 0; j < 8u && cur_cat() != CT_STUT; j++) tap(B_FX);   /* (wave 14: FX's last category) */
+            for (j = 0; j < 8u && cur_cat() != CT_STUT; j++) tap(B_FX);   /* (FX's last category) */
             frames(2);
             check(stl_shown() && song.sel == TRK_DRUM && grid_keys_on() && kb_grid,
                   "STUTTER: FX to its last category, STUT: the lane, the keys its steps");
@@ -2778,75 +2790,172 @@ int main(int argc, char **argv)
                   "STUTTER: the track strip underlines the voice still selected (DR), as on the MIX pages");
             check(px_count(2, 1, 46, 18, TE_G4) > 40u && px_count(48, 0, 4, 20, TE_G4) == 0,
                   "STUTTER: its header tag drawn in the box (MIX, the whole mix's)");
+            check(sel_chip(cv_, &cr, &cc) && !strcmp(cv_, "1/4") && cc == C_WHITE, "STUTTER: SELECT's chip names the pad (1/4, white: the whole mix)");
+            encs[panel.enc[EN_SELECT]] = 1; frame();
+            check(stl_sel() == PF_S8 && sel_chip(cv_, &cr, &cc) && !strcmp(cv_, "1/8"), "STUTTER: SELECT a detent: the next pad, 1/8 (named)");
             key(kw12);
-            check(stl_lit(12) && stl_code(12) == 1u, "STUTTER: tap step 13: lit, 1/8 (the length for new steps)");
+            e = &stl.ev[0];
+            check(pev_count() == 1u && (e->fx & 31u) == PF_S8 + 1u && e->st == 12u && e->len == 1u && !stl_lit(12) &&
+                  (e->fx & 0x80u) && ((e->fx >> 5) & 3u) == 3u && e->kv == perf.par[PF_S8][3],
+                  "STUTTER: tap step 13: 1/8 over it, one move (a span), with the amount for new steps (its AMOUNT now)");
             check(!dt_mask(12), "STUTTER: ... and no drum hit set");
+            check(stl_keys_lit(0) == 1u << kw12, "STUTTER: ... its key lit, no other");
             key(kw12);
-            check(!stl_lit(12), "STUTTER: tap it again: off");
-            encs[panel.enc[EN_K1]] = -1; frame();
-            check(stl_new == 0u, "STUTTER: KNOB 1 left: new steps 1/4");
+            check(pev_count() == 0u, "STUTTER: tap it again: off");
             for (j = 12; j < 16u; j++) key(key_of_white(j));
-            check(stl_lit(12) && stl_lit(15) && stl_code(13) == 0u, "STUTTER: steps 13-16 lit at 1/4");
+            check(pev_count() == 1u && ste_mask(PF_S8) == 0xF000u && stl.ev[0].st == 12u && stl.ev[0].len == 4u,
+                  "STUTTER: steps 13-16 tapped: neighbours join, one move of 4 (PADS 1)");
+            key(key_of_white(14));
+            check(pev_count() == 2u && ste_mask(PF_S8) == 0xB000u, "STUTTER: tap step 15 (its middle): split, two moves (13-14, 16)");
+            key(key_of_white(14));
+            check(pev_count() == 1u && ste_mask(PF_S8) == 0xF000u, "STUTTER: tap it again: one move again");
             fm1_in.notes |= 1u << key_of_white(14); frame();
             encs[panel.enc[EN_K1]] = 1; frame(); encs[panel.enc[EN_K1]] = 1; frame();
+            check(pev_count() == 1u && ste_mask(PF_S8) == 0xF003u && ste_span_at(PF_S8, 1) == ste_span_at(PF_S8, 12), "STUTTER: hold step 15 + KNOB 1 right twice: its move 6 steps, on round the lane's end (13-16, 1-2: one move)");
+            encs[panel.enc[EN_K1]] = -1; frame(); encs[panel.enc[EN_K1]] = -1; frame();
+            check(ste_mask(PF_S8) == 0xF000u, "STUTTER: ... left twice: 4 again");
+            e = ste_span_at(PF_S8, 14);
+            j = e ? (uint32_t)e->kv : 0u;
+            encs[panel.enc[EN_K2]] = -1; frame();
+            e = ste_span_at(PF_S8, 14);
+            check(e && (e->fx & 0x80u) && ((e->fx >> 5) & 3u) == 3u && e->kv < (int8_t)j && e->kv >= (int8_t)j - 20,
+                  "STUTTER: ... KNOB 2 left: the move's AMOUNT (PERFORM's KNOB 4 for 1/8) below 100, kept with it");
             ui.force = 1; frame(); ppm("grid-stutter-held");
+            check(px_count(0, OP_KNOB_Y, 240, 20, TE_G4) > 20u, "STUTTER: ... the dials say LEN and AMOUNT");
             fm1_in.notes &= ~(1u << key_of_white(14)); frame();
-            check(stl_lit(14) && stl_code(14) == 2u && stl_code(13) == 0u, "STUTTER: hold step 15 + KNOB 1: that step 1/16, the others kept");
-            check(stl_new == 0u, "STUTTER: ... the length for new steps unchanged");
+            check(ste_mask(PF_S8) == 0xF000u, "STUTTER: ... let go: the step stays (a knob turned)");
             press(B_SAVE); press(B_OCTDN); release(B_OCTDN); release(B_SAVE); frames(2);
-            check(stl_code(14) == 0u, "STUTTER: SAVE + OCT-: undo (step 15 back to 1/4)");
+            e = ste_span_at(PF_S8, 14);
+            check(e && e->kv == (int8_t)j, "STUTTER: SAVE + OCT-: undo (the amount back)");
             press(B_SAVE); press(B_OCTUP); release(B_OCTUP); release(B_SAVE); frames(2);
-            check(stl_code(14) == 2u, "STUTTER: SAVE + OCT+: redo");
-            {   /* (PHEBUS, picker "Replay the steps") six lengths, KNOB 1 right shorter, left longer: 1/1 1/2 1/4 1/8 1/16 1/32 */
-                static const char *const ORD[6] = {"1/1", "1/2", "1/4", "1/8", "1/16", "1/32"};
+            e = ste_span_at(PF_S8, 14);
+            check(e && e->kv < (int8_t)j, "STUTTER: SAVE + OCT+: redo");
+            {   /* (Ben, 28 Nov: "AMOUNT for new steps") KNOB 1, nothing held: the pad's own knob, which the next taps take */
+                int8_t a0 = perf.par[PF_S8][3];
+                frames(20);
+                encs[panel.enc[EN_K1]] = -1; frame();
+                check(perf.par[PF_S8][3] < a0 && ste_mask(PF_S8) == 0xF000u, "STUTTER: KNOB 1 (nothing held): 1/8's AMOUNT down, the moves kept as they are");
+                key(key_of_white(9));
+                e = ste_span_at(PF_S8, 9);
+                check(e && e->kv == perf.par[PF_S8][3], "STUTTER: ... a step tapped next takes it");
+                key(key_of_white(9));
+                ui.force = 1; frame(); ppm("grid-stutter-amount");
+                perf.par[PF_S8][3] = a0;
+            }
+            {   /* KNOB 2 with a step held: every pad's amount named as PERFORM names it, never a second LENGTH beside LEN */
+                uint32_t q, ok2 = 1;
+                for (q = 0; q < STL_NE; q++) {
+                    int32_t k = ste_knob(q, 0);
+                    if (k >= 0) ok2 &= strcmp(PFD[ste_pad(q)].k[k].lab, "LENGTH") != 0 && PFD[ste_pad(q)].k[k].kind != KK_NONE;
+                }
+                check(ok2 && ste_knob(PF_SWDN, 0) == 2 && !strcmp(PFD[PF_SWDN].k[2].lab, "RANGE") && !strcmp(PFD[PF_STOP].k[ste_knob(PF_STOP, 0)].lab, "TIME"),
+                      "STUTTER: KNOB 2's name on every pad: AMOUNT, TIME (STOP), RANGE (the sweeps); no LENGTH beside LEN");
+            }
+            {   /* SELECT walks every pad in the PERFORM grid's order, then the lane's own repeats, and round */
+                static const char *const ORD[STL_NE] = {"1/1", "1/2", "1/4", "1/8", "1/16", "HALF", "ECHO", "VERB", "ISO LO",
+                    "ISO MID", "ISO HI", "MOTION", "CRUSH", "PHASER", "JET", "VOWEL", "V1", "V2", "V3", "KICKS", "TOPS", "SH+CL",
+                    "HT+SN", "REVERSE", "STOP", "SWP DN", "SWP UP", "1/4T", "1/8T", "1/16T", "1/8D", "1/16D", "1/32"};
                 uint32_t q, ok = 1;
-                frames(16);                             /* (the knobs quiet ~250 ms after the EDIT layer: #39) */
-                fm1_in.notes |= 1u << key_of_white(14); frame();
-                for (q = 0; q < 8u; q++) { encs[panel.enc[EN_K1]] = -1; frame(); }
-                ok &= stl_code(14) == 5u && !strcmp(STL_LEN[stl_code(14)], "1/1");
-                ui.force = 1; frame(); ppm("grid-stutter-long");
-                for (q = 1; q < 6u; q++) { encs[panel.enc[EN_K1]] = 1; frame(); ok &= !strcmp(STL_LEN[stl_code(14)], ORD[q]); }
-                encs[panel.enc[EN_K1]] = 1; frame();
-                ok &= stl_code(14) == 3u;
-                for (q = 0; q < 4u; q++) { encs[panel.enc[EN_K1]] = -1; frame(); }
-                ok &= stl_code(14) == 4u;
-                fm1_in.notes &= ~(1u << key_of_white(14)); frame();
-                check(ok && stl_lit(14), "STUTTER: hold a step + KNOB 1 left to 1/1 (no further), right 1/2 1/4 1/8 1/16 1/32 (no further)");
-                ui.force = 1; frame(); ppm("grid-stutter-half");
-                stl_put_step(14, 2);                    /* (back to 1/16 for what follows) */
+                frames(20);
+                for (q = 0; q < STL_NE; q++) {
+                    encs[panel.enc[EN_SELECT]] = 1; frame();
+                    ok &= sel_chip(cv_, &cr, &cc) && !strncmp(cv_, ORD[(PF_S8 + 1u + q) % STL_NE], 7);
+                }
+                check(ok && stl_sel() == PF_S8, "STUTTER: SELECT: 1/1 .. SWP UP in PERFORM's order, the lane's 1/4T .. 1/32, round to the first");
+                encs[panel.enc[EN_SELECT]] = -1; frame();
+                check(stl_sel() == PF_S4, "STUTTER: SELECT left: the one before");
+                encs[panel.enc[EN_SELECT]] = 1; frame();
+            }
+            {   /* a mute: its voice's colour; the keys show only the pad picked */
+                uint32_t q;
+                for (q = 0; q < PF_MV2 - PF_S8; q++) { encs[panel.enc[EN_SELECT]] = 1; frame(); }
+                check(stl_sel() == PF_MV2 && sel_chip(cv_, &cr, &cc) && cc == TE_COL[1], "STUTTER: V2 picked: its chip in voice 2's colour");
+                check(stl_keys_lit(0) == 0u, "STUTTER: ... the keys show V2's steps only (none: 1/8's are not lit)");
+                key(kw0); key(key_of_white(1));
+                check(ste_mask(PF_MV2) == 3u && pev_count() == 2u, "STUTTER: ... steps 1, 2 tapped: one V2 move (PADS 2)");
+                ui.force = 1; ui.msg_t = 0; frame(); ppm("grid-stutter-mute");
+                check(px_count(0, SG_BODY_Y + 45, 240, 32, TE_COL[1]) > 200u, "STUTTER: ... its steps drawn in voice 2's colour");
+                fm1_in.notes |= 1u << kw0; frame();
+                press(B_OCTDN); release(B_OCTDN);
+                fm1_in.notes &= ~(1u << kw0); frame();
+                check(ste_mask(PF_MV2) == 0u && ste_mask(PF_S8) == 0xF000u, "STUTTER: hold step 1 + OCT-: V2's move over it goes (both steps), 1/8's kept");
+                for (q = 0; q < PF_MV2 - PF_S8; q++) { encs[panel.enc[EN_SELECT]] = -1; frame(); }
+                check(stl_sel() == PF_S8, "(back on 1/8)");
+            }
+            {   /* LANE FULL: 31 moves; a 32nd, or a split that needs one, refused, nothing changed */
+                pev_t keep[PEV_N];
+                uint32_t q;
+                memcpy(keep, stl.ev, sizeof keep);
+                for (q = 0, j = 0; q < PEV_N; q++)
+                    if (!stl.ev[q].fx) stl.ev[q] = (pev_t){PF_CRUSH + 1u, (uint8_t)(2u * (j++ % 6u)), 1, 0};
+                check(pev_count() == PEV_N, "(31 moves in the lane)");
+                ui.msg_t = 0; key(key_of_white(9)); frame();
+                check(pev_count() == PEV_N && !ste_has(PF_S8, 9) && ui.msg_t && !strcmp(ui.msg, "LANE FULL"),
+                      "STUTTER: a 32nd move: LANE FULL, refused");
+                ui.force = 1; frame(); ppm("grid-stutter-full");
+                ui.msg_t = 0; key(key_of_white(13)); frame();
+                check(ste_mask(PF_S8) == 0xF000u && !strcmp(ui.msg, "LANE FULL"), "STUTTER: ... a split that needs one more: LANE FULL, the move kept");
+                key(key_of_white(15)); frame();
+                check(ste_mask(PF_S8) == 0x7000u, "STUTTER: ... a move's last step off (no split): fine");
+                key(key_of_white(15)); frame();
+                memcpy(stl.ev, keep, sizeof keep);
+                ui.msg_t = 0;
             }
             j = (uint32_t)TDRUM->p[P_SLEN];
             for (i = 0; i < 64u && stl.len < 32u; i++) { encs[panel.enc[EN_K4]] = 1; frame(); }
             check(stl.len == 32u && TDRUM->p[P_SLEN] == (int16_t)j, "STUTTER: KNOB 4: its own length, 32 steps (the drums keep theirs)");
-            key(3);                                      /* (wave 10: a black key, not drawn: nothing) */
-            check(stl_pg == 0u, "STUTTER: a black key (not drawn): no page");
+            {   /* a lane saved before: its lit steps show under their pad, play as before, and join a neighbour's move */
+                lane_set_ui(20, 1); lane_set_ui(21, 1);      /* (1/8 at steps 21, 22) */
+                check(ste_has(PF_S8, 20) && ste_has(PF_S8, 21) && !ste_has(PF_S4, 20), "STUTTER: old lit 1/8 steps: under the 1/8 pad");
+                lane_set_ui(5, 3);
+                check(ste_has(PF_NKEY + 5u, 5), "STUTTER: ... an old 1/32: under the lane's 1/32");
+                stl_put_step(5, -1);
+            }
+            key(PUNCH_BLACK[1]); frames(2);              /* (Ben, 28 Nov 2026: "Black keys 1-4 pick the page; it stays put") */
+            check(stl_pg == 1u && led_lv[14u + PUNCH_BLACK[1]] >= LL_LIT && led_lv[14u + PUNCH_BLACK[0]] == LL_GLOW,
+                  "STUTTER: black key 2 (its page tile): bar 2, lit; bar 1's tile glows");
+            ui.force = 1; frame(); ppm("grid-stutter-tiles");
+            key(PUNCH_BLACK[0]); key(PUNCH_BLACK[3]); key(PUNCH_BLACK[4]); frames(2);
+            check(stl_pg == 0u && led_lv[14u + PUNCH_BLACK[3]] == LL_OFF && led_lv[14u + PUNCH_BLACK[4]] == LL_OFF,
+                  "STUTTER: 2 bars: black key 1 bar 1; black keys 4 and 5 (no tile drawn): nothing, dark");
+            fm1_in.notes |= 1u << key_of_white(0); frame();   /* (a step held: the page tiles wait) */
+            key(PUNCH_BLACK[1]);
+            fm1_in.notes &= ~(1u << key_of_white(0)); frame(); frame();
+            check(stl_pg == 0u && !stl_held, "STUTTER: a step held: black key 2 does not turn the page");
+            key(key_of_white(0)); frame();                /* (the step that hold lit: off again) */
             tap(B_OCTUP); frames(20);
             check(stl_pg == 1u, "STUTTER: OCT+ tapped: steps 17-32");
-            encs[panel.enc[EN_K1]] = 1; frame();         /* (1/8) */
+            check(stl_keys_lit(0) == (1u << key_of_white(4) | 1u << key_of_white(5)), "STUTTER: ... the old 1/8 steps 21, 22 lit under 1/8");
+            key(key_of_white(6));
+            check(!stl_lit(20) && !stl_lit(21) && ste_mask(PF_S8) == (0xF000u | 0x7ull << 20) && pev_count() == 2u,
+                  "STUTTER: ... step 23 tapped: the old run and it, one move (21-23)");
+            key(key_of_white(6)); lane_set_ui(20, 1); lane_set_ui(21, 1);
+            ste_put(PF_S8, 0xF000u);
             key(kw12);
-            check(stl_lit(28) && stl_code(28) == 1u, "STUTTER: on page 2 the keys are steps 17-32 (step 29 lit, 1/8)");
+            check(ste_mask(PF_S8) == (0xF000u | 1ull << 28), "STUTTER: on page 2 the keys are steps 17-32 (step 29)");
             ui.msg_t = 0; ui.force = 1; frame(); ppm("grid-stutter-p2");
             encs[panel.enc[EN_K2]] = -1; frame();
-            check(!stl.act && stl_lit(28), "STUTTER: KNOB 2 left: the lane OFF, its steps kept");
+            check(!stl.act && ste_mask(PF_S8), "STUTTER: KNOB 2 left: the lane OFF, its moves kept");
             ui.msg_t = 0; ui.force = 1; frame(); ppm("grid-stutter-off");
             encs[panel.enc[EN_K2]] = 1; frame();
             check(stl.act, "STUTTER: KNOB 2 right: ON");
-            /* played: the steps lit ask for their loop as the playhead reaches them (punch.c stl_want) */
+            /* played: a move plays its pad over its steps (perf_block: the lane's pads), the old lit steps ask for their loop
+             * as they always did (punch.c stl_want) */
             {
-                uint32_t seen13 = 0, seen29 = 0, other = 0, n = 0, cur29 = 0;
+                uint32_t pad13 = 0, ring13 = 0, other = 0, n = 0, old21 = 0, cur29 = 0;
                 transport_req = 1;
                 while (n++ < 400u) {
                     frame();
-                    if (stl_pos == 12u || stl_pos == 13u) seen13 |= stl_want == PX_LOOP4;
-                    else if (stl_pos == 14u) seen13 |= (stl_want == PX_LOOP16) << 1;
-                    else if (stl_pos == 28u) { seen29 |= stl_want == PX_LOOP8; cur29 |= punch.cur == PX_LOOP8; }
-                    else other |= stl_want >= 0 && stl_pos != 15u;
+                    if (stl_pos >= 12u && stl_pos <= 15u) { pad13 |= (perf.lane >> PF_S8) & 1u; ring13 |= perf.ring == PX_LOOP8; }
+                    else if (stl_pos == 20u || stl_pos == 21u) old21 |= stl_want == PX_LOOP8;
+                    else if (stl_pos == 28u) cur29 |= punch.cur == PX_LOOP8 && ((perf.lane >> PF_S8) & 1u);
+                    else if (stl_pos != 16u && stl_pos != 22u && stl_pos != 29u) other |= perf.lane != 0u || stl_want >= 0;
                     if (stl_pos == 29u) { ui.force = 1; frame(); ppm("grid-stutter-play"); break; }
                 }
-                check(seen13 == 3u && seen29 && !other && cur29,
-                      "STUTTER: playing: steps 13-16 ask for LOOP 4 (15: LOOP 16), 29 LOOP 8, no other step; the punch plays it");
+                check(pad13 && ring13 && old21 && cur29 && !other,
+                      "STUTTER: playing: 13-16 and 29 play the 1/8 pad (its loop), the old 21-22 ask for 1/8 as before, nothing else");
                 transport_req = 2; frames(3);
-                check(stl_want < 0, "STUTTER: stopped: no stutter");
+                check(stl_want < 0 && !perf.lane, "STUTTER: stopped: no stutter");
             }
             /* (saved with the project and its sections: tests/project_test.c) */
             encs[panel.enc[EN_ALGO]] = -1; frames(2);
@@ -3402,19 +3511,27 @@ int main(int argc, char **argv)
         stl.ev[2] = (pev_t){PF_CRUSH + 1u, 12, 3, 0};
         stl.ev[3] = (pev_t){PF_MTOPS + 1u, 0, 16, 0};
         lane_set_ui(12, 0), lane_set_ui(13, 0);
+        stl_sel_put(PF_S4);                                /* (the old lit 1/4 steps the pad picked: the 1/8 span another's) */
         ui.force = 1; frame(); ppm("stut-fx");
-        check(px_count(4 + 4 * 29, 22 + 82, 2 * 29 - 2, 12, TE_G2) > 300u && px_count(4, 22 + 82, 4 * 29 - 2, 12, TE_G2) == 0u,
+        check(px_count(4 + 4 * 29, 22 + 85, 2 * 29 - 2, 11, TE_G1) > 300u && px_count(4, 22 + 85, 4 * 29 - 2, 11, TE_G1) == 0u,
               "V7: STUTTER lane: a recorded pad drawn under its steps' columns, the same rows of 8 (1/8 on 5-6: row 1, columns 5-6)");
         check(pev_count() == 4u && px_count(120, OP_KNOB_Y + 26, 54, 26, TE_G4) > 20u,
               "STUTTER lane: KNOB 3 says how many are recorded (FX 4)");
+        stl_sel_put(PF_SWDN);                              /* (SELECT: SWP DN, its move over steps 9-14) */
         fm1_in.notes |= 1u << key_of_white(9); frame();
         ui.force = 1; frame(); ppm("stut-fx-held");
         fm1_in.buttons |= BT(B_OCTDN); edges_btn |= BT(B_OCTDN); frame(); fm1_in.buttons &= ~BT(B_OCTDN); frame();
         fm1_in.notes &= ~(1u << key_of_white(9)); frame();
-        check(!stl.ev[1].fx && !stl.ev[3].fx && stl.ev[0].fx && stl.ev[2].fx, "STUTTER lane: step 10 held + OCT-: the pads over it erased (SW DN, TOPS), the rest kept");
-        check(!stl_lit(9), "STUTTER lane: ... and step 10, lit by that press, unlit again (the press was for the pads)");
+        check(!ste_mask(PF_SWDN) && ste_mask(PF_MTOPS) == 0xFFFFu && ste_mask(PF_S8) == 0x30u && ste_mask(PF_CRUSH) == 0x7000u,
+              "STUTTER lane: SWP DN picked, step 10 held + OCT-: its move erased (all of it), the other pads' kept (TOPS over it too)");
         press(B_SAVE); press(B_OCTDN); release(B_OCTDN); release(B_SAVE); frames(2);
-        check(stl.ev[1].fx && stl.ev[3].fx, "STUTTER lane: SAVE + OCT-: the erase undone");
+        check(ste_mask(PF_SWDN) == 0x3F00u && ste_mask(PF_MTOPS) == 0xFFFFu, "STUTTER lane: SAVE + OCT-: the erase undone");
+        stl_sel_put(PF_CRUSH);
+        fm1_in.notes |= 1u << key_of_white(9); frame();
+        fm1_in.buttons |= BT(B_OCTDN); edges_btn |= BT(B_OCTDN); frame(); fm1_in.buttons &= ~BT(B_OCTDN); frame();
+        fm1_in.notes &= ~(1u << key_of_white(9)); frame();
+        check(ste_mask(PF_CRUSH) == 0x7000u && pev_count() == 4u && !strcmp(ui.msg, "CRUSH NOT ON THIS STEP"),
+              "STUTTER lane: CRUSH picked, step 10 (lit by that press) + OCT-: unlit again, nothing else (the press was for erasing)");
         frames(20);                                      /* (the knobs quiet a moment after a layer, #39) */
         encs[panel.enc[EN_K3]] = 1; frame();
         check(stl.ev[0].fx && !strcmp(ui.msg, "HOLD SAVE: CLEAR PADS"), "STUTTER lane: KNOB 3 turned: it asks (HOLD SAVE: CLEAR PADS)");
@@ -3425,7 +3542,7 @@ int main(int argc, char **argv)
             uint32_t n = 0, r0 = song.rec;
             press(B_SAVE); frames(90); release(B_SAVE);
             for (k = 0; k < PEV_N; k++) n += stl.ev[k].fx != 0u;
-            check(n == 0u && stl_lit(12) && song.rec == r0, "STUTTER lane: SAVE held until the ring fills: every recorded pad cleared, the lit steps kept");
+            check(n == 0u && !stl_lit(12) && song.rec == r0, "STUTTER lane: SAVE held until the ring fills: every move cleared (an old lane's lit steps too)");
         }
         memset(&stl, 0, sizeof stl); stl.len = 16; stl.act = 1;
         stl_view = 0;
@@ -3772,8 +3889,11 @@ int main(int argc, char **argv)
               !song.g[G_DRDLY] && !song.g[G_SWING] && !song.g[G_DUST] && !song.g[G_DUCK] && !song.g[G_FILT] &&
               pkit.base == DRUM_DEFAULT_KIT && !kit_changed();
         check(ok, "TOOLS > NEW: the default sounds dry, every send 0, no swing, master FX off");
-        check(plain_defaults(), "TOOLS > NEW: the plain saws again (INIT ACID bass, JUNO chords, PLAITS VA lead)");
-        check(!stl.on[0] && stl.len == 16u && stl.act, "TOOLS > NEW: the STUTTER lane empty, 16 steps, ON");
+        check(plain_defaults(), "TOOLS > NEW: the plain saws again (JUNO chords, ACID bass, JUNO lead)");
+        check(!stl.on[0] && stl.len == 64u && stl.act, "TOOLS > NEW: the STUTTER lane empty, 64 steps (4 bars), ON");
+        for (i = 0, l = 1; i < NTRK; i++)
+            l &= trk[i].p[P_SLEN] == 64;
+        check(l, "TOOLS > NEW: every voice and the drums 64 steps (4 bars)");
     }
     /* ---- PHEBUS wave 7: HOME as three zones (Ben's picker "HOME: B: three zones"), one value size, the frame and the
      * colour rule on every screen */
@@ -3958,7 +4078,7 @@ int main(int argc, char **argv)
          * question (nothing recorded), REC held until the ring fills does it */
         static const struct { const char *page; uint8_t knob; const char *q; } AK[] = {
             {"USER", 1, "HOLD SAVE: LOAD 1"}, {"USER", 2, "HOLD SAVE: ERASE 1"}, {"USER", 3, "HOLD SAVE: SAVE 1"},
-            {"TOOLS", 0, "HOLD SAVE: CLEAR"}, {"TOOLS", 1, "HOLD SAVE: INIT"}, {"PROJECT", 3, "HOLD SAVE: NEW, BANK KEPT"}};
+            {"TOOLS", 0, "HOLD SAVE: CLEAR"}, {"TOOLS", 1, "HOLD SAVE: INIT"}, {"PROJECT", 3, "HOLD SAVE: NEW, OLD ONE KEPT"}};
         song.playing = 0; song.sel = 0; ui.uslot = 0;
         for (k = 0, ok = 1; k < NELEM(AK); k++) {
             uint32_t pg, before;
@@ -4157,7 +4277,7 @@ int main(int argc, char **argv)
                         nav_cat(&k2, &n2);
                         for (step = 0; step < n2; step++) {
                             const page_t *pg;
-                            uint32_t id, kind = sel_target(&pg, &id), ln = drum_lane, ty = vtype_of(TSEL);
+                            uint32_t id, kind = sel_target(&pg, &id), ln = drum_lane, ty = vtype_of(TSEL), ps = stl_sel();
                             uint32_t where = ui.page * 131u + ui.home * 3u + syn_tab * 7u + syn_pg * 11u + drum_pg * 977u +
                                              dpg_half() * 31u + syn_half[0] * 5u + ui.menu * 17u + ui.menu_sel * 3u + vis_on * 19u +
                                              vis_style * 23u + (uint32_t)on_drum_page() * 29u;
@@ -4173,6 +4293,9 @@ int main(int argc, char **argv)
                                 okt &= same && drum_lane == ln;
                                 if (!same) printf("ui:   SELECT changed something on %s\n", ui.home ? "HOME" : PAGES[ui.page].title);
                                 nnone++;
+                            } else if (kind == SK_PAD) {           /* (the STUTTER lane: the pad, round) */
+                                okd &= stl_sel() == (ps + 1u) % STL_NE && drum_lane == ln;
+                                stl_sel_put(ps);
                             } else if (kind == SK_SOUND) {
                                 okd &= drum_lane == lane_step(ln, 1, 1);   /* (the drum grid's key order, round) */
                                 drum_lane = (uint8_t)ln;
@@ -4799,8 +4922,8 @@ int main(int argc, char **argv)
             uint32_t pg0, j, any = 0;
             tap(B_SEQ); frames(2);
             t->p[P_SLEN] = 32; pg0 = sg_page();
-            key(PUNCH_BLACK[1]); frames(2);
-            check(sg_page() == pg0, "w10: GRID: a black key (not drawn) turns no page");
+            key(PUNCH_BLACK[4]); frames(2);               /* (28 Nov 2026: black keys 1 to 4 are the page tiles: the fifth) */
+            check(sg_page() == pg0, "w10: GRID: a black key with no tile drawn (the fifth) turns no page");
             go_home(); track_select(TRK_DRUM); go_home(); frames(2);
             memset((void *)pad_lit, 0, sizeof pad_lit);
             fm1_in.notes |= 1u << PUNCH_BLACK[0]; frames(2);
@@ -5692,15 +5815,31 @@ int main(int argc, char **argv)
         {
             uint32_t s0 = trk[0].step[4].n | trk[0].step[4].time << 8;
             key(kw4); frames(1);
-            check(stl_lit(4) && (trk[0].step[4].n | trk[0].step[4].time << 8) == s0, "w14: STUT on voice 1: a white key lights the lane's step 5 (voice 1's steps untouched)");
+            check(ste_has(stl_sel(), 4) && (trk[0].step[4].n | trk[0].step[4].time << 8) == s0, "w14: STUT on voice 1: a white key lights the lane's step 5 (voice 1's steps untouched)");
             frames(2);
             check(led_lv[14u + kw4] == LL_LIT, "w14: ... and its key is lit (the lane's steps on the white keys)");
-            fm1_in.notes |= 1u << kb0; frame(); frame();
-            ok = perf.held == PFB(PF_S1) && kb_kind[kb0] == KS_FX;
-            ppm("w14-stut-black-key");
-            fm1_in.notes &= ~(1u << kb0); frame(); frame();
-            check(ok && !perf.held, "w14: STUT on voice 1: F#3 plays the 1/1 stutter while held (not a note of voice 1)");
-            check(!keys_dead(), "w14: ... every black key live (drawn in the strip): lit by the lights");
+            {
+                uint8_t keep[sizeof stl];
+                memcpy(keep, &stl, sizeof stl);
+                uint32_t kb4 = PUNCH_BLACK[4];
+                fm1_in.notes |= 1u << kb4; frame(); frame();
+                ok = !perf.held && kb_kind[kb4] != KS_FX && led_lv[14u + kb4] == LL_OFF;
+                ppm("w14-stut-black-key");
+                fm1_in.notes &= ~(1u << kb4); frame(); frame();
+                check(ok && !memcmp(keep, &stl, sizeof stl), "STUTTER (Ben, 28 Nov: \"Remove it, SELECT does that job\"): D#4 on STUT does nothing (no stutter, no note, no step), dark");
+                fm1_in.notes |= 1u << kb0; frame(); frame();
+                ok = !perf.held && kb_kind[kb0] != KS_FX && led_lv[14u + kb0] >= LL_LIT && stl_pg == 0u;
+                fm1_in.notes &= ~(1u << kb0); frame(); frame();
+                check(ok && !memcmp(keep, &stl, sizeof stl), "STUTTER: F#3 on STUT is bar 1's page tile (no stutter, no step), lit");
+                {
+                    uint32_t q, bm = 0;
+                    for (q = 0; q < 11u; q++) bm |= 1u << PUNCH_BLACK[q];
+                    uint32_t pk = 0;
+                    for (q = 0; q < stl_pages() && q < 4u; q++) pk |= 1u << PUNCH_BLACK[q];
+                    check((keys_dead() & bm) == (bm & ~pk) && page_keys() == pk,
+                          "STUTTER: ... the page tiles live (as many as the lane has bars), every other black key dead");
+                }
+            }
             encs[panel.enc[EN_K2]] = -1; frame();
             ok = !stl.act;
             encs[panel.enc[EN_K2]] = 1; frame();
@@ -5740,8 +5879,17 @@ int main(int argc, char **argv)
             ui.force = 1; frame(); ppm("w14-stut-rec");
             check(px_count(0, OP_BAR_Y, 240, 28, TE_RED) == 0u, "w14: ... the strip shows no voice armed (no red dot)");
             for (j = 0; j < 4u; j++) { s1 |= trk[0].step[j].time; }
-            fm1_in.notes |= 1u << kb0; frames(40); fm1_in.notes &= ~(1u << kb0); frames(20);
-            check(pev_count() == 1u && (stl.ev[0].fx & 31u) == PF_S1 + 1u, "w14: ... F#3 played: its 1/1 stutter recorded into the lane");
+            press(B_FX); frames(F_SHOW);                 /* (PERFORM over the lane: the 1/1 pad, key 1) */
+            fm1_in.notes |= 1u << key_of_white(0); frames(40); fm1_in.notes &= ~(1u << key_of_white(0)); frames(20);
+            release(B_FX); frames(2);
+            if (ly_lock == LY_FX) { tap(B_FX); frames(2); }
+            check(pev_count() == 1u && (stl.ev[0].fx & 31u) == PF_S1 + 1u, "w14: ... hold FX, the 1/1 pad played: recorded into the lane");
+            {   /* (28 Nov) a recorded pad: its steps under its pad, as tapped ones are */
+                uint32_t ps = stl_sel();
+                stl_sel_put(PF_S1);
+                check(ste_mask(PF_S1) != 0u && stl_keys_lit(0) != 0u, "STUTTER: ... the recorded 1/1 shows under its pad (SELECT 1/1: its steps lit)");
+                stl_sel_put(ps);
+            }
             encs[panel.enc[EN_ALGO]] = 1; frames(2);
             check(song.rec == REC_LANE, "w14: ... ALGORITHM turned: the take stays the lane's (no voice armed by it)");
             tap(B_REC); frames(2);
@@ -5766,7 +5914,7 @@ int main(int argc, char **argv)
         /* lane steps held: OCT- erases its pads; a page button does nothing (dark) */
         {
             go_home(); track_select(1); frames(2); nav_go(CT_STUT, 0); frames(2);
-            stl.ev[0] = (pev_t){PF_S8 + 1u, 4, 2, 0};
+            stl.ev[0] = (pev_t){PF_S8 + 1u, 4, 2, 0}; stl_sel_put(PF_S8);
             fm1_in.notes |= 1u << kw4; frame(); frame();
             ui.force = 1; frame(); ppm("w14-stut-v2-step-held");
             tap(B_EDIT); frames(2);
@@ -5838,7 +5986,8 @@ int main(int argc, char **argv)
         press(B_SAVE); frames(40); ui.force = 1; frame(); ppm("keep-project-ask-swap"); frames(HOLD_CLEAR_MS / 16u); release(B_SAVE); frames(3);
         check(bank_ops[1] == 1u && strstr(ui.msg, "SWAPPED"), "keep: ... held: swapped");
         encs[panel.enc[EN_K4]] = 1; frames(3);
-        check(ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE: NEW, BANK KEPT") && !ask_keeps, "keep: NEW asks: HOLD SAVE: NEW, BANK KEPT");
+        check(ui.ask == ASK_BANK && !strcmp(ui.msg, "HOLD SAVE: NEW, A-D ERASED") && !ask_keeps,
+              "keep: NEW, the bank full, asks: HOLD SAVE: NEW, A-D ERASED (red ring; the hold screen: NO UNDO) (28 Nov 2026)");
         ui.force = 1; frame(); ppm("keep-project-ask-new");
         tap(B_SAVE); frames(2);
         song.playing = 1;

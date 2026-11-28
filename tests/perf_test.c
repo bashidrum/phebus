@@ -13,6 +13,8 @@
  *   5 saved and loaded with the pattern (proj_capture_core / proj_apply), identical playback after
  *   6 no stuck state after STOP, after a pattern change, after every pad is let go
  *   7 the STUTTER lane's own steps play exactly as before wave 6 (a render hashed on the wave 5 merge)
+ *   8 the pads entered step by step on FX > STUT (punch.c ste_*): joined, split, the amount kept, a 32nd refused; played
+ *     back sample for sample as the same pads played live over those steps; an old lane's lit steps shown under their pad
  * cc -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o build/host/perf_test tests/perf_test.c build/host/libplx.a -lstdc++ -lm */
 #define main hostsim_main
 #include <stddef.h>
@@ -637,53 +639,32 @@ static void convert_tests(void)
 /* ---------------------------------------------------------------- (wave 13) the STUTTER lane's black keys ---- */
 static void lane_keys_tests(void)
 {
-    static const int8_t WANT[11] = {PF_S1, PF_S2, PF_S4, PF_S8, PF_S16, PF_LSTUT, PF_LSTUT, PF_LSTUT, PF_LSTUT, PF_LSTUT, PF_LSTUT};
     uint32_t i, ok = 1, b;
     int32_t o[CTL * 2u];
     song_setup();
     song.sel = TRK_DRUM, stl_view = 1, kb_grid = 1;
-    for (i = 0; i < 11u; i++) {                       /* each black key: a stutter, and nothing else */
+    for (i = 0; i < 11u; i++) {                       /* (Ben, 28 Nov 2026: "Remove it, SELECT does that job") each black key:
+                                                       * nothing on the lane */
         uint32_t k = PUNCH_BLACK[i];
         uint16_t s0 = dpat.vel[0][0];
         key_down(k);
-        ok &= perf.held == PFB((uint32_t)WANT[i]) && (WANT[i] != PF_LSTUT || perf.par[PF_LSTUT][0] == (int8_t)(i - 5u));
-
-        ok &= kb_kind[k] == KS_FX && dpat.vel[0][0] == s0 && !drum_mute && !perf_dmute;   /* (a pad: no note, no step, no mute) */
+        ok &= !perf.held && kb_kind[k] != KS_FX && dpat.vel[0][0] == s0 && !drum_mute && !perf_dmute;
         perf.act = 0, perf_block();
-        ok &= WANT[i] < 2 ? perf.ring == -2 : perf.ring == (WANT[i] == PF_LSTUT ? (int8_t)LST_PX[i - 5u] : PF_RING[WANT[i]]);
-
+        ok &= perf.ring == -1;
         key_up(k);
-        ok &= !perf.held && !perf.lkeys;
     }
-    check(ok, "the lane's black keys: F#3 1/1, G#3 1/2, A#3 1/4, C#4 1/8, D#4 1/16, F#4 1/4T, G#4 1/8T, A#4 1/16T, C#5 1/8D, "
-              "D#5 1/16D, F#5 1/32: each a stutter of the whole mix, nothing else");
-    /* two held: the last pressed plays; it let go, the one still held again */
-    key_down(PUNCH_BLACK[6]), key_down(PUNCH_BLACK[8]);
-    perf_block();
-    ok = perf.ring == PX_LOOP8D;
-    key_up(PUNCH_BLACK[8]);
-    perf_block();
-    ok &= perf.ring == PX_LOOP8T;
-    key_up(PUNCH_BLACK[6]);
-    perf_block();
-    check(ok && perf.ring == -1 && !perf.held, "the lane's keys: two held, the last plays; let go, the other again; none: dry");
-    /* OCT+ held: latch */
-    fm1_in.buttons = dyn_bit[1] = 1u << 3;
-    key_down(PUNCH_BLACK[7]), key_up(PUNCH_BLACK[7]);
-    fm1_in.buttons = 0;
-    check(perf.lat == PFB(PF_LSTUT) && perf.par[PF_LSTUT][0] == 2, "the lane's keys: OCT+ held latches (1/16T)");
-    perf_unlatch();
-    /* the played key wins over the lane's own lit step (as a PERFORM pad) */
+    check(ok, "the lane's black keys (F#3 .. F#5): no stutter, no note, no step: nothing on the lane");
+    /* a pad played wins over the lane's own lit steps (PERFORM's 1/16 held over every step lit 1/4) */
     memset(&stl, 0, sizeof stl), stl.len = 16, stl.act = 1;
     for (i = 0; i < 16u; i++) stl.on[i >> 3] |= (uint8_t)(1u << (i & 7u));   /* every step lit, 1/4 */
     for (b = 0; b < 200u; b++) mix_block(o, CTL);
     ok = punch.cur == PX_LOOP4;
-    key_down(PUNCH_BLACK[10]);
+    perf_press(PF_S16, 0);
     for (b = 0; b < 40u; b++) mix_block(o, CTL);
-    ok &= punch.cur == PX_LOOP32;
-    key_up(PUNCH_BLACK[10]);
+    ok &= punch.cur == PX_LOOP16;
+    perf_release(PF_S16);
     for (b = 0; b < 40u; b++) mix_block(o, CTL);
-    check(ok && punch.cur == PX_LOOP4, "the lane's own lit 1/4 steps, the F#5 key (1/32) held: the key wins; let go, the steps again");
+    check(ok && punch.cur == PX_LOOP4, "the lane's own lit 1/4 steps, the 1/16 pad held: the pad wins; let go, the steps again");
     stl_view = 0, kb_grid = 0, song.sel = 0;
     transport_req = 2;
     mix_block(o, CTL);
@@ -784,6 +765,101 @@ static void lane_golden(void)
           "the STUTTER lane's own steps (1/8 1/4 1/16 1/32 1/2 1/1, 20 s): the same render, hashed, as on the wave 5 merge");
 }
 
+/* (Ben, 28 Nov 2026: "a selector similar to the drums that you could then add in step by step") the pads entered step by step
+ * on FX > STUT (ui_stut.c ste_*): the same spans a take records, so they sound as the same pads played over those steps */
+static void steps_act(uint32_t b)                    /* the live reference for the steps below: from bar 1 every bar */
+{
+    uint32_t bar = b / BAR_B;
+    if (!bar)
+        return;
+    if (b == step_block(bar, 4)) perf_press(PF_S4, 0), perf.par[PF_S4][3] = 60;
+    if (b == step_block(bar, 6)) perf_release(PF_S4), perf.par[PF_S4][3] = 100;
+    if (b == step_block(bar, 8)) perf_press(PF_ISOL, 0);
+    if (b == step_block(bar, 14)) perf_release(PF_ISOL);
+    if (b == step_block(bar, 12)) perf_press(PF_CRUSH, 0);
+    if (b == step_block(bar, 15)) perf_release(PF_CRUSH);
+}
+static void steps_tests(void)
+{
+    static int32_t *live;
+    uint32_t j, b, ok, kill = 0, killo = 0;
+    pev_t *e;
+    live = mmap(0, 4u * BAR_B * CTL * 2u * sizeof(int32_t), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    eng_reset();
+    play_bars(4, steps_act);
+    memcpy(live, bars, 4u * BAR_B * CTL * 2u * sizeof(int32_t));
+    /* the same entered by steps: 1/4 on 5, 6 (joined: one move) with AMOUNT 60; ISO LO 9 .. 14; CRUSH 13 .. 15 */
+    eng_reset();
+    ok = ste_on(PF_S4, 4) && ste_on(PF_S4, 5);
+    for (j = 8; j < 14u; j++) ok &= ste_on(PF_ISOL, j);
+    for (j = 12; j < 15u; j++) ok &= ste_on(PF_CRUSH, j);
+    e = ste_span_at(PF_S4, 4);
+    check(ok && pev_count() == 3u && e && e->st == 4u && e->len == 2u && ste_span_at(PF_ISOL, 8)->len == 6u &&
+          ste_span_at(PF_CRUSH, 14)->st == 12u, "steps: 1/4 on 5-6, ISO LO on 9-14, CRUSH on 13-15 tapped in: three moves (neighbours joined)");
+    for (j = 0; j < 80u && e->kv != 60; j++)            /* (KNOB 2 with step 5 held: AMOUNT down to 60) */
+        ste_amt_step(PF_S4, 4, -1);
+    check((e->fx & 0x80u) && ((e->fx >> 5) & 3u) == 3u && e->kv == 60, "steps: KNOB 2 on the 1/4 move: its AMOUNT 60, kept with it");
+    song.playing = 1;
+    play_bars(4, 0);
+    ok = 1;
+    for (b = 2; b < 4u; b++) {                          /* (bar 2 on: the same history behind both; the steps' run played
+                                                         * its moves in bar 0 too, the live one not) */
+        int same = !memcmp(bars + b * BAR_B * CTL * 2u, live + b * BAR_B * CTL * 2u, BAR_B * CTL * 2u * sizeof(int32_t));
+        if (!same) {
+            uint32_t q;
+            for (q = 0; q < BAR_B * CTL * 2u && bars[b * BAR_B * CTL * 2u + q] == live[b * BAR_B * CTL * 2u + q]; q++)
+                ;
+            printf("perform:   bar %u differs from sample %u (block %u, step %u)\n", (unsigned)b, (unsigned)q, (unsigned)(q / (CTL * 2u)),
+                   (unsigned)((q / (CTL * 2u)) * CTL * 16u / BAR_S));
+        }
+        ok &= same;
+    }
+    check(ok, "steps: played by the lane, sample for sample the same pads played live over those steps (AMOUNT 60 too), bars 3-4");
+    check(memcmp(bars + 2u * BAR_B * CTL * 2u, live, BAR_B * CTL * 2u * sizeof(int32_t)) != 0, "steps: ... and not dry (the live run's bar 1 was dry)");
+    /* split and joined back: the same sound */
+    ste_off(PF_ISOL, 10);
+    check(pev_count() == 4u && ste_span_at(PF_ISOL, 9)->len == 2u && ste_span_at(PF_ISOL, 11)->len == 3u,
+          "steps: ISO LO's step 11 off: split in two (9-10, 12-14)");
+    ste_on(PF_ISOL, 10);
+    check(pev_count() == 3u && ste_span_at(PF_ISOL, 8)->len == 6u, "steps: on again: one move again");
+    /* a mute by steps: voice 1 faded over its steps only */
+    eng_reset();
+    ste_on(PF_MV1, 2), ste_on(PF_MV1, 3);
+    for (b = 0; b < BAR_B; b++) {
+        int32_t o[CTL * 2u];
+        uint32_t s = (clk_beat * 4u + clk_pos / (BEAT_U / 4u)) % 16u;
+        eng_block(b, o);
+        if (s == 2u || s == 3u) kill |= perf_kill == 1u;
+        else killo |= perf_kill != 0u;
+    }
+    check(kill && !killo, "steps: V1 on steps 3-4: voice 1 muted there (perf_kill), nowhere else");
+    /* the lane full: a 32nd move refused, nothing changed */
+    eng_reset();
+    stl.len = 64;
+    for (j = 0, ok = 1; j < 31u; j++)
+        ok &= ste_on(PF_CRUSH, 2u * j);
+    {
+        pev_t keep[PEV_N];
+        memcpy(keep, stl.ev, sizeof keep);
+        ok &= pev_count() == 31u && !ste_on(PF_PHASER, 63) && !memcmp(keep, stl.ev, sizeof keep);
+        ok &= ste_on(PF_CRUSH, 1) && pev_count() == 30u;   /* (joining two: one fewer) */
+    }
+    check(ok, "steps: 31 moves; a 32nd refused (LANE FULL), nothing changed; joining two frees one");
+    /* an old lane's lit steps: shown under their pad, unchanged by being shown, adopted only when edited */
+    eng_reset();
+    lane_set(4, 1), lane_set(5, 1), lane_set(8, 5), lane_set(12, 3);
+    {
+        uint8_t keep[sizeof stl];
+        memcpy(keep, &stl, sizeof stl);
+        ok = ste_lit(PF_S8) == 0x30u && ste_lit(PF_S1) == 0x100u && ste_lit(PF_NKEY + 5u) == 0x1000u && !ste_mask(PF_S8);
+        for (j = 0; j < STL_NE; j++) ste_has(j, 4), ste_mask(j);
+        ok &= !memcmp(keep, &stl, sizeof stl);
+        check(ok, "an old lane: lit 1/8 under 1/8, 1/1 under 1/1, 1/32 under the lane's 1/32; looking changes nothing");
+        ok = ste_on(PF_S8, 6) && !stl_lit(4) && !stl_lit(5) && ste_mask(PF_S8) == 0x70u && stl_lit(8) && stl_lit(12);
+        check(ok, "an old lane: a 1/8 step tapped next to its lit 1/8 run: one move (the run adopted), the other lengths kept");
+    }
+}
+
 int main(void)
 {
     ref = mmap(0, NS * 2u * sizeof(int32_t), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
@@ -800,6 +876,7 @@ int main(void)
     lane_keys_tests();
     engine_tests();
     stuck_tests();
+    steps_tests();
     printf("perform: %s\n", fails ? "FAILED" : "all ok");
     return fails != 0;
 }

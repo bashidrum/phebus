@@ -109,6 +109,8 @@ $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/dfx_test" 
 run "the drum effects under FX: wave 14 projects with kit-wide drum sends sound the same (tests/dfx_ref, by tests/dfx_ref.sh), KIT FX saved" "$OUT/dfx_test" tests/dfx_ref
 $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/dfxui_test" tests/dfxui_test.c $PLX -lm
 run "the drum effects under FX: EDIT and ENV dry, FX as a synth voice's, the kit's pages say KIT, per-sound sends, KIT FX bypass (heard)" "$OUT/dfxui_test" "$OUT"
+$CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w15_test" tests/w15_test.c $PLX -lm
+run "28 Nov: the arp one note a step, RANGE, ORD as pressed; the dry start (JUNO, ACID bass, JUNO), 4 bars, 1.0.2 projects unchanged; INIT dry; RESET VOICE and its undo; NEW keeps the old one (power cuts); the page tiles; CHAIN" "$OUT/w15_test" "$OUT"
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -o "$OUT/ui_pages_test" tests/ui_pages_test.c $PLX -lm
 run "live UI: pages, layers (punch, steps, erase, roll, key, mix), holds, drums, REC, fuzz" "$OUT/ui_pages_test" "$OUT"
 # no divide by 0 (the FM-1 runs with the div0 trap off, hal/fm1_irq.h: a real one would give a wrong value

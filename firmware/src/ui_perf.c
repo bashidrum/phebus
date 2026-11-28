@@ -46,10 +46,10 @@ static uint16_t pf_col(uint32_t p)                      /* a pad's family colour
     return C_WHITE;
 }
 static uint32_t pf_knob_pad(uint32_t p) { return p == PF_ISOM || p == PF_ISOH ? PF_ISOL : p; }   /* (the isolator: one set) */
-static void pf_knob_str(uint32_t p, uint32_t k, char *v, int32_t *ratio)   /* a knob's value, as shown, and where it sits */
+static void pf_knob_fmt(uint32_t p, uint32_t k, int32_t x, char *v, int32_t *ratio)   /* a knob at x, as shown, and where it
+                                                         * sits (the STUTTER lane's moves show theirs: ui_stut.c) */
 {
     const pk_t *d = &PFD[p % PF_NPAD].k[k & 3u];
-    int32_t x = perf.par[pf_knob_pad(p % PF_NPAD)][k & 3u];
     v[0] = 0;
     *ratio = -1;
     switch (d->kind) {
@@ -96,6 +96,10 @@ static void pf_knob_str(uint32_t p, uint32_t k, char *v, int32_t *ratio)   /* a 
         break;
     }
     *ratio = d->hi > d->lo ? (x - d->lo) * 1000 / (d->hi - d->lo) : 0;
+}
+static void pf_knob_str(uint32_t p, uint32_t k, char *v, int32_t *ratio)   /* a knob's value now, as shown */
+{
+    pf_knob_fmt(p, k, perf.par[pf_knob_pad(p % PF_NPAD)][k & 3u], v, ratio);
 }
 /* KNOB k turned s on PERFORM: the last pad's knob. Turned while the pad plays: kept for a recording (perf.kn) */
 static void perf_knob(uint32_t k, int32_t s)

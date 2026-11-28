@@ -230,8 +230,8 @@ static void tracks_edit(uint32_t slot, int32_t steps)
 static void project_new(void)
 {
     uint32_t i;
-    memset(&stl, 0, sizeof stl);                        /* (PHEBUS) the STUTTER lane empty, ON, 16 steps */
-    stl.len = 16, stl.act = 1;
+    memset(&stl, 0, sizeof stl);                        /* (PHEBUS) the STUTTER lane empty, ON, 4 bars as the patterns */
+    stl.len = PAT_LEN_DEF, stl.act = 1;
     transport_req = 2;
     panic_req = (1u << NTRK) - 1u;
 #if FELUCCA_ARRANGER
@@ -433,8 +433,10 @@ static void go_do(uint32_t id)
         fm1_irq_on();
         ui_message("PATTERN CLEARED");
         break;
-    case G_INITSND:
-        set_engine(TSEL->eng_req);                              /* engine defaults + its first preset */
+    case G_INITSND:                                             /* (28 Nov 2026: was the engine's first factory preset)
+                                                                 * the engine's defaults, then its INIT, dry */
+        set_engine(TSEL->eng_req);
+        apply_preset_to(TSEL, eng_init_preset(TSEL->eng_req));
         ui_message("SOUND INIT");
         ui.force = 1;
         break;
@@ -466,7 +468,8 @@ static void ask_set(uint32_t kind, uint32_t arg, const char *what)
     ui.ask = (uint8_t)kind;
     ui.ask_arg = (uint8_t)arg;
     ask_keeps = (uint8_t)((kind == ASK_UP && (arg & 3u) == 2u && !up_used(arg >> 2)) ||   /* (SAVE into an empty slot) */
-                          (kind == ASK_BANK && arg == 1u) ||  /* (the bank's SWAP: nothing is lost, a white ring) */
+                          (kind == ASK_BANK && (arg == 1u || arg == 2u)) ||  /* (the bank's SWAP, NEW into an empty bank:
+                                                          * nothing is lost, a white ring) */
                           (kind == ASK_UKIT && (arg & UK_ASK_STOP) && (arg & 3u) == UKOP_SAVE && !ukit_has((arg >> 2) & 7u)));
                                                          /* (Ben, 26 Nov 2026: a user kit saved into an empty one while playing:
                                                           * only the audio stops, nothing is lost) */
@@ -481,7 +484,15 @@ static void ask_set(uint32_t kind, uint32_t arg, const char *what)
 static void bank_do(uint32_t op)
 {
     static const char *const OK[3] = {"KEPT IN THE BANK", "SWAPPED WITH THE BANK", "NEW PROJECT, BANK KEPT"};
-    int rc = bank_op(op % 3u);
+    uint32_t np;
+    int32_t bpm;
+    char kit[9];
+    int was = bank_summary(&np, &bpm, kit), rc = bank_op(op % 3u);
+    if (rc == 0 && op % 3u == 2u && !was) {              /* (28 Nov 2026: the old one went into the empty bank first) */
+        ui_message("NEW, OLD ONE IN THE BANK");
+        ui.force = 1;
+        return;
+    }
     ui_message(rc == 0 ? OK[op % 3u] : rc == 1 ? "THE BANK IS EMPTY: KEEP FIRST" : rc == 2 ? "STOP PLAYING FIRST" :
                rc == 3 ? "NO FLASH: NOTHING KEPT" : rc == -1 && op % 3u == 2u ? "NEW, NOT SAVED YET" :
                rc == -2 ? "SAVE ERROR: BANK AS BEFORE" : "SAVE ERROR: NOTHING CHANGED");
@@ -505,25 +516,68 @@ static void bank_ask(uint32_t op)
         ui_message("THE BANK IS EMPTY: KEEP FIRST");
     else if (op == 1u)
         ask_set(ASK_BANK, 1, "SWAP WITH THE BANK");
-    else
-        ask_set(ASK_BANK, 2, "NEW, BANK KEPT");
+    else if (!full)                                     /* (28 Nov 2026) NEW: the old one kept into the empty bank first */
+        ask_set(ASK_BANK, 2, "NEW, OLD ONE KEPT");
+    else                                                /* the bank full: the live project and its A to D go (the hold
+                                                         * screen says NO UNDO too: ui_layers.c hold_screen_draw) */
+        ask_set(ASK_BANK, BANK_NEW_FULL, "NEW, A-D ERASED");
 }
 /* (wave 10, Ben: "Holding - and edit should clear the whole voice") the voice cleared, its question confirmed: its pattern
- * (steps, locks, nudges, conditions) and its latched arp chord; one undo (SAVE + OCT-). It was REC held */
-static void voice_clear_do(uint32_t ti)
+ * (steps, locks, nudges, conditions) and its latched arp chord; one undo (SAVE + OCT-). It was REC held.
+ * (28 Nov 2026) a RESET (ti | VC_RESET, OCT- pressed again while CLEAR VOICE n asks): the sound too, back to the voice's
+ * own start (trk_def_sound: voice 1 JUNO poly, voice 2 the ACID bass, voice 3 JUNO poly, dry), the mix, the pattern's
+ * parameters and the key as they are (ui.c reset_keeps); the same undo brings the steps and the sound back */
+#define VC_RESET 0x10u
+static void voice_clear_do(uint32_t a)
 {
-    track_t *t = &trk[ti % NTRK];
+    uint32_t ti = a % NTRK, i;
+    track_t *t = &trk[ti];
+    int rs = (a & VC_RESET) && ti < NPART;
     char b[16] = "1 CLEARED";
     undo_mark(t, (undo_sess += 4u) | 3u);
+    if (rs) {                                             /* the sound as it is, for the undo */
+        fm1_irq_off();
+        locks_restore(t);
+        memcpy(undo.so.p, t->p, sizeof undo.so.p);
+        undo.so.mx = mxt[ti];
+        undo.so.eng = t->eng_req, undo.so.preset = t->preset, undo.so.user = t->user;
+        undo.snd = 1;
+        fm1_irq_on();
+    }
     fm1_irq_off();
     track_defaults_steps(t);
     t->nheld = 0;                                         /* and the latched arp chord */
     t->arp_phys = 0;
     fm1_irq_on();
-    b[0] = (char)('1' + ti % NTRK);
-    if (ti % NTRK == TRK_DRUM)
+    if (rs) {
+        for (i = 0; i < P_COUNT; i++)                     /* the sound's own parameters to their defaults, then the start */
+            if (!reset_keeps(i) && (i < P_E0 || i > P_E7))
+                t->p[i] = TP[i].def;
+        mx_clear_sound(ti);
+        mxt[ti].spice = mxt[ti].dice = 0;
+        trk_def_sound(t, ti);
+        sync_reload = 1;
+    }
+    b[0] = (char)('1' + ti);
+    if (rs)
+        str_cpy(b + 2, "RESET", sizeof b - 2u);
+    if (ti == TRK_DRUM)
         str_cpy(b, "DRUMS CLEARED", sizeof b);
-    ui_say(ti % NTRK == TRK_DRUM ? "" : "VOICE ", b);
+    ui_say(ti == TRK_DRUM ? "" : "VOICE ", b);
+}
+/* the question of EDIT + OCT-, CLEAR VOICE n or (reset) RESET VOICE n */
+static void voice_clear_ask(uint32_t ti, uint32_t reset)
+{
+    char q[16] = "CLEAR VOICE 1";
+    ti %= NTRK;
+    if (ti == TRK_DRUM) {                                 /* (the drums: CLEAR only; their start is the kit, PRESETS on HOME) */
+        ask_set(ASK_CLEAR, ti, "CLEAR DRUMS");
+        return;
+    }
+    if (reset)
+        str_cpy(q, "RESET VOICE 1", sizeof q);
+    q[12] = (char)('1' + ti);
+    ask_set(ASK_CLEAR, ti | (reset ? VC_RESET : 0u), q);
 }
 static void ask_drop(void)
 {
@@ -870,11 +924,8 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
             }
             break;
         case LY_EDIT:                                     /* OCT-: clear the voice (asks: hold SAVE until the ring fills) */
-            if ((press & ob) && combo_live(HC_LY(LY_EDIT), B_OCTDN)) {
-                char q[16] = "CLEAR VOICE 1";
-                q[12] = (char)('1' + song.sel);
-                ask_set(ASK_CLEAR, song.sel, song.sel == TRK_DRUM ? "CLEAR DRUMS" : q);
-            }
+            if ((press & ob) && combo_live(HC_LY(LY_EDIT), B_OCTDN))
+                voice_clear_ask(song.sel, 0);
             break;
         case LY_LFO:
         case LY_ENV:                                      /* (wave 11) mapping: SEL the other LFO / envelope, OCT- this source's
@@ -1321,6 +1372,7 @@ static void ui_input(void)
     int32_t s;
     int layered;
     saver_tick(&pressed);                               /* (Ben, 26 Nov 2026: the screensaver by itself; woken: the touch eaten) */
+    pat_hold_end();                                     /* (28 Nov 2026: CHAIN or a pick brought other steps in: holds end) */
     if ((vis_on & VIS_OVER) && vis_shown()) {           /* HOME's screensaver over a page: HOME (let go) closes it, the page and
                                                          * a layer kept open stay as they are (it never lets that layer go) */
         pressed &= ~BTN_BIT(B_HOME);
@@ -1371,6 +1423,8 @@ static void ui_input(void)
                                                          * steps; STEP REC and a live take on a synth GRID: notes) */
     if (sg_held && (!kb_grid || song.sel != sg_trk))
         sg_drop();                                      /* (the GRID left with steps held: their keys clear nothing) */
+    if (!on_drum_page() && !drum_mix_keys() && sg_pin != 0xFFu)
+        sg_pin = sg_was = 0xFF;                         /* (28 Nov 2026) the screen left: back on it, the view follows again */
     if (kb_grid && drum_mix_keys())                     /* (Ben, 26 Nov 2026, "Make it follow") the drum voice's MIX: the steps
                                                          * on the white keys follow the playhead onto its next page, as on
                                                          * the drum screen (ui_studio.c) */
@@ -1387,6 +1441,11 @@ static void ui_input(void)
             enc_drop();
             return;
         }
+    }
+    if (ui.ask == ASK_CLEAR && (pressed & BTN_BIT(B_OCTDN)) && !(pressed & ~(BTN_BIT(B_OCTDN) | BTN_BIT(B_EDIT)))) {
+        voice_clear_ask(ui.ask_arg, !(ui.ask_arg & VC_RESET));   /* (28 Nov 2026) OCT- again while CLEAR VOICE n asks: RESET
+                                                         * VOICE n (the sound too); again: CLEAR (EDIT held or not) */
+        pressed &= ~(BTN_BIT(B_OCTDN) | BTN_BIT(B_EDIT));
     }
     if (ui.ask && (pressed & ~(1u << panel.btn[B_SAVE])))   /* (wave 8) another button: the question goes (wave 10: SAVE is
                                                          * the confirm) */

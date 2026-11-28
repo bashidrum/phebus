@@ -9,9 +9,9 @@
  *                  (a lock: a square in it; a retrig: lines; a condition: a notch; held: framed white; the playhead
  *                  under); what the held trig holds; the tabs TRIG SRC FLTR AMP LFO FX and the half (1/2); four dials,
  *                  each over its knob: its name and its value, one size in fixed columns, a locked value inverted
- *   the keys       the 16 steps of the page of the selected sound (as every GRID); black keys 1 .. 4 the page of steps,
- *                  F#5 FILL while held; OCT+ with F#5 held (or F#5 with OCT+ held) latches it, F#5 again lets it go
- *                  (wave 8: PERFORM's latch, one gesture; it was a double press)
+ *   the keys       the 16 steps of the page of the selected sound (as every GRID); (28 Nov 2026) black keys 1 .. 4 the page
+ *                  of steps, drawn as tiles 1 .. 4 at the right of the line under the name (sg_pages_live; a page picked
+ *                  stays in view, ui_grid.c sg_pin)
  *   the pages      EDIT: SRC, again the next page (FLTR AMP LFO FX); ENV: AMP, LFO: LFO (again: the page's next half); SEQ:
  *                  TRIG (again: its next half); SELECT walks every half of every page; they change the page with a trig
  *                  held too. FX (wave 8, Ben 22 Nov 2026: "FX = whole mix only"; the drum voice's bus insert "stays its
@@ -581,6 +581,29 @@ static uint32_t snd_pic_sig(const dslot_t *sl)
     return h ^ sl->mach;
 }
 
+/* (28 Nov 2026) the page tiles drawn, black keys 1 to 4 live (ui_grid.c sg_page_pick): the GRID's steps on the keys (not the
+ * STUTTER lane, STEP REC, SEQ > A-D's patterns); on the drum screen also not CHROMATIC or MUTE, the FX tab's kit pages, the
+ * sound list, or with a step held (the line they share then says the step's locks) */
+static int sg_pages_live(void)
+{
+    if (!kb_grid || stl_shown() || sr_on || !on_drum_page())
+        return 0;
+    if (song.sel != TRK_DRUM)
+        return syn_tab || syn_hcur() != TH_AD || sg_held;
+    return drum_keys == DK_PLAY && (drum_pg || dpg_half() != TH_AD) && !dpg_bus() && !sg_held && !dsnd_list_on();
+}
+static void drum_page_tiles(void)                      /* (band 2, its first line's right end: four tiles, 20 x 12) */
+{
+    uint32_t j, len = trk_len(TDRUM), pages = sg_npages(TDRUM);
+    for (j = 0; j < pages && j < 4u; j++) {
+        int32_t x = 150 + (int32_t)j * 22;
+        char lb[2] = {(char)('1' + j), 0};
+        cv_rect(x, 1, 20, 12, j == sg_page() ? TE_DRUM : TE_G1);
+        te_text_c(x + 10, -1, lb, j == sg_page() ? C_BLACK : TE_G4);
+        if (song.playing && TDRUM->seq_idx % len / 16u == j)
+            cv_rect(x, 14, 20, 2, C_WHITE);
+    }
+}
 /* the drum screen (the GRID, chromatic mode): header, name, map, the sound (wave 12: no step row), tabs, dials, strip */
 static void drum_main_draw(void)
 {
@@ -598,6 +621,7 @@ static void drum_main_draw(void)
                                                          * kit's pages: KIT, no chip, SELECT does nothing) */
     }
     lst = dsnd_list_on();
+    sg_pages_mark();
     if (lst && (ui.force || dsnd_list_sig() != sa)) {   /* (O2) PRESETS turning: the list over the body, as a synth's PRESETS */
         sa = dsnd_list_sig(), sb = sa + 1u;
         cv_begin(240, 109, C_BLACK);
@@ -700,7 +724,8 @@ static void drum_main_draw(void)
     sig = studio_hash(chrom ? fm1_in.notes * 7u + 3u : snd_pic_sig(&pkit.s[l]) + drum_pg * 7u + bank * 131u + len * 977u +
                       (first >= 0 ? drum_trig_sig(l, bank) : 0u), info) + (uint32_t)chrom * 99991u + pkit_gen * 3u + l +
           dpg_half() * 7919u + pkit.s[l].send * 131u + pkit.s[l].rsv * 337u + kfx_count() * 17u + dpic_sig(l) +
-          (!drum_pg ? patt_tiles_sig() * 40503u : 0u);
+          (!drum_pg ? patt_tiles_sig() * 40503u : 0u) +
+          (sg_pages_live() ? 7u + (song.playing ? TDRUM->seq_idx % len / 16u + 1u : 0u) * 65599u : 0u);   /* (the page tiles) */
     if (!lst && (ui.force || sig != sb)) {
         sb = sig;
         cv_begin(240, 55, C_BLACK);
@@ -733,7 +758,8 @@ static void drum_main_draw(void)
             fmt_int(a + str_len(a), (int32_t)(bank * 16u + 16u < len ? bank * 16u + 16u : len));
             str_cpy(a + str_len(a), " OF ", 5);
             fmt_int(a + str_len(a), (int32_t)len);
-            str_cpy(a + str_len(a), " STEPS", 7);
+            if (!sg_pages_live())                       /* (28 Nov 2026: the page tiles take the line's right end) */
+                str_cpy(a + str_len(a), " STEPS", 7);
             cv_text(4, 2, &FONT_S, "KEYS", TE_G3);
             cv_text(48, 2, &FONT_S, a, C_WHITE);
             if (first >= 0) {
@@ -814,6 +840,8 @@ static void drum_main_draw(void)
             else                                        /* SRC, AMP: the level over time, scaled to the sound */
                 snd_picture(&pkit.s[l], 4, 20, 32);
         }
+        if (sg_pages_live())
+            drum_page_tiles();
         cv_blit(0, 76);
     }
     /* (wave 9) the tabs: the categories of the button's group, the one shown filled, the page in it (ui_nav.c) */
@@ -1007,10 +1035,9 @@ static void drum_grid_input(uint32_t pressed)
             ad_tap(up);                                 /* (stopped: once no second tap came, ui_input.c) */
         } else if (up && sg_page() + 1u == pages && pages < 4u) {
             sg_page_add(TDRUM);
-        } else {
+        } else {                                        /* (picked: it stays in view, ui_grid.c sg_page_pick) */
             pg = (sg_page() + (up ? 1u : pages - 1u)) % pages;
-            sg_cur_set((uint32_t)clamp((int32_t)(pg * 16u + sg_cur() % 16u), 0, (int32_t)trk_len(TDRUM) - 1));
-            ui.force = 1;
+            sg_page_pick(pg);
         }
     }
     if ((s = panel_enc(EN_SELECT)) != 0)                /* (wave 9) SELECT: the sound (ui_sel.c) */

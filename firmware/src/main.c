@@ -135,6 +135,7 @@ static void felucca_init(void)
     pkit_load_kit(DRUM_DEFAULT_KIT);          /* (wave 12: its 16 sounds in the project's 16 slots) */
     song.sel = 0;
     song.master_q12 = 2048;
+    stl.len = PAT_LEN_DEF;                    /* (the STUTTER lane 4 bars as the patterns, until a saved project says) */
     autosave_resume();                        /* the project as it was left (project.c) */
     song.g[G_SYNC] = (int16_t)lights_sync;    /* a setting of the FM-1 (panel.c) */
     song.g[G_MIDI] = (int16_t)lights_mout;

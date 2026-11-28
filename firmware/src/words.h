@@ -36,6 +36,7 @@
 #define W_SLICE "SLICE"
 #define W_ESYNC "E SYNC"
 #define W_VOICE "VOICE"
+#define W_RANGE "RANGE"
 /* a name longer than six letters (an engine's) as the dials and chips show it */
 static inline const char *word_short(const char *s)
 {
