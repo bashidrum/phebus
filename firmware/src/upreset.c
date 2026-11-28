@@ -319,9 +319,9 @@ static void up_ui(uint32_t op, uint32_t k)     /* 0 load, 1 erase, 2 save */
         ui_message("EMPTY SLOT");
         return;
     }
-    if (op == 0u) {
-        up_load(k);
-        ui_say("LOADED ", l);
+    if (op == 0u) {                                     /* (28 Nov 2026: at once; SAVE + OCT- brings the sound before back) */
+        up_load(k);                                     /* (its undo: marked by the knob, ui_input.c) */
+        did_say(l, " LOADED");
         return;
     }
     if (song.playing || transport_req) {               /* a flash erase stops the audio ~50 ms */

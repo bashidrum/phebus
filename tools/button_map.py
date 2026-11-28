@@ -23,7 +23,7 @@ MIX = "MIX"
 STUT = "STUT"                                   # the STUTTER lane, the whole mix's too: after MIX, no divider
 B = [
     ("EDIT", "sound", [("OSC", "1 to 4"), ("FILT", "1 to 2")], [("SRC", "1 to 3"), ("FLTR", "1 to 2"), ("KIT FLT", "the kit's")],
-     "the PRESETS pair only", "- CLEAR the voice, again RESET it (then hold SAVE)", "LEVEL", "synth: OSC the oscillator Type, FILT the filter TYPE"),
+     "the PRESETS pair only", "- CLEAR the voice, again RESET it (at once; SAVE + OCT- undoes)", "LEVEL", "synth: OSC the oscillator Type, FILT the filter TYPE"),
     ("ENV", "envelopes", [("AMP", ""), ("FILT", "")], [("AMP", "1 to 2")],
      "on a synth sound page: MAP the envelope last shown (SEL the other): wiggle a knob; elsewhere the PRESETS pair only",
      "- REMOVE this envelope's mappings here", "ENV LENGTH (drums: the decay)", "synth: nothing (no type)"),
@@ -32,12 +32,12 @@ B = [
      "- REMOVE this LFO's mappings here", "MOD DEPTH (drums: LFO DEPTH)", "synth: the LFO's WAVE"),
     ("FX", "effects", [("INS", "FX 1 2 3"), ("SENDS", ""), ("SLICER", ""), (MIX, "3 pages"), (STUT, "the lane")],
      [("INS", "kit, 1 page"), ("SENDS", "the sound's"), ("SLICER", "kit"), (MIX, "3 pages"), (STUT, "the lane")],
-     "PERFORM (hold only, never a tap): white keys the effects (1/1 1/2 1/4 1/8 / 1/16 HALF ECHO VERB / ISO LO MID HI, MOTION / CRUSH PHASER JET VOWEL); black, one row: 1 2 3 KIK TOP S+C H+S (the mutes) REV STP DN UP; SEQ: the STUTTER lane, the pad just played picked",
+     "PERFORM (hold only, never a tap): white keys the effects (1/1 1/2 1/4 1/8 / 1/16 HALF ECHO VERB / ISO LO MID HI, MOTION / CRUSH PHASER JET VOWEL); black, one row: 1 2 3 KIK TOP S+C H+S (the mutes) REV STP DN UP",
      "- latches off, + LATCH", "FX MIX (0: dry)",
      "synth: the insert TYPE, the SLICER's mode; drums: the same on the kit's INS and SLICER, the sound on SENDS"),
     ("SEQ", "rhythm", [("TRIG", "1 to 2"), ("PATTERN", "1 to 2"), ("A-D", "")], [("TRIG", "1 to 2"), ("PATTERN", "1 to 2"), ("A-D", "")],
      "white keys ROLL (drums RETRIG); F#3-C#4 play A-D, D#4 fill bar; PLAY: FILL (+ latches); K1 RATE K2 SHIFT K3 GATE (synth) K4 STEPS (bars)",
-     "- CLEAR the steps (asks), + DOUBLE", "SWING", "nothing on TRIG, PATTERN, A-D"),
+     "- CLEAR the steps (at once), + DOUBLE", "SWING", "nothing on TRIG, PATTERN, A-D"),
     ("ARP", "notes", [("ARP", "1 to 2"), ("KEY", "1 to 2")], [("CHRM", "again: off")],
      "-/+ and PRESETS only", "- / + the pattern a SEMITONE", "TRANSP", "nothing"),
     ("GLO", "global", [("GLOB", ""), ("SYS", ""), ("MIDI", "2 to 3"), ("DEVICE", "4 pages")], None,
@@ -177,13 +177,13 @@ def draw(out):
     for title, body, c in (
         ("SEL  (PAGE)", "Tap: the next page of the category shown, round to the first. A category of one page: nothing. Held: nothing. The tab row names the button's categories; \"2/4\" at its right is the page SEL is on.", WHITE),
         ("OCT-  OCT+  (MINUS, PLUS)", "A tap is the screen's minus and plus, said by the legend at the tab row's right: the page of steps, the pattern, the step, the sound, the preset, or the knob last touched one fine step. Twice within 0.3 s: the octave (the one double press; on a load page a single tap waits 0.3 s). With something held, minus removes it: a step, a key's note or sound from the pattern, the locks.", WHITE),
-        ("SAVE  (KEEP, CONFIRM)", "A white bar says HOLD SAVE TO ...? Hold SAVE: the screen says what you are doing and what happens to your work, then the ring fills (red: erased or replaced; white: nothing is lost). Hold SAVE + OCT- undo, + OCT+ redo. A kit saved or erased while playing asks THIS WILL STOP THE AUDIO. REC only records.", WHITE),
+        ("SAVE  (KEEP, CONFIRM)", "What undo can take back happens at once and says how: VOICE 1 CLEARED. UNDO: SAVE -. Hold SAVE + OCT- undo, + OCT+ redo (one step). Only what it cannot asks: a white bar HOLD SAVE TO ...; hold SAVE, the ring fills (red: lost for good; white: nothing is lost). A kit saved or erased while playing asks THIS WILL STOP THE AUDIO. REC only records.", WHITE),
         ("PRESETS WITH A BUTTON HELD", "Turn PRESETS while holding FX (FX MIX), SEQ (SWING), ARP (TRANSP), EDIT (LEVEL), ENV (ENV LENGTH), LFO (MOD DEPTH), GLO (TEMPO). From where it is: nothing jumps. MASTER is only ever the volume.", WHITE),
         ("BLACK KEYS", "A black key does something only where the screen draws it, in the strip under the header: PERFORM's mutes and extras, the STUTTER lane's repeats (1/1 1/2 1/4 1/8 1/16, 1/4T 1/8T 1/16T, 1/8D 1/16D, 1/32), hold SEQ's A B C D BAR, the mixer's four voices, the KEY pages' chord changes. Elsewhere: a note, or nothing, and then its light stays dark.", WHITE),
         ("THE MIXER (HOLD GLO)", "The same whichever voice is selected: the 16 white keys are the 16 drum sounds, F#3 G#3 A#3 C#4 voice 1, 2, 3 and the drums. Tap a key: mute (yellow M). Hold OCT+ and tap: solo (ice-blue S); a solo anywhere leaves only what is soloed. OCT-: all off. SEL: the pans. PERFORM's mutes are separate and never change these.", WHITE),
         ("HOLD TO MAP", "On a synth voice's sound page hold LFO (or ENV): the page stays, the dials become that source's amounts, boxed. Turn right +, left -, back to 0: gone. The header says MAP LFO 1; SEL flips to the other LFO (envelope); OCT- removes them on this page. Each one is a cell of the MATRIX. Outside the hold a small wave under a dial: something moves that knob. On a drum sound page hold LFO the same way: the knob you wiggle becomes the sound's one LFO destination (LFO > CUT (WAS DECAY)); hold ENV there is the PRESETS pair.", WHITE),
         ("THE LIGHTS", "Hold any button, a step, a key or a pad: what works with it lights, the rest goes dark. A question waiting: SAVE alone. GLO > DEVICE > LIGHTS > DISCO: QUIET (dim, nothing moves, the screen dimmed: for a night flight), NORMAL, SHOW (the keys dance: for filming).", WHITE),
-        ("PRESETS ON THE DRUMS", "On the drum screen: the selected slot's SOUND, a six-row list (808 SNARE, then 808 · 6/41): INIT HEX, INIT CLASSIC, then its kind from every kit, then all; heard as you turn; turn back: what you had; SAVE + OCT-: undo. On HOME: the whole KIT (16 slots), the only place factory kits load; asks HOLD SAVE only over a kit you changed (CUSTOM). Your kits: SAVE > KITS. Ghost and hard hits: TRIG's velocity (KNOB 1, nothing held).", COR),
+        ("PRESETS ON THE DRUMS", "On the drum screen: the selected slot's SOUND, a six-row list (808 SNARE, then 808 · 6/41): INIT HEX, INIT CLASSIC, then its kind from every kit, then all; heard as you turn; turn back: what you had; SAVE + OCT-: undo. On HOME: the whole KIT (16 slots), the only place factory kits load; at once, over a kit you changed (CUSTOM) too: SAVE + OCT- brings it back. Your kits: SAVE > KITS. Ghost and hard hits: TRIG's velocity (KNOB 1, nothing held).", COR),
         ("THE STUTTER LANE (FX, STUT)", "Tap FX until STUT lights: after INS, SENDS, SLICER and MIX (the same on the drums). The whole mix's stutter sequence, white: tag MIX, title STUTTER, whichever voice is selected (it stays selected; ALGORITHM picks 1, 2, 3, DRUM only and the lane stays). White keys its steps, black keys hand-played stutters, K1 LEN K2 ON K3 PADS K4 STEPS, -/+ its pages. REC here records the lane alone (no voice armed; stopped: PLAY starts it). HOME says FX>STUT; HOME's K3 STUT turns it on and off.", WHITE),
         ("A LOCK ON ANY PAGE", "The steps show only on SEQ. Hold the step, press the page's button (and SEL): its knobs come under the steps, LOCK: in the tab row; turn a knob. Let go: the plain steps again. Nothing held, the button opens its real page.", WHITE)):
         lines = wrap(d, body, f_txt, W - 160)

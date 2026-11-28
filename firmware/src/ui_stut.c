@@ -13,8 +13,8 @@
  *                    one knob, named as PERFORM names it: AMOUNT where the pad has one, TIME on STOP, RANGE on the sweeps;
  *                    none on the replays, mutes and the lane's repeats); + OCT- the pad's move over it goes
  *   KNOB 1           the amount new steps take: the pad's own PERFORM knob (Ben, 28 Nov 2026: "AMOUNT for new steps");
- *                    KNOB 2 the lane ON / OFF (its moves kept); KNOB 3 PADS: how many moves of 31 (turned, it asks to clear
- *                    them all: hold SAVE, the ring); KNOB 4 its length, 1..64 steps, looping by itself under the tracks
+ *                    KNOB 2 the lane ON / OFF (its moves kept); KNOB 3 PADS: how many moves of 31 (turned, they are all
+ *                    cleared at once: SAVE + OCT- brings them back); KNOB 4 its length, 1..64 steps, looping by itself under the tracks
  *   OCT- / OCT+      the page of steps before / after (stl_page_set)
  *   black keys 1..4  the page, bar 1 to 4, as on the GRID (Ben, 28 Nov 2026: "Black keys 1-4 pick the page; it stays put"),
  *                    drawn as the drum screen's 1 to 4 tiles; the other black keys have no job here (Ben, 28 Nov 2026:
@@ -90,7 +90,7 @@ static void stl_mark(void)                              /* undo (SAVE + OCT-): t
     undo.undone = 0;
     fm1_irq_on();
 }
-/* the moves cleared: the question KNOB 3 asked, confirmed (hold SAVE: ui_input.c ask_do); the old lit steps too */
+/* the moves cleared, KNOB 3 turned (28 Nov 2026: at once, one undo); the old lit steps too */
 static void stl_pads_clear(void)
 {
     uint32_t i;
@@ -100,7 +100,7 @@ static void stl_pads_clear(void)
         stl.ev[i].fx = 0;
     for (i = 0; i < 8u; i++)
         stl.on[i] = 0;
-    ui_message("PADS CLEARED");
+    did_say("PADS", " CLEARED");
 }
 /* the page of steps shown (OCT- / OCT+ here; a page picked any other way: the same) */
 static void stl_page_set(uint32_t pg)
@@ -293,11 +293,11 @@ static void stl_input(uint32_t pressed)
             perf.par[p][ka] = (int8_t)x;
         } else if (k == 1u) {
             stl.act = (uint8_t)(s > 0);
-        } else if (k == 2u) {                           /* PADS: turned, it asks to clear every move (hold SAVE, the ring) */
+        } else if (k == 2u) {                           /* PADS: turned, every move cleared at once (SAVE + OCT-: back) */
             if (!pev_count() && !ste_lit_any())
                 ui_message("NO PADS IN THE LANE");
-            else if (ui.ask != ASK_PADS)
-                ask_set(ASK_PADS, 0, Q_PADS);
+            else
+                stl_pads_clear();
         } else if (k == 3u) {
             if (!again)
                 stl_sess = (undo_sess += 4u) | 3u;

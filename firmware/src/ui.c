@@ -96,39 +96,32 @@ static struct {
 } ui;
 
 static const page_t *cur_page(void) { return &PAGES[ui.page]; }
-enum { ASK_NONE, ASK_GO, ASK_UP, ASK_KIT, ASK_PADS, ASK_STORE, ASK_CLEAR, ASK_UKIT, ASK_BANK };
+enum { ASK_NONE, ASK_GO, ASK_UP, ASK_STORE, ASK_UKIT, ASK_BANK };
 #define BANK_NEW_FULL 5u                               /* ASK_BANK's NEW with the bank full (bank_do: 5 % 3 = NEW) */
-/* (Ben, 28 Nov 2026: "Title + consequence", the same shape on every confirm) THE CONFIRMS' WORDS, one table. Each question:
- * the white bar's words after HOLD SAVE TO, the hold screen's title (what you are doing), then up to three lines of what
- * happens to your work: the thing by its everyday name, then WILL BE ERASED / REPLACED (FOR GOOD where nothing brings it
- * back), then SAVE + OCT- UNDOES IT where the undo does. '#' is what it acts on (ask_sub: VOICE 1's 1, pattern B, U07,
- * MY KIT 2, 808). A white ring where nothing is lost (Q_KEEPS), red otherwise */
-enum { Q_COPY, Q_SWITCH, Q_NEWSP, Q_NEWER, Q_ULOAD, Q_UERASE, Q_USAVE, Q_USAVE0, Q_KLOAD, Q_KERASE, Q_KSAVE, Q_KSAVE0S,
-       Q_KSAVES, Q_KERASES, Q_INIT, Q_STORE, Q_CLRV, Q_RESETV, Q_CLRDR, Q_PADS, Q_LEARN, Q_N };
+/* (Ben, 28 Nov 2026: "Title + consequence", the same shape on every confirm) THE CONFIRMS' WORDS, one table. Only what undo
+ * cannot bring back asks (Ben, 20:51: "It should only check if I want to do something, if it can't be undone with undo"). Each
+ * question: the white bar's words after HOLD SAVE TO, the hold screen's title (what you are doing), then up to three lines of
+ * what happens to your work: the thing by its everyday name, then WILL BE ERASED / REPLACED FOR GOOD. '#' is what it acts on
+ * (ask_sub: pattern B, U07, MY KIT 2). A white ring where nothing is lost (Q_KEEPS), red otherwise */
+enum { Q_COPY, Q_SWITCH, Q_NEWSP, Q_NEWER, Q_UERASE, Q_USAVE, Q_USAVE0, Q_KERASE, Q_KSAVE, Q_KSAVE0S, Q_KSAVES, Q_KERASES,
+       Q_STORE, Q_LEARN, Q_N };
 #define Q_KEEPS (1u << Q_SWITCH | 1u << Q_NEWSP | 1u << Q_USAVE0 | 1u << Q_KSAVE0S)
 static const char *const QPH[] = {"",
-    /* 1 */ "WILL BE ERASED FOR GOOD", "WILL BE REPLACED FOR GOOD", "WILL BE ERASED", "WILL BE REPLACED",
-    /* 5 */ "SAVE + OCT- UNDOES IT", "NOTHING IS LOST", "THIS WILL STOP THE AUDIO", "YOUR SPARE STAYS AS IT IS",
-    /* 9 */ "START NEW", "START A NEW PROJECT", "THE SOUND ON THIS VOICE", "THE SOUND IN IT", "THE KIT IN IT",
-    /* 14 */ "SAVE PRESET #", "SAVE AS USER PRESET #", "SAVE OVER USER PRESET #", "SAVE THE DRUMS AS #", "STOP AND SAVE",
-    /* 19 */ "ERASE #", "CLEAR VOICE #", "CLEAR THE DRUMS", "COPY TO SPARE", "COPY THIS PROJECT TO SPARE",
-    /* 24 */ "THE PROJECT IN YOUR SPARE", "SWITCH TO SPARE", "THIS ONE BECOMES YOUR SPARE", "THIS ONE IS SAVED",
-    /* 28 */ "AS YOUR SPARE", "THIS ONE AND ITS PATTERNS", "LOAD PRESET #", "LOAD USER PRESET #", "ERASE PRESET #",
-    /* 33 */ "ERASE USER PRESET #", "IT IS EMPTY", "LOAD #", "LOAD # ON THE DRUMS", "THE KIT YOU CHANGED", "SAVE AS #",
-    /* 39 */ "STOP AND ERASE", "LOAD INIT SOUND", "LOAD THE DRY INIT SOUND", "STORE PATTERN #", "STORE OVER PATTERN #",
-    /* 44 */ "THE STEPS AND SOUNDS IN IT", "THE NOTES ON THIS VOICE", "RESET VOICE #", "THE NOTES AND THE SOUND",
-    /* 48 */ "GO BACK TO A DRY START", "ALL THE DRUM HITS", "CLEAR THE PADS", "EVERY PAD STEP IN THE LANE",
-    /* 52 */ "CLEAR MIDI LEARN", "EVERY MIDI KNOB YOU LEARNED", "THE KIT ALREADY THERE"};
-#define QPH_AUDIO 7u                                   /* (the hold screen: white, a warning, nothing lost by it) */
-#define QPH_UNDO 5u                                    /* (and these two grey: not a loss) */
-#define QPH_SPARE 8u
+    /* 1 */ "WILL BE ERASED FOR GOOD", "WILL BE REPLACED FOR GOOD", "NOTHING IS LOST", "THIS WILL STOP THE AUDIO",
+    /* 5 */ "YOUR SPARE STAYS AS IT IS", "START NEW", "START A NEW PROJECT", "THE SOUND IN IT", "THE KIT IN IT",
+    /* 10 */ "SAVE PRESET #", "SAVE AS USER PRESET #", "SAVE OVER USER PRESET #", "SAVE THE DRUMS AS #", "STOP AND SAVE",
+    /* 15 */ "ERASE #", "COPY TO SPARE", "COPY THIS PROJECT TO SPARE", "THE PROJECT IN YOUR SPARE", "SWITCH TO SPARE",
+    /* 20 */ "THIS ONE BECOMES YOUR SPARE", "THIS ONE IS SAVED", "AS YOUR SPARE", "THIS ONE AND ITS PATTERNS",
+    /* 24 */ "ERASE PRESET #", "ERASE USER PRESET #", "IT IS EMPTY", "SAVE AS #", "STOP AND ERASE", "STORE PATTERN #",
+    /* 30 */ "STORE OVER PATTERN #", "THE STEPS AND SOUNDS IN IT", "CLEAR MIDI LEARN", "EVERY MIDI KNOB YOU LEARNED",
+    /* 34 */ "THE KIT ALREADY THERE"};
+#define QPH_AUDIO 4u                                   /* (the hold screen: white, a warning, nothing lost by it) */
+#define QPH_SPARE 5u                                   /* (grey: not a loss) */
 static const uint8_t QW[Q_N][5] = {                    /* bar, title, the consequence's lines (QPH indices) */
-    [Q_COPY] = {22, 23, 24, 2}, [Q_SWITCH] = {25, 25, 26, 6}, [Q_NEWSP] = {9, 10, 27, 28, 6}, [Q_NEWER] = {9, 10, 29, 1, 8},
-    [Q_ULOAD] = {30, 31, 11, 2}, [Q_UERASE] = {32, 33, 12, 1}, [Q_USAVE] = {14, 16, 12, 2}, [Q_USAVE0] = {14, 15, 34, 6},
-    [Q_KLOAD] = {35, 36, 37, 4, 5}, [Q_KERASE] = {19, 19, 13, 1}, [Q_KSAVE] = {38, 17, 54, 2}, [Q_KSAVE0S] = {18, 17, 7, 6},
-    [Q_KSAVES] = {18, 17, 7, 54, 2}, [Q_KERASES] = {39, 19, 7, 13, 1}, [Q_INIT] = {40, 41, 11, 2}, [Q_STORE] = {42, 43, 44, 2},
-    [Q_CLRV] = {20, 20, 45, 3, 5}, [Q_RESETV] = {46, 46, 47, 48, 5}, [Q_CLRDR] = {21, 21, 49, 3, 5},
-    [Q_PADS] = {50, 50, 51, 3, 5}, [Q_LEARN] = {52, 52, 53, 1}};
+    [Q_COPY] = {16, 17, 18, 2}, [Q_SWITCH] = {19, 19, 20, 3}, [Q_NEWSP] = {6, 7, 21, 22, 3}, [Q_NEWER] = {6, 7, 23, 1, 5},
+    [Q_UERASE] = {24, 25, 8, 1}, [Q_USAVE] = {10, 12, 8, 2}, [Q_USAVE0] = {10, 11, 26, 3}, [Q_KERASE] = {15, 15, 9, 1},
+    [Q_KSAVE] = {27, 13, 34, 2}, [Q_KSAVE0S] = {14, 13, 4, 3}, [Q_KSAVES] = {14, 13, 4, 34, 2},
+    [Q_KERASES] = {28, 15, 4, 9, 1}, [Q_STORE] = {29, 30, 31, 2}, [Q_LEARN] = {32, 32, 33, 1}};
 static void q_fill(char *d, uint32_t n, uint32_t ph, const char *sub)   /* a phrase, its '#' made sub */
 {
     const char *t = QPH[ph], *s;
@@ -162,11 +155,12 @@ static uint32_t page_first(uint32_t fam)            /* the family's first page t
 }
 
 /* transient message in the top bar: a + b */
-static uint16_t msg_scr;                                /* the screen a message showed on first (ui_draw: it goes with it) */
+static uint16_t msg_scr;                                /* the screen a message showed on first (ui_draw: it goes with it);
+                                                         * bit 15: it stays when a layer is let go (did_say) */
 static void ui_say(const char *a, const char *b)
 {
     uint32_t n;
-    msg_scr = 0xFFFFu;                                  /* (taken at the next frame: after what made the message) */
+    msg_scr = 0x7FFFu;                                  /* (taken at the next frame: after what made the message) */
     str_cpy(ui.msg, a, sizeof ui.msg);
     n = str_len(ui.msg);
     str_cpy(ui.msg + n, b, sizeof ui.msg - n);
@@ -402,6 +396,66 @@ static int undo_swap(int redo)
     sync_reload = 1;
     ui.force = 1;
     return 1;
+}
+
+/* (Ben, 28 Nov 2026, 20:51: "I'd rather undo anything that I fucked up, than constantly be double checked if I actually want to
+ * do something") WHAT UNDO TAKES BACK HAPPENS AT ONCE, and the white bar says what was done and the way back, always the same
+ * way: the thing done (15 letters at most), then ". UNDO: SAVE -" (29 in all: VOICE 1 CLEARED. UNDO: SAVE -). One undo: the
+ * next thing done replaces it. The undo says what came back (VOICE 1 BACK), the redo what was done again (VOICE 1 REDONE) */
+static const char *const UNDO_WHO[7] = {"VOICE 1", "VOICE 2", "VOICE 3", "DRUMS", "PADS", "MAPPING", "KIT"};
+static void did_say(const char *who, const char *what)   /* who + what: 15 letters at most */
+{
+    ui_say(who, what);
+    str_cpy(ui.msg + str_len(ui.msg), ". UNDO: SAVE -", sizeof ui.msg - str_len(ui.msg));
+    msg_scr |= 0x8000u;                               /* (it stays when EDIT, SEQ or SAVE is let go: read it after) */
+}
+static void undo_say(int redo, int ok)                /* SAVE + OCT- (redo: OCT+) done, or nothing there (ok 0) */
+{
+    uint32_t u = undo.trk;
+    if (!ok)
+        ui_message(redo ? "NOTHING TO REDO" : "NOTHING TO UNDO");
+    else
+        ui_say(UNDO_WHO[u == UNDO_KIT ? 6u : u > NTRK ? 5u : u], redo ? " REDONE" : " BACK");
+    msg_scr |= 0x8000u;
+}
+/* a synth voice's sound as it is, into the undo just marked for it (RESET VOICE, INIT, a preset loaded: undo_sound_swap) */
+static void undo_snd_take(track_t *t)
+{
+    uint32_t ti = trk_index(t) % NPART;
+    fm1_irq_off();
+    locks_restore(t);                                 /* (a lock in force: its base) */
+    memcpy(undo.so.p, t->p, sizeof undo.so.p);
+    undo.so.mx = mxt[ti];
+    undo.so.eng = t->eng_req, undo.so.preset = t->preset, undo.so.user = t->user;
+    undo.snd = 1;
+    fm1_irq_on();
+}
+/* what was done at once last (the undo still holds it while the latest UI session is the one marked): EDIT + OCT- (cleared,
+ * nothing there, reset), SAVE > TOOLS INIT, PRESETS turned, SAVE > USER LOAD */
+enum { NK_NONE, NK_CLR, NK_EMPTY, NK_RESET, NK_INIT, NK_BROWSE, NK_USER };
+static uint8_t now_kind;
+static int now_holds(uint32_t ti, uint32_t k)
+{
+    return now_kind == k && undo.valid && !undo.undone && undo.trk == ti && undo.sess == (undo_sess | 3u);
+}
+/* knob role r clicked: 1 if its last click was less than half a second ago (the same turn) */
+#define TURN_GAP (500u * 1000u * FM1_TICKS_PER_US)
+static int __attribute__((noinline)) same_turn(uint32_t r)
+{
+    uint32_t now = fm1_ticks(), dt = now - ui.enc_t[r];
+    ui.enc_t[r] = now;
+    return dt < TURN_GAP;
+}
+/* a sound about to be loaded on synth voice t (k: how): its undo. A browse's next sounds in the same turn (PRESETS, or
+ * SAVE > PRESETS' knobs): the same undo, back to the sound before the turn; a pause, then a turn again: a new one */
+static void snd_undo(track_t *t, uint32_t k)
+{
+    int turn = k == NK_BROWSE && same_turn(EN_PRESET);
+    if (is_drum(t) || (turn && now_holds(trk_index(t), k) && undo.snd))
+        return;
+    undo_mark(t, (undo_sess += 4u) | 3u);
+    undo_snd_take(t);
+    now_kind = (uint8_t)k;
 }
 
 /* SEQ cursor: wraps inside the pattern length, the bank follows, a step entry ends */
@@ -885,6 +939,7 @@ static void preset_go(uint32_t n)                    /* load list index n into t
     uint32_t k, e = preset_at(n, &k);
     if (is_drum(TSEL))
         return;                                      /* one GM kit: nothing to browse */
+    snd_undo(TSEL, NK_BROWSE);                       /* (28 Nov 2026) SAVE + OCT-: the sound before the browse */
     if (e == NENGINES) {
         up_load(k);
         return;

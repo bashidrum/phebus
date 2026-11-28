@@ -125,10 +125,7 @@ static int combo_live(uint32_t h, uint32_t c)
     case HC_OCTDN:
     case HC_OCTUP:                                      /* the other: octave 0 (wave 12: no ghost / hard hits on the keys) */
         return c == (h == HC_OCTDN ? B_OCTUP : B_OCTDN);
-    case HC_LY0 + LY_FX:                                /* PERFORM: the pads; OCT+ latches the held ones, OCT- lets latches go;
-                                                         * SEQ the STUTTER lane (28 Nov 2026) */
-        if (c == B_SEQ)                                 /* (on the lane already: only to pick the pad just played) */
-            return !stl_shown() || (pf_hit && perf.cap < PF_NKEY && perf.cap != stl_sel());
+    case HC_LY0 + LY_FX:                                /* PERFORM: the pads; OCT+ latches the held ones, OCT- lets latches go */
         if (c == B_OCTUP)
             return perf.held != 0u;
         if (c == B_OCTDN)
@@ -151,7 +148,7 @@ static int combo_live(uint32_t h, uint32_t c)
         return bi >= 0 && bi < 5;
     case HC_LY0 + LY_ARP:                               /* the pattern a semitone (synth voices) */
         return !drum && (c == B_OCTDN || c == B_OCTUP);
-    case HC_LY0 + LY_EDIT:                              /* clear the voice (asks) */
+    case HC_LY0 + LY_EDIT:                              /* clear the voice (at once), again: reset it */
         return c == B_OCTDN;
     case HC_LY0 + LY_SAVE:                              /* undo, redo; keys 1 to 4 store A to D */
         return c == B_OCTDN || c == B_OCTUP || (w >= 0 && w < 4);

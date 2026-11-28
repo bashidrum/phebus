@@ -1509,25 +1509,19 @@ int main(int argc, char **argv)
     check(ui.hold_kind == 0u && rec_wait == 1 && trk[0].step[3].n == 1, "REC held 2 s (wave 10): armed, no ring, nothing cleared");
     release(B_REC); tap(B_REC); frames(2);
     check(!rec_wait, "REC again: cancelled");
-    press(B_EDIT); frames(F_SHOW);                        /* (wave 10) the voice cleared: EDIT + OCT-, then hold SAVE */
+    press(B_EDIT); frames(F_SHOW);                        /* (28 Nov 2026) the voice cleared: EDIT + OCT-, at once */
     edges_btn |= BT(B_OCTDN); fm1_in.buttons |= BT(B_OCTDN); frame(); fm1_in.buttons &= ~BT(B_OCTDN); frame();
     release(B_EDIT);
+    check(!trk[0].step[3].n && !ui.ask, "EDIT + OCT-: track 1 cleared at once, no question");
     press(B_SAVE); frames(30);
-    check(ui.hold_kind == 3u, "EDIT + OCT-, SAVE held: the ring");
-    ppm("hold-clear");
-    frames(70);
-    check(!trk[0].step[3].n && ui.hold_kind == 0, "SAVE held to the end: track 1 cleared");
-    release(B_SAVE);
+    check(ui.hold_kind == 0u, "... SAVE held after it: no ring");
+    ppm("hold-cleared");
+    release(B_SAVE); frames(2);
     press(B_SAVE); frames(F_SHOW);
     edges_btn |= BT(B_OCTDN); fm1_in.buttons |= BT(B_OCTDN); frame(); fm1_in.buttons &= ~BT(B_OCTDN); frame();
     release(B_SAVE);
-    check(trk[0].step[3].n == 1, "SAVE + OCT-: the cleared track back");
-    press(B_EDIT); frames(F_SHOW);
-    edges_btn |= BT(B_OCTDN); fm1_in.buttons |= BT(B_OCTDN); frame(); fm1_in.buttons &= ~BT(B_OCTDN); frame();
-    release(B_EDIT);
-    press(B_SAVE); frames(60); release(B_SAVE);       /* let go before the end: nothing */
-    check(trk[0].step[3].n == 1 && !rec_wait, "SAVE let go before the end: nothing cleared");
-    tap(B_HOME); frames(2); check(!ui.ask, "(another button: the question goes)");
+    check(trk[0].step[3].n == 1 && !rec_wait, "SAVE + OCT-: the cleared track back");
+    tap(B_HOME); frames(2); check(!ui.ask, "(nothing asked)");
 
     /* ---- SAVE: tap = the SAVE pages (PRESETS / USER / TOOLS) everywhere; held = the sections layer (A..D: play / store) */
     go_home(); frame();
@@ -2307,7 +2301,8 @@ int main(int argc, char **argv)
         ui.force = 1; frame(); ppm("grid-step-rec");
         press(B_SAVE); press(B_OCTDN); release(B_OCTDN); release(B_SAVE); frames(2);
         for (j = 0; j < 32u; j++) empty &= !step_on(&t->step[j]) && t->step[j].time != ST_TIE;
-        check(empty && t->p[P_SLEN] == 16 && !strcmp(ui.msg, "UNDO"), "STEP REC: SAVE + OCT-: the whole pass undone (the empty 16 steps it started from)");
+        check(empty && t->p[P_SLEN] == 16 && !strncmp(ui.msg, "VOICE ", 6) && strstr(ui.msg, " BACK"),
+              "STEP REC: SAVE + OCT-: the whole pass undone (the empty 16 steps it started from); VOICE n BACK");
         press(B_SAVE); press(B_OCTUP); release(B_OCTUP); release(B_SAVE); frames(2);
         check(t->step[0].note[0] == nc && t->step[5].note[0] == nb, "STEP REC: SAVE + OCT+: redone");
         ui.msg_t = 0;
@@ -3537,16 +3532,24 @@ int main(int argc, char **argv)
         check(ste_mask(PF_CRUSH) == 0x7000u && pev_count() == 4u && !strcmp(ui.msg, "CRUSH NOT ON THIS STEP"),
               "STUTTER lane: CRUSH picked, step 10 (lit by that press) + OCT-: unlit again, nothing else (the press was for erasing)");
         frames(20);                                      /* (the knobs quiet a moment after a layer, #39) */
-        encs[panel.enc[EN_K3]] = 1; frame();
-        check(stl.ev[0].fx && !strcmp(ui.msg, "HOLD SAVE TO CLEAR THE PADS"), "STUTTER lane: KNOB 3 turned: it asks (HOLD SAVE TO CLEAR THE PADS)");
-        frames(20); encs[panel.enc[EN_K3]] = 1; frame();
-        check(stl.ev[0].fx, "STUTTER lane: KNOB 3 again (wave 8: no second turn): nothing cleared");
-        ui.force = 1; frame(); ppm("stut-ask");
-        {
-            uint32_t n = 0, r0 = song.rec;
-            press(B_SAVE); frames(90); release(B_SAVE);
+        {   /* (28 Nov 2026, Ben: undone, not asked) KNOB 3 turned: every move cleared at once; SAVE + OCT- brings them back */
+            uint32_t n = 0, r0 = song.rec, nb = pev_count();
+            static uint8_t lane0[sizeof stl];
+            memcpy(lane0, &stl, sizeof stl);
+            encs[panel.enc[EN_K3]] = 1; frame();
             for (k = 0; k < PEV_N; k++) n += stl.ev[k].fx != 0u;
-            check(n == 0u && !stl_lit(12) && song.rec == r0, "STUTTER lane: SAVE held until the ring fills: every move cleared (an old lane's lit steps too)");
+            check(n == 0u && !stl_lit(12) && song.rec == r0 && !ui.ask && !strcmp(ui.msg, "PADS CLEARED. UNDO: SAVE -"),
+                  "STUTTER lane: KNOB 3 turned: every move cleared at once (an old lane's lit steps too), no question; PADS CLEARED. UNDO: SAVE -");
+            ui.force = 1; frame(); ppm("stut-pads-cleared");
+            frames(20); encs[panel.enc[EN_K3]] = 1; frame();
+            check(!strcmp(ui.msg, "NO PADS IN THE LANE"), "STUTTER lane: KNOB 3 again: NO PADS IN THE LANE (the undo stays)");
+            press(B_SAVE); tap(B_OCTDN); frame();
+            check(!strcmp(ui.msg, "PADS BACK"), "... SAVE + OCT-: PADS BACK");
+            release(B_SAVE); frames(2);
+            check(pev_count() == nb && !memcmp(lane0, &stl, sizeof stl), "... the lane exactly as it was");
+            press(B_SAVE); tap(B_OCTUP); release(B_SAVE); frames(2);
+            for (k = 0, n = 0; k < PEV_N; k++) n += stl.ev[k].fx != 0u;
+            check(n == 0u, "... SAVE + OCT+: cleared again (redo)");
         }
         memset(&stl, 0, sizeof stl); stl.len = 16; stl.act = 1;
         stl_view = 0;
@@ -4078,12 +4081,11 @@ int main(int argc, char **argv)
     {
         uint32_t ok, k, j;
         char b[120];
-        /* THE CONFIRM on every screen that asks: one turn asks (HOLD REC: ...), a second turn does nothing, REC tapped drops the
-         * question (nothing recorded), REC held until the ring fills does it */
+        /* THE CONFIRM on every screen that asks (what undo cannot bring back: it writes flash): one turn asks (HOLD SAVE TO ...),
+         * a second turn does nothing, SAVE tapped drops the question, SAVE held until the ring fills does it */
         static const struct { const char *page; uint8_t knob; const char *q; } AK[] = {
-            {"USER", 1, "HOLD SAVE TO LOAD PRESET 1"}, {"USER", 2, "HOLD SAVE TO ERASE PRESET 1"},
-            {"USER", 3, "HOLD SAVE TO SAVE PRESET 1"}, {"TOOLS", 0, "HOLD SAVE TO CLEAR VOICE 1"},
-            {"TOOLS", 1, "HOLD SAVE TO LOAD INIT SOUND"}, {"PROJECT", 3, "HOLD SAVE TO START NEW"}};
+            {"USER", 2, "HOLD SAVE TO ERASE PRESET 1"}, {"USER", 3, "HOLD SAVE TO SAVE PRESET 1"},
+            {"PROJECT", 3, "HOLD SAVE TO START NEW"}};
         song.playing = 0; song.sel = 0; ui.uslot = 0;
         for (k = 0, ok = 1; k < NELEM(AK); k++) {
             uint32_t pg, before;
@@ -4104,9 +4106,42 @@ int main(int argc, char **argv)
             press(B_SAVE); frames(90); release(B_SAVE); frames(2);            /* held, the ring full: done */
             ok &= !ui.ask && !song.rec && !rec_wait;
         }
-        check(ok && up_ops[0] == 1u && up_ops[1] == 1u && up_ops[2] == 1u,
-              "confirm: USER LOAD / ERASE / SAVE, TOOLS CLEAR / INIT and PROJECT NEW ask, a second turn nothing, SAVE tap no, SAVE held yes");
-        check(!step_on(&trk[0].step[2]), "confirm: TOOLS CLEAR, confirmed: the pattern cleared");
+        check(ok && up_ops[0] == 0u && up_ops[1] == 1u && up_ops[2] == 1u,
+              "confirm: USER ERASE / SAVE and PROJECT NEW ask, a second turn nothing, SAVE tap no, SAVE held yes");
+        {   /* (28 Nov 2026, Ben: "It should only check if I want to do something, if it can't be undone with undo") USER LOAD,
+             * TOOLS CLEAR and TOOLS INIT: at once, no question, once a turn; SAVE + OCT- takes each back */
+            uint32_t pg;
+            int16_t rev;
+            go_home(); frames(2);
+            for (pg = 0; pg < NPAGES && strcmp(PAGES[pg].title, "TOOLS"); pg++)
+                ;
+            page_go(pg); frames(16);
+            trk[0].step[2].n = 1; trk[0].step[2].time = ST_NOTE; trk[0].step[2].note[0] = 50;
+            encs[panel.enc[EN_K1]] = 1; frame();
+            ok = !ui.ask && !step_on(&trk[0].step[2]) && !strcmp(ui.msg, "VOICE 1 CLEARED. UNDO: SAVE -");
+            encs[panel.enc[EN_K1]] = 1; frame();
+            ok &= !strcmp(ui.msg, "VOICE 1 CLEARED. UNDO: SAVE -");          /* (the same turn: nothing more) */
+            press(B_SAVE); tap(B_OCTDN); release(B_SAVE); frames(2);
+            check(ok && step_on(&trk[0].step[2]), "TOOLS CLEAR: at once, no question; SAVE + OCT-: the steps back");
+            page_go(pg); frames(40);
+            trk[0].p[P_REV] = 77; rev = trk[0].p[P_REV];
+            encs[panel.enc[EN_K2]] = 1; frame();
+            ok = !ui.ask && !strcmp(ui.msg, "INIT LOADED. UNDO: SAVE -") && trk[0].p[P_REV] == 0;
+            press(B_SAVE); tap(B_OCTDN); release(B_SAVE); frames(2);
+            check(ok && trk[0].p[P_REV] == rev && step_on(&trk[0].step[2]), "TOOLS INIT: at once, dry; SAVE + OCT-: the sound before (and the steps as they were)");
+            for (pg = 0; pg < NPAGES && strcmp(PAGES[pg].title, "USER"); pg++)
+                ;
+            page_go(pg); frames(40); j = up_ops[0];
+            encs[panel.enc[EN_K2]] = 1; frame();
+            ok = !ui.ask && up_ops[0] == j + 1u;
+            trk[0].p[P_REV] = 5;                                              /* (the stub loads nothing: what a load would do) */
+            encs[panel.enc[EN_K2]] = 1; frame();
+            ok &= up_ops[0] == j + 1u;                                        /* (the same turn: once) */
+            press(B_SAVE); tap(B_OCTDN); release(B_SAVE); frames(2);
+            check(ok && trk[0].p[P_REV] == rev, "USER LOAD: at once, no question, once a turn; SAVE + OCT-: the sound before the load");
+            go_home(); frames(2);
+            steps_clear(&trk[0]);
+        }
         /* no action is reached by a second press: a GO turned twice in a row, quickly, does nothing */
         {
             uint32_t pg;
@@ -4342,9 +4377,9 @@ int main(int argc, char **argv)
                   "drum screen: the chip names the selected sound (SELECT's), in teal");
             track_select(0); go_home(); frames(2);
         }
-        {   /* (28 Nov 2026) hold SEQ + OCT- clears the selected voice's steps: EDIT + OCT-'s question (CLEAR VOICE n), OCT- again
-             * does not widen it to RESET; empty: NOTHING TO CLEAR, no question. SEQ + OCT+ clones (steps, locks, nudges,
-             * conditions); one undo each */
+        {   /* (28 Nov 2026) hold SEQ + OCT- clears the selected voice's steps at once (Ben, 20:51: undone, not asked), OCT-
+             * again does not widen it to RESET; empty: NOTHING TO CLEAR. SEQ + OCT+ clones (steps, locks, nudges, conditions);
+             * one undo each */
             track_t *t = &trk[0];
             uint32_t j;
             int16_t cut0;
@@ -4358,26 +4393,27 @@ int main(int argc, char **argv)
             press(B_OCTUP); release(B_OCTUP);
             check(t->p[P_SLEN] == 32 && step_on(&t->step[18]) && t->step[18].note[0] == 60 && lock_find(t, 18, P_FCUT, 0) >= 0 &&
                   t->micro[18] == 4 && step_fill(t, 18) == FC_FILL, "SEQ + OCT+: doubled as a clone (the note, its lock, nudge, condition on 19)");
-            press(B_OCTDN); release(B_OCTDN);
-            check(step_on(&t->step[2]) && ui.ask == ASK_CLEAR && str_eq(ui.msg, "HOLD SAVE TO CLEAR VOICE 1"),
-                  "SEQ + OCT-: asks HOLD SAVE TO CLEAR VOICE 1 (EDIT + OCT-'s question), nothing cleared yet");
-            press(B_OCTDN); release(B_OCTDN);
-            check(ui.ask == ASK_CLEAR && str_eq(ui.msg, "HOLD SAVE TO CLEAR VOICE 1"),
-                  "SEQ + OCT- again: still CLEAR VOICE 1 (RESET is EDIT's alone)");
-            press(B_SAVE); frames(110); release(B_SAVE); frames(2);
-            check(!steps_used(t, 0, NSTEP) && t->p[P_SLEN] == 32 && t->p[P_FCUT] == cut0 && !ui.ask,
-                  "... SEQ kept held, SAVE held until the ring fills: steps, locks, nudges, conditions gone; length and sound kept");
-            press(B_OCTDN); release(B_OCTDN);
-            check(!ui.ask && str_eq(ui.msg, "NOTHING TO CLEAR"), "SEQ + OCT- on an empty voice: NOTHING TO CLEAR, no question");
+            frames(20);                                   /* (not the octave's double tap) */
+            press(B_OCTDN); release(B_OCTDN); frame();
+            check(!step_on(&t->step[2]) && !ui.ask && !ui.hold_kind && str_eq(ui.msg, "VOICE 1 CLEARED. UNDO: SAVE -") &&
+                  !steps_used(t, 0, NSTEP) && t->p[P_SLEN] == 32 && t->p[P_FCUT] == cut0,
+                  "SEQ + OCT-: cleared at once, no question (VOICE 1 CLEARED. UNDO: SAVE -): steps, locks, nudges, conditions; length and sound kept");
+            frames(20);
+            press(B_OCTDN); release(B_OCTDN); frame();
+            check(!ui.ask && str_eq(ui.msg, "NOTHING TO CLEAR") && t->p[P_FCUT] == cut0,
+                  "SEQ + OCT- again: NOTHING TO CLEAR (no RESET: that is EDIT's alone)");
             release(B_SEQ); frames(2);
-            press(B_SAVE); press(B_OCTDN); release(B_OCTDN); release(B_SAVE); frames(2);
-            check(step_on(&t->step[2]) && step_on(&t->step[18]) && lock_find(t, 18, P_FCUT, 0) >= 0 && t->micro[18] == 4,
-                  "SAVE + OCT-: undo brings the steps back");
+            check(ui.msg_t && str_eq(ui.msg, "NOTHING TO CLEAR"), "... SEQ let go: the message stays to be read");
+            press(B_SAVE); press(B_OCTDN); release(B_OCTDN); frame();
+            check(str_eq(ui.msg, "VOICE 1 BACK"), "SAVE + OCT-: VOICE 1 BACK");
+            release(B_SAVE); frames(2);
+            check(step_on(&t->step[2]) && step_on(&t->step[18]) && lock_find(t, 18, P_FCUT, 0) >= 0 && t->micro[18] == 4 &&
+                  step_fill(t, 18) == FC_FILL && lock_find(t, 2, P_FCUT, 0) >= 0, "SAVE + OCT-: undo brings the steps back (notes, locks, nudges, conditions)");
             t->p[P_SLEN] = 64; press(B_SEQ); frames(F_SHOW); press(B_OCTUP); release(B_OCTUP);
             check(t->p[P_SLEN] == 64 && str_eq(ui.msg, "64 STEPS: FULL"), "SEQ + OCT+ at 64 steps: nothing (64 STEPS: FULL)");
             release(B_SEQ); frames(2);
             press(B_SEQ); frames(F_SHOW); press(B_PLAY); fill_lat = 1; press(B_OCTDN); release(B_OCTDN);
-            check(!fill_lat && ui.ask != ASK_CLEAR && step_on(&t->step[2]), "SEQ + PLAY + OCT-: the latched fill goes, nothing cleared");
+            check(!fill_lat && step_on(&t->step[2]), "SEQ + PLAY + OCT-: the latched fill goes, nothing cleared");
             release(B_PLAY); release(B_SEQ); frames(2); seq_fill = 0; fill_held = 0;
             t->p[P_SLEN] = 16; steps_clear(t); for (j = 0; j < NLOCK; j++) t->lock[j].step = LOCK_FREE;
         }
@@ -4417,8 +4453,7 @@ int main(int argc, char **argv)
             ok = t->p[P_SLEN] == 16 && step_on(&t->step[40]) && lock_find(t, 40, P_FCUT, 0) >= 0 && t->micro[40] == 3 && step_fill(t, 40) == FC_NOFILL;
             check(ok, "SEQ + KNOB 4 down to 1 bar: step 41's note, lock, nudge, condition still stored");
             release(B_SEQ); frames(2);
-            press(B_EDIT); frames(F_SHOW); tap(B_OCTDN); frames(2);
-            press(B_SAVE); frames(110); release(B_SAVE); release(B_EDIT); frames(2);
+            press(B_EDIT); frames(F_SHOW); tap(B_OCTDN); frames(2); release(B_EDIT); frames(2);
             ok = !steps_used(t, 0, NSTEP);
             press(B_SAVE); press(B_OCTDN); release(B_OCTDN); release(B_SAVE); frames(2);
             check(ok && step_on(&t->step[40]) && lock_find(t, 40, P_FCUT, 0) >= 0 && t->p[P_SLEN] == 16,
@@ -4436,8 +4471,11 @@ int main(int argc, char **argv)
             encs[panel.enc[EN_K4]] = 1; frame();
             check(TDRUM->p[P_SLEN] == 48 && dt_has(40, 2), "... and back to 3 bars");
             tap(B_OCTDN); frames(2);
-            check(ui.ask == ASK_CLEAR && str_eq(ui.msg, "HOLD SAVE TO CLEAR THE DRUMS"), "the drums: SEQ + OCT-: HOLD SAVE TO CLEAR THE DRUMS");
-            release(B_SEQ); frames(2); ask_drop();
+            check(!ui.ask && str_eq(ui.msg, "DRUMS CLEARED. UNDO: SAVE -") && !dt_has(40, 2), "the drums: SEQ + OCT-: DRUMS CLEARED at once");
+            release(B_SEQ); frames(2);
+            press(B_SAVE); press(B_OCTDN); release(B_OCTDN); frame();
+            check(str_eq(ui.msg, "DRUMS BACK") && dt_has(40, 2), "... SAVE + OCT-: DRUMS BACK, the snare on 41 again");
+            release(B_SAVE); frames(2);
             dpat_clear(&dpat); TDRUM->p[P_SLEN] = 16;
             track_select(0); go_home(); frames(2);
             steps_clear(t); for (j = 0; j < NLOCK; j++) t->lock[j].step = LOCK_FREE; t->p[P_SLEN] = 16;
@@ -4764,7 +4802,7 @@ int main(int argc, char **argv)
             check(!perf.lat, "w10: PERFORM: OCT- with no pad held: every latch off");
             release(B_FX); frames(4);
         }
-        {   /* EDIT + OCT-: the whole voice, after the confirm (hold SAVE); EDIT held erases nothing */
+        {   /* EDIT + OCT-: the voice's steps, at once (28 Nov 2026, Ben: undone, not asked); EDIT held erases nothing */
             uint32_t j, on = 0;
             steps_clear(t); t->p[P_SLEN] = 16;
             for (j = 0; j < 16u; j += 2u) { t->step[j].n = 1; t->step[j].note[0] = 60; t->step[j].time = ST_NOTE; t->step[j].vel = 100; }
@@ -4775,14 +4813,12 @@ int main(int argc, char **argv)
             for (j = 0; j < 16u; j += 2u) on += step_on(&t->step[j]);
             check(on == 8u, "w10: EDIT held + a key: nothing erased (EDIT erases nothing now)");
             tap(B_OCTDN); release(B_EDIT); frames(2);
-            check(ui.ask == ASK_CLEAR && !strcmp(ui.msg, "HOLD SAVE TO CLEAR VOICE 1"), "w10: EDIT + OCT-: it asks (HOLD SAVE TO CLEAR VOICE 1)");
-            check(step_on(&t->step[0]), "w10: ... nothing cleared yet; the question stays after EDIT is let go");
-            ui.force = 1; frame(); ppm("w10-ask-clear");
+            check(!ui.ask && !step_on(&t->step[0]) && !strcmp(ui.msg, "VOICE 1 CLEARED. UNDO: SAVE -") && ui.msg_t,
+                  "w10: EDIT + OCT-: cleared at once, no question; the bar says how to undo and stays after EDIT is let go");
+            ui.force = 1; frame(); ppm("w10-cleared");
             press(B_SAVE); frames(30);
-            ui.force = 1; frame(); ppm("w10-confirm-ring");
-            check(ui.hold_kind == 3u, "w10: SAVE held with the question: the ring");
+            check(ui.hold_kind != 3u && !step_on(&t->step[0]), "w10: SAVE held after it: no ring, nothing more");
             frames(70); release(B_SAVE); frames(2);
-            check(!step_on(&t->step[0]) && !ui.ask, "w10: SAVE held until the ring fills: the voice cleared");
             press(B_SAVE); tap(B_OCTDN); release(B_SAVE); frames(2);
             check(step_on(&t->step[0]), "w10: SAVE + OCT-: undo (the voice back)");
             press(B_SAVE); tap(B_OCTUP); release(B_SAVE); frames(2);
@@ -4796,10 +4832,10 @@ int main(int argc, char **argv)
             if (song.rec != r0 || rec_wait) { tap(B_REC); frames(2); }
             if (sr_on) { tap(B_REC); frames(2); }
             go_home(); frames(2);
-            press(B_EDIT); tap(B_OCTDN); release(B_EDIT); frames(2);
-            check(ui.ask == ASK_CLEAR, "w10: (asked again)");
+            tap(B_SAVE); frames(2); encs[panel.enc[EN_K4]] = 1; frame();
+            check(ui.ask == ASK_BANK, "w10: (a question: PROJECT NEW)");
             press(B_REC); frames(120); release(B_REC); frames(2);
-            check(!ui.ask && step_on(&t->step[0]), "w10: REC held with a question: no confirm (the question goes, nothing cleared)");
+            check(!ui.ask && step_on(&t->step[0]), "w10: REC held with a question: no confirm (the question goes, nothing done)");
             if (song.rec || rec_wait) { tap(B_REC); frames(2); }
             if (sr_on) { tap(B_REC); frames(2); }
             go_home(); frames(2);
@@ -5510,7 +5546,7 @@ int main(int argc, char **argv)
         static uint8_t snap[3][FM1_NCOL];
         song.sel = 0; ly_lock = LY_PLAY; go_home(); frames(4);
         lt_pattern();
-        press(B_EDIT); frames(2); tap(B_OCTDN); release(B_EDIT); frames(3);
+        tap(B_SAVE); frames(2); encs[panel.enc[EN_K4]] = 1; frames(3);    /* (a question: PROJECT NEW) */
         for (c = 0, ok = ui.ask != 0; c <= 40u; c++)
             ok &= c == B_SAVE ? led_lv[c] != LL_OFF : led_lv[c] == LL_OFF;
         check(ok, "w11: a question waiting: SAVE alone lit (it pulses), every other button and key dark");
@@ -5684,14 +5720,14 @@ int main(int argc, char **argv)
         check(str_eq(nm, "CUSTOM"), "w12: a slot edited: HOME's DRUM zone says CUSTOM");
         ui.force = 1; frames(100); ppm("w12-home-custom");
         encs[panel.enc[EN_PRESET]] = 1; frame();
-        check(ui.ask == ASK_KIT && str_eq(ui.msg, "HOLD SAVE TO LOAD VINTAGE") && pkit.base == kit_src(8) && kit_changed(),
-              "w12: PRESETS over a changed kit asks (HOLD SAVE TO LOAD VINTAGE), nothing loaded yet");
-        ui.force = 1; frame(); ppm("w12-home-kit-ask");
-        press(B_SAVE); frames(100); release(B_SAVE); frames(2);
-        check(pkit.base == kit_src(9) && !kit_changed(), "w12: SAVE held until the ring fills: the VINTAGE kit loads");
+        check(!ui.ask && !ui.hold_kind && str_eq(ui.msg, "VINTAGE LOADED. UNDO: SAVE -") && pkit.base == kit_src(9) && !kit_changed(),
+              "w12: PRESETS over a changed kit: VINTAGE at once, no question (VINTAGE LOADED. UNDO: SAVE -)");
+        ui.force = 1; frame(); ppm("w12-home-kit-loaded");
         encs[panel.enc[EN_PRESET]] = 1; frame();
-        check(pkit.base == kit_src(10) && !ui.ask, "w12: and on: unchanged, so no question");
-        press(B_SAVE); tap(B_OCTDN); release(B_SAVE); frames(2);
+        check(pkit.base == kit_src(10) && !ui.ask, "w12: and on: the next kit");
+        press(B_SAVE); tap(B_OCTDN); frame();
+        check(str_eq(ui.msg, "KIT BACK"), "w12: SAVE + OCT-: KIT BACK");
+        release(B_SAVE); frames(2);
         check(pkit.base == kit_src(8) && kit_changed() && pkit.s[2].snd[7] == 20u, "w12: SAVE + OCT-: the changed kit back, its edit in it");
         /* SAVE > KITS */
         frames(40);                                       /* (the knobs wait a moment after a layer: #39) */
@@ -5939,41 +5975,20 @@ int main(int argc, char **argv)
             check(trk[0].p[P_SLEN] == len0 && stl.len == 16u && !ui.ask && step_on(&trk[0].step[0]), "w14: STUT, hold SEQ + OCT-: refused (dark), nothing asked or cleared");
             frames(20);
             press(B_EDIT); frames(F_SHOW); tap(B_OCTDN); frames(2); release(B_EDIT); frames(2);
-            check(ui.ask && !strcmp(ui.msg, "HOLD SAVE TO CLEAR VOICE 1"), "w14: STUT, hold EDIT + OCT-: asks HOLD SAVE TO CLEAR VOICE 1 (the voice named)");
-            ask_drop(); frames(2);
+            check(!ui.ask && !strcmp(ui.msg, "VOICE 1 CLEARED. UNDO: SAVE -") && !step_on(&trk[0].step[0]),
+                  "w14: STUT, hold EDIT + OCT-: VOICE 1 CLEARED at once (the voice named)");
             check(stl_shown(), "w14: ... the lane still on screen");
+            press(B_SAVE); tap(B_OCTDN); release(B_SAVE); frames(2);
+            check(step_on(&trk[0].step[0]) && stl_shown(), "w14: ... SAVE + OCT-: voice 1's steps back, the lane still on screen");
         }
-        /* (28 Nov 2026) FX held + SEQ: the STUTTER lane under PERFORM, the pad last played in the hold picked; FX let go: the lane
-         * stays the page. SEQ held first, then FX: unchanged (dark). PERFORM kept open + SEQ: it stays open over the lane */
-        {
-            uint32_t sel0, kc = punch_key_of_fx(PF_CRUSH);
+        {   /* (Ben, 28 Nov 2026, 20:51: "The sequencer from the FX long press doesn't work, but it's fine without") FX held + SEQ:
+             * no shortcut; SEQ dark under PERFORM and the page unchanged */
             int okc;
-            go_home(); track_select(0); frames(2);
-            stl_sel_put(PF_S4); sel0 = stl_sel();
+            go_home(); track_select(0); frames(2); okc = (int)cur_cat();
             press(B_FX); frames(F_SHOW);
-            check(combo_live(HC_LY(LY_FX), B_SEQ), "FX held: SEQ lit (it opens the lane)");
-            ui.force = 1; frame(); ppm("fx-hold-seq-hint");
-            fm1_in.notes = 1u << kc; frames(2); fm1_in.notes = 0; frames(2);
-            press(B_SEQ); frames(2);
-            okc = ui.layer == LY_FX && stl_sel() == PF_CRUSH;
-            release(B_SEQ); frames(2); release(B_FX); frames(3);
-            check(okc && stl_shown() && ui.layer == LY_PLAY && ly_lock == LY_PLAY && cur_cat() == CT_STUT,
-                  "FX held, CRUSH played, SEQ: the lane opens under PERFORM with CRUSH picked; FX let go: the lane is the page");
-            go_home(); frames(2);
-            press(B_FX); frames(F_SHOW); press(B_SEQ); frames(2); release(B_SEQ); frames(2); release(B_FX); frames(3);
-            check(stl_shown() && stl_sel() == PF_CRUSH, "FX held, no pad played, SEQ: the lane, SELECT's pad as it was");
-            stl_sel_put(sel0);
-            go_home(); frames(2); okc = (int)cur_cat();
-            press(B_SEQ); frames(F_SHOW); press(B_FX); frames(2); release(B_FX); frames(2); release(B_SEQ); frames(3);
-            check(!stl_shown() && (int)cur_cat() == okc && !combo_live(HC_LY(LY_SEQ), B_FX), "SEQ held, then FX: nothing (dark), as before");
-            go_home(); frames(2);
-            press(B_FX); frames(F_LONG); release(B_FX); frames(3);
-            okc = ly_lock == LY_FX;
-            tap(B_SEQ); frames(3);
-            check(okc && ly_lock == LY_FX && ui.layer == LY_FX && stl_shown(), "PERFORM kept open + SEQ: the lane under it, PERFORM still open");
-            ui.force = 1; frame(); ppm("fx-seq-kept");
-            tap(B_FX); frames(3);
-            check(ly_lock == LY_PLAY && stl_shown(), "... FX again: PERFORM closes, the lane stays");
+            check(!combo_live(HC_LY(LY_FX), B_SEQ), "FX held: SEQ dark (no shortcut to the lane)");
+            press(B_SEQ); frames(2); release(B_SEQ); frames(2); release(B_FX); frames(3);
+            check(!stl_shown() && (int)cur_cat() == okc, "FX held + SEQ: nothing, the page as it was");
             go_home(); frames(2);
         }
         /* REC on STUT: the lane's own take; no voice armed */
@@ -6561,7 +6576,7 @@ int main(int argc, char **argv)
             #define GUARD(name, set, unset) do { su_filt(); frames(4); set; frames(F_IDLE + 10u); \
                 if (vis_on) { printf("  saver: started over %s\n", name); okg = 0; } unset; frames(4); \
                 if (vis_on) { encs[panel.enc[EN_K1]] = 1; frames(3); } } while (0)
-            GUARD("a question", ask_set(ASK_CLEAR, 0, Q_CLRV), ask_drop());
+            GUARD("a question", ask_set(ASK_STORE, 1, Q_STORE), ask_drop());
             GUARD("REC armed", tap(B_REC), (tap(B_REC), rec_wait = 0));
             GUARD("recording", (transport_req = 1, frames(3), tap(B_REC)), (tap(B_REC), transport_req = 2, song.rec = 0));
             GUARD("a button held (OCT-)", (fm1_in.buttons |= BT(B_OCTDN), edges_btn |= BT(B_OCTDN)), fm1_in.buttons &= ~BT(B_OCTDN));

@@ -307,12 +307,20 @@ static void t_init_dry(void)
         for (pg = 0; pg < NPAGES && strcmp(PAGES[pg].title, "TOOLS"); pg++)
             ;
         go_home(); page_go(pg); frames(16);
-        encs[panel.enc[EN_K2]] = 1; frame();
-        ok = ui.ask && !strcmp(ui.msg, "HOLD SAVE TO LOAD INIT SOUND");
-        press(B_SAVE); frames(90); release(B_SAVE); frames(2);
-        ok &= t->eng_req == ENG[i] && t->preset == eng_init_preset(ENG[i]) && is_dry(t);
+        {
+            uint32_t p0 = t->preset;
+            int16_t rev = t->p[P_REV];
+            encs[panel.enc[EN_K2]] = 1; frame();
+            ok = !ui.ask && !strcmp(ui.msg, "INIT LOADED. UNDO: SAVE -");   /* (28 Nov 2026: at once, undone) */
+            ok &= t->eng_req == ENG[i] && t->preset == eng_init_preset(ENG[i]) && is_dry(t);
+            encs[panel.enc[EN_K2]] = 1; frame(); frames(2);  /* (the knob's next click: the same INIT, the same undo) */
+            press(B_SAVE); frames(2); press(B_OCTDN); release(B_OCTDN); frames(2); release(B_SAVE); frames(2);
+            ok &= !strcmp(ui.msg, "VOICE 1 BACK") && t->preset == p0 && t->p[P_REV] == rev && t->eng_req == ENG[i];
+            press(B_SAVE); frames(2); press(B_OCTUP); release(B_OCTUP); frames(2); release(B_SAVE); frames(2);
+            ok &= t->preset == eng_init_preset(ENG[i]) && is_dry(t);
+        }
         if (i == 0u)
-            check(ok, "SAVE > TOOLS > INIT on ACID: INIT ACID, dry");
+            check(ok, "SAVE > TOOLS > INIT on ACID: INIT ACID, dry, at once; SAVE + OCT- the sound before (two clicks: one undo); OCT+ again");
         else if (i == 3u)
             check(ok, "SAVE > TOOLS > INIT on PLAITS: INIT PLAITS, dry");
         else
@@ -321,22 +329,27 @@ static void t_init_dry(void)
     go_home(); frames(2);
 }
 
-/* ---- 4. RESET VOICE: hold EDIT + OCT- asks CLEAR VOICE n; OCT- again RESET VOICE n (steps and sound back to the voice's
- * start); again CLEAR; hold SAVE does it; SAVE + OCT- undoes it (steps and sound) ---- */
+/* ---- 4. (Ben, 28 Nov 2026, 20:51: "It should only check if I want to do something, if it can't be undone with undo") hold
+ * EDIT + OCT-: VOICE n CLEARED at once (the steps); OCT- again, EDIT still held: VOICE n RESET at once (the sound too, back to
+ * the voice's start); a third press: nothing more. No question, no ring. One SAVE + OCT- brings the steps AND the sound back
+ * as they were before the first press; SAVE + OCT+ does it again ---- */
 static void some_steps(track_t *t)
 {
     uint32_t i;
     for (i = 0; i < 16u; i += 4u)
         t->step[i].n = 1, t->step[i].time = ST_NOTE, t->step[i].note[0] = (uint8_t)(48 + i);
 }
-static void edit_octdn(void) { press(B_EDIT); frames(2); press(B_OCTDN); release(B_OCTDN); frames(2); release(B_EDIT); frames(2); }
-static void hold_save(void) { press(B_SAVE); frames(90); release(B_SAVE); frames(2); }
+static void octdn(void) { press(B_OCTDN); frames(1); release(B_OCTDN); frames(2); }
+static void edit_octdn(void) { press(B_EDIT); frames(2); octdn(); release(B_EDIT); frames(2); }
 static void save_octdn(void) { press(B_SAVE); frames(2); press(B_OCTDN); release(B_OCTDN); frames(2); release(B_SAVE); frames(2); }
+static void save_octup(void) { press(B_SAVE); frames(2); press(B_OCTUP); release(B_OCTUP); frames(2); release(B_SAVE); frames(2); }
+static int said(const char *m) { int r = ui.msg_t && !strcmp(ui.msg, m); if (!r) printf("w15:   bar \"%s\" (%u), not \"%s\"\n", ui.msg, ui.msg_t, m); return r; }
 static void t_reset(void)
 {
     static track_t before;
     static mxt_t mxb;
     uint32_t ti, ok, i;
+    char m[32];
     for (ti = 0; ti < NPART; ti++) {
         track_t *t = &trk[ti];
         fresh();
@@ -349,21 +362,19 @@ static void t_reset(void)
         some_steps(t);
         frames(4);
         before = *t, mxb = mxt[ti];
-        edit_octdn();
-        ok = ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE TO CLEAR VOICE ", 25) && ui.msg[25] == (char)('1' + ti);
-        tap(B_OCTDN); frames(2);
-        ok &= ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE TO RESET VOICE ", 25) && ui.msg[25] == (char)('1' + ti);
-        if (ti == 0u) { ui.force = 1; frame(); ppm("w15-4-reset-ask"); }
-        tap(B_OCTDN); frames(2);
-        ok &= ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE TO CLEAR VOICE ", 25);
-        tap(B_OCTDN); frames(2);
-        ok &= ui.ask == ASK_CLEAR && !strncmp(ui.msg, "HOLD SAVE TO RESET VOICE ", 25);
-        check(ok, "EDIT + OCT-: CLEAR VOICE n; OCT- again: RESET VOICE n; again: CLEAR; again: RESET");
-        if (ti == 0u) {                                    /* the ring, part filled */
-            press(B_SAVE); frames(40); ui.force = 1; frame(); ppm("w15-4-reset-ring"); frames(50); release(B_SAVE); frames(2);
-        } else {
-            hold_save();
-        }
+        press(B_EDIT); frames(2); octdn();
+        snprintf(m, sizeof m, "VOICE %u CLEARED. UNDO: SAVE -", ti + 1u);
+        ok = !ui.ask && !ui.hold_kind && said(m) && steps_with_notes(t) == 0u && t->eng_req == ENGI_ELEM && t->p[P_REV] == 60;
+        if (ti == 0u) { ui.force = 1; frame(); ppm("w15-4-cleared"); }
+        check(ok, "EDIT + OCT-: the steps cleared at once, no question; the bar says VOICE n CLEARED. UNDO: SAVE -");
+        octdn();
+        snprintf(m, sizeof m, "VOICE %u RESET. UNDO: SAVE -", ti + 1u);
+        ok = !ui.ask && said(m);
+        if (ti == 0u) { ui.force = 1; frame(); ppm("w15-4-reset"); }
+        octdn();
+        ok &= !ui.ask && t->eng_req == TRK_DEF[ti][0];
+        release(B_EDIT); frames(2);
+        check(ok, "... OCT- again, EDIT still held: VOICE n RESET at once; a third press: nothing more");
         ok = !ui.ask && steps_with_notes(t) == 0u && t->eng_req == TRK_DEF[ti][0] && t->preset == TRK_DEF[ti][1] &&
              is_dry(t) && !t->p[P_AMODE] && !t->p[P_CHORD] && t->p[P_VOICE] == (ti == 1u ? V_MONO : V_POLY) &&
              t->p[P_TRANS] == (ti == 1u ? -12 : 0) && !mx_get(ti, 0, 4) &&
@@ -373,34 +384,163 @@ static void t_reset(void)
                              : "RESET VOICE 3: steps gone, INIT JUNO poly, dry; LEVEL and STEPS kept");
         frames(4);
         save_octdn();
-        ok = steps_with_notes(t) == 4u && t->eng_req == ENGI_ELEM && t->preset == before.preset && t->p[P_REV] == 60 &&
+        snprintf(m, sizeof m, "VOICE %u BACK", ti + 1u);
+        ok = said(m) && steps_with_notes(t) == 4u && t->eng_req == ENGI_ELEM && t->preset == before.preset && t->p[P_REV] == 60 &&
              t->p[P_AMODE] == 1 && t->p[P_CHORD] == 2 && t->p[P_FCUT] == 30 && mx_get(ti, 0, 4) == 20 &&
-             !memcmp(&mxt[ti], &mxb, __builtin_offsetof(mxt_t, l2ph));
+             !memcmp(&mxt[ti], &mxb, __builtin_offsetof(mxt_t, l2ph)) && !memcmp(t->step, before.step, sizeof t->step) &&
+             !memcmp(t->lock, before.lock, sizeof t->lock);
         for (i = 0; i < P_COUNT; i++)
             if (t->p[i] != before.p[i]) { printf("w15:   p[%u] %s %d, was %d\n", i, TP[i].label ? TP[i].label : "?", t->p[i], before.p[i]); ok = 0; }
-        if (!ok) printf("w15:   steps %u eng %u preset %u/%u rev %d mx %d memcmp %d\n", steps_with_notes(t), t->eng_req, t->preset, before.preset, t->p[P_REV], mx_get(ti, 0, 4), memcmp(&mxt[ti], &mxb, __builtin_offsetof(mxt_t, l2ph)));
-        check(ok, "RESET VOICE, then SAVE + OCT-: the steps and the whole sound back (engine, preset, sends, arp, matrix)");
+        check(ok, "CLEAR then RESET, then ONE SAVE + OCT-: the steps and the whole sound as before the first press (VOICE n BACK)");
         frames(10);
-        press(B_SAVE); frames(2); press(B_OCTUP); release(B_OCTUP); frames(2); release(B_SAVE); frames(10);
-        check(steps_with_notes(t) == 0u && t->eng_req == TRK_DEF[ti][0] && is_dry(t), "... SAVE + OCT+: the reset again (redo)");
+        save_octup();
+        snprintf(m, sizeof m, "VOICE %u REDONE", ti + 1u);
+        check(said(m) && steps_with_notes(t) == 0u && t->eng_req == TRK_DEF[ti][0] && is_dry(t), "... SAVE + OCT+: the reset again (VOICE n REDONE)");
     }
-    /* CLEAR only (OCT- once): the sound stays */
+    /* CLEAR only (OCT- once, EDIT let go): the sound stays; undo brings the steps back; EDIT + OCT- again (EDIT let go in
+     * between): a new first press, nothing to clear, nothing reset */
     fresh();
     some_steps(&trk[0]);
     set_engine_of(&trk[0], ENGI_PRISM);
     edit_octdn();
-    hold_save();
-    check(steps_with_notes(&trk[0]) == 0u && trk[0].eng_req == ENGI_PRISM, "CLEAR VOICE 1 (OCT- once): the steps go, the sound stays");
-    /* the drums: CLEAR only */
+    check(steps_with_notes(&trk[0]) == 0u && trk[0].eng_req == ENGI_PRISM, "CLEAR VOICE 1 (OCT- once): the steps go at once, the sound stays");
+    edit_octdn();
+    check(said("NOTHING TO CLEAR") && trk[0].eng_req == ENGI_PRISM, "EDIT let go, EDIT + OCT- again: a first press again (NOTHING TO CLEAR), the sound stays");
+    save_octdn();
+    check(steps_with_notes(&trk[0]) == 4u && said("VOICE 1 BACK"), "... SAVE + OCT-: the cleared steps back (NOTHING TO CLEAR left the undo alone)");
+    save_octdn();
+    check(said("NOTHING TO UNDO") && steps_with_notes(&trk[0]) == 4u, "... SAVE + OCT- again: NOTHING TO UNDO (one step)");
+    /* an empty voice: OCT- then OCT- again resets the sound, and the undo brings that sound back */
+    fresh();
+    set_engine_of(&trk[0], ENGI_PRISM);
+    press(B_EDIT); frames(2); octdn(); ok = said("NOTHING TO CLEAR"); octdn(); release(B_EDIT); frames(2);
+    ok &= said("VOICE 1 RESET. UNDO: SAVE -") && trk[0].eng_req == TRK_DEF[0][0];
+    save_octdn();
+    check(ok && trk[0].eng_req == ENGI_PRISM, "an empty voice: NOTHING TO CLEAR, OCT- again RESET; SAVE + OCT-: its sound back");
+    /* the drums: CLEAR only, at once */
     fresh();
     song.sel = TRK_DRUM; go_home(); frames(2);
     dt_set(0, 0, 100);
-    edit_octdn();
-    ok = ui.ask == ASK_CLEAR && !strcmp(ui.msg, "HOLD SAVE TO CLEAR THE DRUMS");
-    tap(B_OCTDN); frames(2);
-    ok &= ui.ask == ASK_CLEAR && !strcmp(ui.msg, "HOLD SAVE TO CLEAR THE DRUMS");
-    hold_save();
-    check(ok && !dt_has(0, 0) && pkit.base == DRUM_DEFAULT_KIT, "the drums: OCT- again keeps CLEAR DRUMS (no reset of the kit)");
+    press(B_EDIT); frames(2); octdn();
+    ok = !ui.ask && said("DRUMS CLEARED. UNDO: SAVE -") && !dt_has(0, 0);
+    octdn();
+    ok &= !ui.ask && pkit.base == DRUM_DEFAULT_KIT;
+    release(B_EDIT); frames(2);
+    check(ok && !dt_has(0, 0) && pkit.base == DRUM_DEFAULT_KIT, "the drums: DRUMS CLEARED at once; OCT- again: nothing (no reset of the kit)");
+    save_octdn();
+    check(dt_has(0, 0) && said("DRUMS BACK"), "... SAVE + OCT-: the hits back (DRUMS BACK)");
+    song.sel = 0; go_home(); frames(2);
+}
+
+/* ---- 4b. (28 Nov 2026, 20:51) at once, one undo: a second undoable action replaces the first, whichever store it is (the
+ * kit, a voice's steps and sound, the lane's pads); PRESETS turned on a synth voice is undone (one turn, one undo); SAVE >
+ * KITS LOAD at once; the bar's words for each (w15-undo-*.ppm, the sheet) ---- */
+static void shot(const char *n) { char b[64]; snprintf(b, sizeof b, "w15-undo-%s", n); ui.force = 1; frame(); ppm(b); }
+static void t_atonce(void)
+{
+    track_t *t = &trk[0];
+    uint32_t ok, k, pos0, total;
+    int16_t rev;
+    /* the voice cleared, then a whole kit loaded over a changed one: SAVE + OCT- takes back the kit (the last), not the voice */
+    fresh();
+    some_steps(t);
+    press(B_EDIT); frames(2); octdn(); shot("voice-cleared"); octdn(); shot("voice-reset"); release(B_EDIT); frames(2);
+    save_octdn(); shot("voice-back");
+    save_octup(); shot("voice-redone");
+    save_octdn();
+    check(steps_with_notes(t) == 4u, "(voice 1's steps back)");
+    press(B_EDIT); frames(2); octdn(); release(B_EDIT); frames(2);
+    song.sel = TRK_DRUM; go_home(); frames(4);
+    drum_param_set(DSP_S0 + DS_DECAY, 20); frames(2);
+    ok = kit_changed();
+    frames(40); encs[panel.enc[EN_PRESET]] = 1; frame();
+    ok &= !ui.ask && !kit_changed() && strstr(ui.msg, " LOADED. UNDO: SAVE -") != 0;
+    shot("kit-loaded");
+    save_octdn(); shot("kit-back");
+    ok &= said("KIT BACK") && kit_changed() && steps_with_notes(t) == 0u;
+    save_octdn();
+    ok &= said("NOTHING TO UNDO") && steps_with_notes(t) == 0u;
+    shot("nothing");
+    check(ok, "voice 1 cleared, then a kit loaded over a changed one at once: SAVE + OCT- brings the kit back (the last), voice 1 stays cleared; again: NOTHING TO UNDO");
+    /* the other way round: a kit loaded, then the voice cleared: the undo is the voice's */
+    song.sel = TRK_DRUM; go_home(); frames(40);
+    encs[panel.enc[EN_PRESET]] = 1; frame(); frames(2);
+    k = pkit.base;
+    song.sel = 0; go_home(); frames(2);
+    some_steps(t);
+    press(B_SEQ); frames(2); octdn(); release(B_SEQ); frames(2);
+    ok = said("VOICE 1 CLEARED. UNDO: SAVE -") && steps_with_notes(t) == 0u;
+    save_octdn();
+    ok &= said("VOICE 1 BACK") && steps_with_notes(t) == 4u && pkit.base == k;
+    check(ok, "a kit loaded, then SEQ + OCT- on voice 1: SAVE + OCT- brings voice 1's steps back, the kit stays");
+    /* the lane's pads cleared, then voice 1 cleared: the undo is voice 1's, the pads stay cleared */
+    memset(&stl, 0, sizeof stl); stl.len = 16; stl.act = 1;
+    stl.ev[0].fx = (uint8_t)(PF_CRUSH + 1u); stl.ev[0].st = 0; stl.ev[0].len = 4;
+    nav_go(CT_STUT, 0); frames(20);
+    encs[panel.enc[EN_K3]] = 1; frame();
+    ok = said("PADS CLEARED. UNDO: SAVE -") && !stl.ev[0].fx;
+    shot("pads-cleared");
+    save_octdn(); shot("pads-back");
+    ok &= said("PADS BACK") && stl.ev[0].fx;
+    frames(20); encs[panel.enc[EN_K3]] = 1; frame(); frames(2);   /* (the knobs quiet a moment after a layer) */
+    press(B_EDIT); frames(2); octdn(); release(B_EDIT); frames(2);
+    save_octdn();
+    ok &= said("VOICE 1 BACK") && steps_with_notes(t) == 4u && !stl.ev[0].fx;
+    check(ok, "pads cleared (undo: PADS BACK), cleared again, then voice 1 cleared: SAVE + OCT- brings voice 1 back, the pads stay cleared");
+    go_home(); frames(2);
+    /* PRESETS on a synth voice: one turn, one undo, back to the sound before it (an edited sound is never lost to a careless
+     * turn); a pause, an edit, another turn: its own undo, back to the edited sound of that moment */
+    fresh();
+    t->p[P_REV] = 77, rev = 77;
+    pos0 = preset_pos(&total);
+    encs[panel.enc[EN_PRESET]] = 1; frame(); encs[panel.enc[EN_PRESET]] = 1; frame(); encs[panel.enc[EN_PRESET]] = 1; frame();
+    ok = preset_pos(&total) != pos0 && !ui.ask;
+    save_octdn();
+    ok &= said("VOICE 1 BACK") && t->p[P_REV] == rev && preset_pos(&total) == pos0;
+    check(ok, "PRESETS turned three clicks over an edited sound: SAVE + OCT- brings the edited sound back (one turn, one undo)");
+    save_octup();
+    frames(60);
+    t->p[P_REV] = 50;
+    encs[panel.enc[EN_PRESET]] = 1; frame();
+    save_octdn();
+    check(t->p[P_REV] == 50, "... a pause, an edit (REV 50), another turn: SAVE + OCT- brings that edited sound back");
+    /* SAVE > KITS: LOAD at once over a changed kit; the knob's next click: nothing more; SAVE + OCT-: the changed kit back */
+    fresh();
+    song.sel = TRK_DRUM; go_home(); frames(4);
+    ukit_do(UKOP_SAVE, 0); frames(2);
+    drum_param_set(DSP_S0 + DS_DECAY, 20); frames(2);
+    go_home(); frames(40); tap(B_SAVE); tap(B_SAVE); frames(40);
+    ok = cur_cat() == CT_KITS && kit_changed();
+    ukit_sel = 0;
+    encs[panel.enc[EN_K2]] = 1; frame();
+    ok &= !ui.ask && !kit_changed() && strstr(ui.msg, " LOADED. UNDO: SAVE -") != 0;
+    shot("ukit-loaded");
+    frames(2); encs[panel.enc[EN_K2]] = 1; frame(); frames(2);
+    save_octdn();
+    ok &= said("KIT BACK") && kit_changed();
+    check(ok, "SAVE > KITS: LOAD over a changed kit at once (MY KIT 1 LOADED. UNDO: SAVE -), the next click nothing more; SAVE + OCT-: the changed kit back");
+    /* what still asks: ERASE a user kit (flash), the hold screen as before */
+    frames(20); encs[panel.enc[EN_K3]] = 1; frame();
+    ok = ui.ask == ASK_UKIT && !strncmp(ui.msg, "HOLD SAVE TO ERASE ", 19);
+    shot("ukit-erase-asks");
+    ask_drop(); frames(2);
+    check(ok, "SAVE > KITS: ERASE (flash, no undo) still asks: HOLD SAVE TO ERASE ...");
+    /* the SAVE > TOOLS and USER messages (the sheet) */
+    song.sel = 0; go_home(); frames(2);
+    some_steps(t);
+    for (k = 0; k < NPAGES && strcmp(PAGES[k].title, "TOOLS"); k++)
+        ;
+    page_go(k); frames(16);
+    encs[panel.enc[EN_K1]] = 1; frame(); shot("tools-clear");
+    frames(40); encs[panel.enc[EN_K2]] = 1; frame(); shot("tools-init");
+    for (k = 0; k < NPAGES && strcmp(PAGES[k].title, "USER"); k++)
+        ;
+    page_go(k); frames(40);
+    did_say("U01", " LOADED"); shot("user-loaded");               /* (the stub has no presets: the words as up_ui says them) */
+    song.sel = TRK_DRUM; go_home(); frames(4);
+    dt_set(0, 0, 100);
+    press(B_EDIT); frames(2); octdn(); shot("drums-cleared"); release(B_EDIT); frames(2);
+    save_octdn(); shot("drums-back");
     song.sel = 0; go_home(); frames(2);
 }
 
@@ -1131,6 +1271,7 @@ int main(int argc, char **argv)
     t_start();
     t_init_dry();
     t_reset();
+    t_atonce();
     fz = malloc(sizeof *fz);
     t_new();
     t_pages();

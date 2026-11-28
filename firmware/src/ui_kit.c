@@ -7,8 +7,8 @@
  *   PRESETS on the drum screen (any tab)  the selected slot's SOUND: each detent the slot takes the next sound of its list at
  *          once and you hear it (stopped: once a detent; playing: the pattern plays it). Turning back to where you started
  *          gives the sound you had back, whatever you had done to it (and its locks); SAVE + OCT- undoes the whole turn.
- *   PRESETS on HOME (the drums selected), SAVE > PRESETS, TRACKS  the WHOLE KIT: the 16 slots. The one thing here that asks
- *          (HOLD SAVE TO LOAD 808), and only when the kit has been changed from the kit loaded (nothing to lose otherwise).
+ *   PRESETS on HOME (the drums selected), SAVE > PRESETS, TRACKS  the WHOLE KIT: the 16 slots, at once. Over a kit
+ *          you changed, the first kit loaded says so with the way back (808 LOADED. UNDO: SAVE -); CUSTOM is in the ring.
  *   The readout, in the same place both times (the dials' band, while the knob turns and a moment after): KIT 808 / SOUND 808
  *          SNARE, then the group and the place in it (CLASSIC KITS 2/32, SNARE 3/41), and the locks a machine change kept or
  *          dropped.
@@ -49,7 +49,7 @@ static void kit_undo_swap(void)                         /* (ui.c undo_swap) the 
 /* ---- the browse: one turn of PRESETS after another on the same slot (or kit) is one session, one undo */
 static struct {
     uint8_t kind;                                       /* 0 none, 1 a slot's sound, 2 the whole kit */
-    uint8_t lane, in, asked;                            /* the slot; the start is in the list; the kit question was asked */
+    uint8_t lane, in, asked;                            /* the slot; the start is in the list; the changed kit's load said */
     uint16_t pos, start, n;                             /* the place in the ring (the list, and the start when it is not in it,
                                                          * just after anchor), where it started, the list's length */
     int16_t anchor;                                     /* the start not in the list: the entry it sits after (-1: first) */
@@ -206,7 +206,15 @@ static void kit_readout(uint32_t e)
     brw_t = 90;
     ui.force = 1;
 }
-/* PRESETS where it loads whole kits: the kit s detents on; asks first when the kit has been changed (HOLD SAVE TO LOAD 808) */
+/* a whole kit loaded over a changed one: said, with the way back (28 Nov 2026: at once, no question) */
+static void kit_said(uint32_t src)
+{
+    char b[16];
+    kit_name_of(src, b, sizeof b);
+    did_say(str_len(b) <= 8u ? b : "KIT", " LOADED");
+}
+/* PRESETS where it loads whole kits: the kit s detents on, at once. Over a changed kit (CUSTOM) the first kit loaded says so
+ * with the way back (808 LOADED. UNDO: SAVE -): turning back to CUSTOM, or SAVE + OCT-, brings the changed kit back */
 static void kit_browse(int32_t s)
 {
     uint32_t ring, e;
@@ -219,23 +227,13 @@ static void kit_browse(int32_t s)
     e = brw_entry(brw.pos);
     brw_r2[0] = 0;
     kit_readout(e);
-    if (!brw.in && !brw.asked && e != BRW_ORIGIN) {     /* a changed kit: nothing loads until the question is answered */
-        ask_set(ASK_KIT, e, Q_KLOAD);
-        return;
+    kit_take(e);
+    if (!brw.in && !brw.asked && e != BRW_ORIGIN) {     /* (over a changed kit: the first one says so) */
+        brw.asked = 1;
+        kit_said(kit_src(e));
     }
-    if (ui.ask == ASK_KIT)
-        ask_drop();
-    kit_take(e);
 }
-static void kit_ask_do(uint32_t e)                      /* (ui_input.c ask_do) the question answered: that kit loads */
-{
-    if (!brw_live(2u))
-        return;
-    brw.asked = 1;
-    kit_take(e);
-    kit_readout(e);
-}
-/* MIDI Program Change on the drum channel: kit n of the list (as PRESETS: asks first over a changed kit). 0: done or asked */
+/* MIDI Program Change on the drum channel: kit n of the list (as PRESETS: at once; SAVE + OCT- undoes it). 0: done */
 static int kit_pc(uint32_t n)
 {
     if (n >= kit_src_n())
@@ -243,10 +241,6 @@ static int kit_pc(uint32_t n)
     brw_begin(2u, kit_changed() ? -1 : kit_pos(pkit.base), kit_pos(pkit.base), kit_src_n());
     brw.pos = (uint16_t)(brw.in || (int32_t)n <= brw.anchor ? n : n + 1u);
     kit_readout(n);
-    if (!brw.in) {
-        ask_set(ASK_KIT, n, Q_KLOAD);
-        return 0;
-    }
     kit_take(n);
     return 0;
 }
@@ -274,7 +268,7 @@ enum { UKOP_LOAD, UKOP_ERASE, UKOP_SAVE };
  * playing ask first (HOLD SAVE TO STOP AND SAVE; the hold screen says THIS WILL STOP THE AUDIO under what it does); held to the
  * end, the transport stops, then the kit is written; let go, nothing. Stopped: as before */
 #define UK_ASK_STOP 0x80u                               /* (in the question's argument: it stops the transport first) */
-static void ukit_do(uint32_t op, uint32_t n)            /* done (asked where it erases or replaces) */
+static void ukit_do(uint32_t op, uint32_t n)            /* done (asked where it erases or replaces for good) */
 {
     char b[24], nm[12];
     ukit_label(n, nm, sizeof nm);
@@ -315,7 +309,7 @@ static void ukit_do(uint32_t op, uint32_t n)            /* done (asked where it 
             return;
         brw_begin(2u, e, e, kit_src_n());
         kit_take((uint32_t)e);
-        ui_say("LOADED ", nm);
+        kit_said(src);
     }
     ui.force = 1;
 }
@@ -332,12 +326,11 @@ static void ukit_turn(uint32_t k, int32_t s)            /* SAVE > KITS: KNOB 1 t
         ui_message("EMPTY");
         return;
     }
-    if (k == 1u) {                                      /* LOAD: asks only over a changed kit (as PRESETS) */
-        if (!kit_changed()) {
+    if (k == 1u) {                                      /* LOAD: at once (SAVE + OCT- brings the kit before back); the knob's
+                                                         * next clicks, the kit already there: nothing more (the undo stays) */
+        if (kit_changed() || pkit.base != (ukit_state(n) == UK_STORED ? DSRC_USER + n : DRUM_SYN + n))
             ukit_do(UKOP_LOAD, n);
-            return;
-        }
-        q = Q_KLOAD, stop = 0;
+        return;
     } else if (k == 2u) {                               /* ERASE: asks */
         q = stop ? Q_KERASES : Q_KERASE;
     } else {                                            /* SAVE: at once into an empty one, asks over one that holds a kit */

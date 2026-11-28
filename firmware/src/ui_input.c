@@ -268,6 +268,8 @@ static void project_new(void)
 }
 
 static void bank_ask(uint32_t op);                        /* (the bank, below) */
+static void go_do(uint32_t id);
+static void voice_clear_now(uint32_t ti);
 static void edit_param_pg(const page_t *pg, uint32_t slot, int32_t steps)   /* (wave 4: any page; the GRID's tabs) */
 {
     int16_t *vp;
@@ -353,8 +355,10 @@ static void edit_param_pg(const page_t *pg, uint32_t slot, int32_t steps)   /* (
                 if (eng_allowed(TSEL, e))
                     break;
             }
-            if (e != TSEL->eng_req)
+            if (e != TSEL->eng_req) {
+                snd_undo(TSEL, NK_BROWSE);                /* (28 Nov 2026: an engine's sound, as a preset: undone) */
                 select_engine(e);
+            }
         }
         }
         return;
@@ -379,13 +383,27 @@ static void edit_param_pg(const page_t *pg, uint32_t slot, int32_t steps)   /* (
         }
         if (steps <= 0)
             return;
-        ask_set(ASK_UP, (slot - 1u) | (uint32_t)ui.uslot << 2,   /* (wave 8) it asks; hold SAVE until the ring fills */
-                slot == 1u ? Q_ULOAD : slot == 2u ? Q_UERASE : up_used(ui.uslot) ? Q_USAVE : Q_USAVE0);
+        if (slot == 1u) {                                 /* LOAD: at once (SAVE + OCT- brings the sound back), once a turn */
+            if (!same_turn(EN_K2)) {
+                if (up_used(ui.uslot))
+                    snd_undo(TSEL, NK_USER);              /* (the drums: none; up_ui says DRUM VOICE: NO SOUND) */
+                up_ui(0, ui.uslot);
+            }
+            return;
+        }
+        ask_set(ASK_UP, (slot - 1u) | (uint32_t)ui.uslot << 2,   /* (wave 8) ERASE, SAVE write flash: they ask; hold SAVE */
+                slot == 2u ? Q_UERASE : up_used(ui.uslot) ? Q_USAVE : Q_USAVE0);
         return;
     }
     d = page_desc(pg, slot, &vp);
     if (!d || !vp || d->max == d->min)
         return;
+    if (pg->scope == SC_GLOBAL && (id == G_CLRSEQ || id == G_INITSND)) {   /* (SAVE > TOOLS) turned right: done at once (28 Nov
+                                                         * 2026, Ben: undone, not asked), once a turn */
+        if (!same_turn(EN_K1 + slot) && steps > 0)
+            go_do(id);
+        return;
+    }
     v = d->names == ESYNC_NAMES || d->names == N_IBITS || d->names == N_IRATE ? names_turn(d, *vp, steps)   /* (a name a detent) */
                                     : clamp(*vp + accel(EN_K1 + slot, steps, d->max - d->min), d->min, d->max);
     *vp = (int16_t)v;
@@ -397,30 +415,20 @@ static void edit_param_pg(const page_t *pg, uint32_t slot, int32_t steps)   /* (
     }
     if (pg->scope != SC_GLOBAL)
         ml_knob(TSEL, id);                                /* MIDI LEARN: this parameter (2.6) */
-    if (!v)
-        return;
-    if (pg->scope == SC_GLOBAL && (id == G_CLRSEQ || id == G_INITSND)) {   /* (SAVE > TOOLS; the old LOAD, SAVE and NEW
-                                                         * GOs are on no page now) */
-        *vp = 0;                                          /* (wave 8) a GO asks; hold SAVE until the ring fills: done */
-        ask_set(ASK_GO, id, id == G_INITSND ? Q_INIT : is_drum(TSEL) ? Q_CLRDR : Q_CLRV);
-    }
 }
-/* a GO done (its question confirmed: hold REC) */
+/* a GO done: TOOLS CLEAR and INIT at once (undone by SAVE + OCT-); MIDI LEARN's CLEAR once its question is confirmed */
 static void go_do(uint32_t id)
 {
     switch (id) {
     case G_CLRSEQ:
-        undo_mark(TSEL, (undo_sess += 4u) | 3u);
-        fm1_irq_off();
-        track_defaults_steps(TSEL);
-        fm1_irq_on();
-        ui_message("PATTERN CLEARED");
+        voice_clear_now(song.sel);
         break;
     case G_INITSND:                                             /* (28 Nov 2026: was the engine's first factory preset)
                                                                  * the engine's defaults, then its INIT, dry */
+        snd_undo(TSEL, NK_INIT);
         set_engine(TSEL->eng_req);
         apply_preset_to(TSEL, eng_init_preset(TSEL->eng_req));
-        ui_message("SOUND INIT");
+        did_say("INIT", " LOADED");
         ui.force = 1;
         break;
     case V_LCLEAR:                                              /* (review U5) GLO > MIDI 3 > CLEAR */
@@ -432,20 +440,20 @@ static void go_do(uint32_t id)
 }
 
 /* ---- (wave 8, Ben 22 Nov 2026: "One rule everywhere: one latch gesture, one keep-open gesture, one confirm gesture, no
- * double presses") THE CONFIRM. Whatever erases or replaces asks first, in a white bar on the screen it was asked on: HOLD
- * SAVE TO LOAD PRESET U07, HOLD SAVE TO START NEW, HOLD SAVE TO LOAD 808, HOLD SAVE TO CLEAR THE PADS (its words: ui.c QW).
+ * double presses") THE CONFIRM. (Ben, 28 Nov 2026: "It should only check if I want to do something, if it can't be undone with
+ * undo") Whatever erases or replaces for good asks first, in a white bar on the screen it was asked on: HOLD SAVE TO START
+ * NEW, HOLD SAVE TO STORE PATTERN B, HOLD SAVE TO ERASE PRESET U07 (its words: ui.c QW). What undo brings back never asks.
  * Hold SAVE: a ring fills (HOLD_CLEAR_MS); full, it is done; let go before, nothing (the question stays). Any other
  * button, or another screen, drops the question; REC tapped drops it too (and records nothing). No second turn, no timing
  * to hit: it replaced "turn again within 1.5 s" (GO, USER, the kit), "the key again within 3 s" (SAVE + 5..8) and "KNOB 3
  * twice" (the lane's pads) */
-static void stl_pads_clear(void);                         /* (ui_stut.c) */
 static void ask_set(uint32_t kind, uint32_t arg, uint32_t q)   /* q: its words (ui.c QW) */
 {
     char sub[12], b[24];
     ui.ask = (uint8_t)kind;
     ui.ask_arg = (uint8_t)arg;
     ask_q = (uint8_t)q;
-    if (kind == ASK_KIT || kind == ASK_UKIT)            /* (wave 12: the readout gives way to the question) */
+    if (kind == ASK_UKIT)                               /* (wave 12: the readout gives way to the question) */
         brw_t = 0;
     ask_sub(sub);
     q_fill(b, sizeof b, QW[q][0], sub);
@@ -495,60 +503,63 @@ static void bank_ask(uint32_t op)
     else                                                /* the bank full: the live project and its A to D go */
         ask_set(ASK_BANK, BANK_NEW_FULL, Q_NEWER);
 }
-/* (wave 10, Ben: "Holding - and edit should clear the whole voice") the voice cleared, its question confirmed: its pattern
- * (steps, locks, nudges, conditions) and its latched arp chord; one undo (SAVE + OCT-). It was REC held.
- * (28 Nov 2026) a RESET (ti | VC_RESET, OCT- pressed again while CLEAR VOICE n asks): the sound too, back to the voice's
- * own start (trk_def_sound: voice 1 JUNO poly, voice 2 the ACID bass, voice 3 JUNO poly, dry), the mix, the pattern's
- * parameters and the key as they are (ui.c reset_keeps); the same undo brings the steps and the sound back */
-#define VC_RESET 0x10u
-#define VC_SEQ 0x20u                                      /* (28 Nov 2026) asked by hold SEQ + OCT-: OCT- again does not
-                                                         * widen it to RESET (that is EDIT's alone) */
-static void voice_clear_do(uint32_t a)
+/* (wave 10, Ben: "Holding - and edit should clear the whole voice"; 28 Nov 2026, 20:51: "Would be better if it just did it and
+ * there was a one step undo history") THE VOICE CLEARED, AT ONCE: its pattern (steps, locks, nudges, conditions) and its
+ * latched arp chord; the sound stays. Hold EDIT (or SEQ) + OCT-, SAVE > TOOLS CLEAR. One undo (SAVE + OCT-). Nothing in it:
+ * NOTHING TO CLEAR, and the undo stays as it was */
+static void steps_wipe(track_t *t)
 {
-    uint32_t ti = a % NTRK, i;
-    track_t *t = &trk[ti];
-    int rs = (a & VC_RESET) && ti < NPART;
-    char b[16] = "1 CLEARED";
-    undo_mark(t, (undo_sess += 4u) | 3u);
-    if (rs) {                                             /* the sound as it is, for the undo */
-        fm1_irq_off();
-        locks_restore(t);
-        memcpy(undo.so.p, t->p, sizeof undo.so.p);
-        undo.so.mx = mxt[ti];
-        undo.so.eng = t->eng_req, undo.so.preset = t->preset, undo.so.user = t->user;
-        undo.snd = 1;
-        fm1_irq_on();
-    }
     fm1_irq_off();
     track_defaults_steps(t);
     t->nheld = 0;                                         /* and the latched arp chord */
     t->arp_phys = 0;
     fm1_irq_on();
-    if (rs) {
-        for (i = 0; i < P_COUNT; i++)                     /* the sound's own parameters to their defaults, then the start */
-            if (!reset_keeps(i) && (i < P_E0 || i > P_E7))
-                t->p[i] = TP[i].def;
-        mx_clear_sound(ti);
-        mxt[ti].spice = mxt[ti].dice = 0;
-        trk_def_sound(t, ti);
-        sync_reload = 1;
-    }
-    b[0] = (char)('1' + ti);
-    if (rs)
-        str_cpy(b + 2, "RESET", sizeof b - 2u);
-    if (ti == TRK_DRUM)
-        str_cpy(b, "DRUMS CLEARED", sizeof b);
-    ui_say(ti == TRK_DRUM ? "" : "VOICE ", b);
 }
-/* the question of EDIT + OCT-, CLEAR VOICE n or (reset) RESET VOICE n */
-static void voice_clear_ask(uint32_t ti, uint32_t reset)
+static void voice_clear_now(uint32_t ti)
 {
-    ti %= NTRK;
-    if (ti == TRK_DRUM) {                                 /* (the drums: CLEAR only; their start is the kit, PRESETS on HOME) */
-        ask_set(ASK_CLEAR, ti, Q_CLRDR);
+    track_t *t = &trk[ti %= NTRK];
+    if (!steps_used(t, 0, NSTEP) && !t->nheld) {
+        ui_message("NOTHING TO CLEAR");
+        msg_scr |= 0x8000u;
+        now_kind = NK_EMPTY;
         return;
     }
-    ask_set(ASK_CLEAR, ti | (reset ? VC_RESET : 0u), reset ? Q_RESETV : Q_CLRV);
+    undo_mark(t, (undo_sess += 4u) | 3u);
+    now_kind = NK_CLR;
+    steps_wipe(t);
+    did_say(UNDO_WHO[ti], " CLEARED");
+}
+/* (28 Nov 2026) hold EDIT + OCT-: the first press clears the steps (above); a second, EDIT still held, RESETS the voice: the
+ * sound too, back to the voice's own start (trk_def_sound: voice 1 JUNO poly, voice 2 the ACID bass, voice 3 JUNO poly, dry),
+ * the mix, the pattern's parameters and the key as they are (ui.c reset_keeps). The same undo as the first press: one SAVE +
+ * OCT- brings the steps and the sound back as they were before it. A third press: nothing more (the voice is at its start).
+ * The drums: the first press only (their start is the kit: PRESETS on HOME) */
+static void voice_clear_press(uint32_t ti)
+{
+    track_t *t = &trk[ti % NTRK];
+    uint32_t i;
+    if (now_kind == NK_RESET || (now_kind == NK_CLR && ti >= NPART))
+        return;                                           /* (reset already; the drums cleared already: nothing more) */
+    if ((now_kind != NK_CLR && now_kind != NK_EMPTY) || (now_kind == NK_CLR && !now_holds(ti, NK_CLR))) {
+        voice_clear_now(ti);                              /* (the first press: EDIT let go since the last, layers_input; or
+                                                           * something else done since) */
+        return;
+    }
+    if (ti >= NPART)
+        return;
+    if (now_kind == NK_EMPTY)                             /* (nothing was cleared: this press's own undo) */
+        undo_mark(t, (undo_sess += 4u) | 3u);
+    now_kind = NK_RESET;
+    undo_snd_take(t);
+    steps_wipe(t);
+    for (i = 0; i < P_COUNT; i++)                         /* the sound's own parameters to their defaults, then the start */
+        if (!reset_keeps(i) && (i < P_E0 || i > P_E7))
+            t->p[i] = TP[i].def;
+    mx_clear_sound(ti);
+    mxt[ti].spice = mxt[ti].dice = 0;
+    trk_def_sound(t, ti);
+    sync_reload = 1;
+    did_say(UNDO_WHO[ti], " RESET");
 }
 static void ask_drop(void)
 {
@@ -570,20 +581,11 @@ static void ask_do(void)
     case ASK_UP:
         up_ui(a & 3u, a >> 2);
         break;
-    case ASK_KIT:                                         /* (wave 12) a whole kit over a changed one */
-        kit_ask_do(a);
-        break;
     case ASK_UKIT:                                        /* (wave 12) SAVE > KITS: LOAD, ERASE, SAVE over */
         ukit_do(a & 3u, (a >> 2) & 7u);                   /* (UK_ASK_STOP: ukit_do stops the transport first) */
         break;
-    case ASK_PADS:
-        stl_pads_clear();
-        break;
     case ASK_BANK:                                        /* (the bank) KEEP over a kept one, SWAP, NEW */
         bank_do(a);
-        break;
-    case ASK_CLEAR:                                       /* (wave 10) EDIT + OCT- (or SEQ + OCT-): the voice */
-        voice_clear_do(a);
         break;
     case ASK_STORE: {
         char b[2] = {(char)('A' + (a & 3u)), 0};
@@ -697,19 +699,6 @@ static int ly_quiet(void)
 }
 /* the layers, once a frame: which one is held (or locked), the taps on release, its keys and knobs.
  * Returns 1 while one is held or locked (the page does not take the knobs then) */
-/* (28 Nov 2026, Ben: "would be cool if you got to it by holding fx, to bring up the pad play fx and then pressing seq took you to
- * that sequencer") FX held (or PERFORM kept open) + SEQ: the STUTTER lane (FX > STUT) becomes the page under PERFORM, and the
- * pad last played in this hold, if any, the one SELECT is on. The one second button FX takes; SEQ held first, FX stays dark */
-static uint8_t pf_cap0, pf_hit;                           /* the pad pressed last as the hold began; a pad played since */
-static uint32_t pf_held0;
-static void fx_to_stut(void)
-{
-    nav_go(CT_STUT, 0);
-    if (pf_hit && perf.cap < PF_NKEY)
-        stl_sel_put(perf.cap);
-    ly_eat |= ly_bit[LY_SEQ];                             /* (SEQ: no layer, no tap, until it is let go) */
-    ui.force = 1;
-}
 static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
 {
     static uint8_t down[LY_COUNT], used[LY_COUNT];
@@ -719,10 +708,6 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
     ly_eatm = ly_eat;                                     /* (seq.c: an eaten button is no layer for the keys either) */
     if (ui.ask || ui.hold_kind)                           /* (wave 10: SAVE down with a question: the confirm's, not a layer) */
         ly_eat |= ly_bit[LY_SAVE] & fm1_in.buttons;
-    if (ly_lock == LY_FX && (*pressed & ly_bit[LY_SEQ])) {   /* (PERFORM kept open: it stays, over the lane) */
-        fx_to_stut();
-        *pressed &= ~ly_bit[LY_SEQ];
-    }
     if (ly_lock != LY_PLAY) {
         uint32_t keep = 1u << panel.btn[B_PLAY] | 1u << panel.btn[B_REC] | 1u << panel.btn[B_OCTDN] | 1u << panel.btn[B_OCTUP] |
                         (map_lyr ? 1u << panel.btn[B_SCL] : 0u);   /* (wave 11: kept open mapping, SEL flips the source) */
@@ -752,8 +737,6 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
             d = 0;                                        /* (wave 10: SAVE pressed or held for the confirm: no layer, no tap,
                                                          * until it is let go; wave 11: any button eaten) */
         if (d && !down[l]) {
-            if (l == LY_FX && ly_lock != LY_FX)
-                pf_cap0 = perf.cap, pf_held0 = perf.held, pf_hit = 0;
             t0[l] = now;
             used[l] = (uint8_t)((eat & ly_bit[l]) != 0u || (ly_eat & ly_bit[l]) != 0u);   /* (the press that unlocked, or
                                                          * one the menu took: not a tap) */
@@ -790,6 +773,8 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
             ui.force = 1;
         }
     }
+    if (held != LY_EDIT && now_kind <= NK_RESET)
+        now_kind = NK_NONE;                               /* (EDIT let go: its next OCT- clears again, voice_clear_press) */
     if (held != LY_PLAY && held != ui.layer && ui.layer != LY_PLAY)
         ui.layer = (uint8_t)held;                         /* (from one layer straight to another) */
     for (l = LY_FX; l < LY_COUNT; l++)
@@ -860,12 +845,7 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
             used[held] = 1;
         switch (held) {
         case LY_FX:                                       /* PERFORM: OCT+ latches the pads held (a pad pressed with OCT+ held:
-                                                           * seq.c); OCT- lets the held pads' latches go, or every latch; SEQ:
-                                                           * the STUTTER lane */
-            if (perf.cap != pf_cap0 || (perf.held & ~pf_held0))
-                pf_hit = 1;
-            if ((*pressed & ly_bit[LY_SEQ]) && combo_live(HC_LY(LY_FX), B_SEQ))
-                fx_to_stut();
+                                                           * seq.c); OCT- lets the held pads' latches go, or every latch */
             if ((press & pb) && combo_live(HC_LY(LY_FX), B_OCTUP)) {
                 fm1_irq_off();
                 perf_latch_held();
@@ -908,14 +888,9 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
                     ui_message("FILL OFF");
                 }
             } else if (press) {
-                if ((press & ob) && combo_live(HC_LY(LY_SEQ), B_OCTDN)) {
-                    if (!steps_used(TSEL, 0, NSTEP) && !TSEL->nheld) {
-                        ui_message("NOTHING TO CLEAR");   /* (already empty: no question) */
-                    } else {
-                        voice_clear_ask(song.sel, 0);
-                        ui.ask_arg |= VC_SEQ;
-                    }
-                } else if ((press & pb) && combo_live(HC_LY(LY_SEQ), B_OCTUP))
+                if ((press & ob) && combo_live(HC_LY(LY_SEQ), B_OCTDN))
+                    voice_clear_now(song.sel);            /* (at once; OCT- again here: nothing more, RESET is EDIT's) */
+                else if ((press & pb) && combo_live(HC_LY(LY_SEQ), B_OCTUP))
                     seq_double();
             }
             ui.force |= (press & yb) != 0u;
@@ -926,9 +901,9 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
                 ui_message((press & pb) ? "PATTERN +1 SEMITONE" : "PATTERN -1 SEMITONE");
             }
             break;
-        case LY_EDIT:                                     /* OCT-: clear the voice (asks: hold SAVE until the ring fills) */
+        case LY_EDIT:                                     /* OCT-: clear the voice at once; again: reset it */
             if ((press & ob) && combo_live(HC_LY(LY_EDIT), B_OCTDN))
-                voice_clear_ask(song.sel, 0);
+                voice_clear_press(song.sel);
             break;
         case LY_LFO:
         case LY_ENV:                                      /* (wave 11) mapping: SEL the other LFO / envelope, OCT- this source's
@@ -964,9 +939,9 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
             break;
         case LY_SAVE:                                     /* OCT- undo, OCT+ redo (it was EDIT's) */
             if ((press & ob) && combo_live(HC_LY(LY_SAVE), B_OCTDN))
-                ui_message(undo_swap(0) ? "UNDO" : "NOTHING TO UNDO");
+                undo_say(0, undo_swap(0));
             else if ((press & pb) && combo_live(HC_LY(LY_SAVE), B_OCTUP))
-                ui_message(undo_swap(1) ? "REDO" : "NOTHING TO REDO");
+                undo_say(1, undo_swap(1));
             break;
         default:
             break;
@@ -1444,12 +1419,6 @@ static void ui_input(void)
             enc_drop();
             return;
         }
-    }
-    if (ui.ask == ASK_CLEAR && !(ui.ask_arg & VC_SEQ) && (pressed & BTN_BIT(B_OCTDN)) &&
-        !(pressed & ~(BTN_BIT(B_OCTDN) | BTN_BIT(B_EDIT)))) {
-        voice_clear_ask(ui.ask_arg, !(ui.ask_arg & VC_RESET));   /* (28 Nov 2026) OCT- again while CLEAR VOICE n asks: RESET
-                                                         * VOICE n (the sound too); again: CLEAR (EDIT held or not) */
-        pressed &= ~(BTN_BIT(B_OCTDN) | BTN_BIT(B_EDIT));
     }
     if (ui.ask && (pressed & ~(1u << panel.btn[B_SAVE])))   /* (wave 8) another button: the question goes (wave 10: SAVE is
                                                          * the confirm) */

@@ -1175,17 +1175,19 @@ static void ui_draw(void)
     knob_tint_all(song.sel & 3u);                       /* (wave 7) the graphs' tints are the selected voice's unless a
                                                          * screen says otherwise (HOME, the layers and the lane no longer
                                                          * set them: a stale per-voice tint drew coral on voice 1's OSC) */
-    {   /* a message belongs to the screen it showed on: another screen, it goes (review 21) */
-        uint16_t k = (uint16_t)((ui.menu * 1000003u + (ui.ask ? 0u : ui.layer) * 7919u + rec_wait * 17u +   /* (wave 8: not
+    {   /* a message belongs to the screen it showed on: another screen, it goes (review 21). (28 Nov 2026) What was done at
+         * once, with the way back (ui.c did_say, bit 15 of msg_scr), stays when the layer it was done on is let go */
+        uint32_t keep = msg_scr & 0x8000u;
+        uint16_t k = (uint16_t)((ui.menu * 1000003u + (ui.ask || keep ? 0u : ui.layer) * 7919u + rec_wait * 17u +   /* (wave 8: not
                                                          * the hold's ring: the question it answers stays with its screen;
                                                          * wave 10: nor the layer that asked letting go, so SAVE can be held
                                                          * after EDIT or SEQ) */
-                                 ui.home * 3u + ui.page * 977u + drum_keys * 5u + vis_on * 11u) % 65521u);
+                                 ui.home * 3u + ui.page * 977u + drum_keys * 5u + vis_on * 11u) % 32749u);
         if (!ui.msg_t)
             ;
-        else if (msg_scr == 0xFFFFu)
-            msg_scr = k;
-        else if (msg_scr != k)
+        else if ((msg_scr & 0x7FFFu) == 0x7FFFu)
+            msg_scr = (uint16_t)(k | keep);
+        else if ((msg_scr & 0x7FFFu) != k)
             ui.msg_t = 0;
     }
     if (rec_go) {                                       /* the take started: say so */

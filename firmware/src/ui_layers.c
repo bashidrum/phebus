@@ -6,12 +6,12 @@
  *   FX    PERFORM: the keys are pads; knobs: the last pad's; OCT+ latch, OCT- latches off; PRESETS: FX MIX (ui_perf.c)
  *   SEQ   RHYTHM: the white keys ROLL (drums: RETRIG); black keys F#3..C#4 play pattern A..D, D#4 the fill bar (drawn
  *         in the strip); PLAY: FILL while held, OCT+ with it latches; knobs: RATE SHIFT GATE STEPS (review U6; STEPS in bars); OCT-
- *         clears the voice's steps (asks), OCT+ doubles; PRESETS: SWING
+ *         clears the voice's steps (at once; SAVE + OCT- undoes it), OCT+ doubles; PRESETS: SWING
  *   ARP   NOTES: OCT- / OCT+ transpose the voice's pattern a semitone; PRESETS: TRANSP (KEY 2's TRANS)
  *   GLO   the MIXER (wave 13: one map): the white keys the 16 drum sounds, F#3 .. C#4 the voices; a tap mutes, OCT+ held with
  *         a key solos, OCT- clears; SEL the pans; PRESETS: TEMPO
  *   SAVE  keys 1..4 store the playing state into A..D; OCT- undo, OCT+ redo; with a question showing, the confirm's ring
- *   EDIT  OCT- clears the voice (after the confirm); PRESETS: LEVEL. ENV: PRESETS ENV LENGTH. LFO: PRESETS MOD DEPTH
+ *   EDIT  OCT- clears the voice's steps at once, again resets its sound too (one undo); PRESETS: LEVEL. ENV: PRESETS ENV LENGTH. LFO: PRESETS MOD DEPTH
  *   SEL   no layer (the PAGE button); HOME, REC: none
  * The keys' part runs in the audio ISR (seq.c layer_now); the GLO, SAVE and SEQ black keys come to the UI through seq.c
  * lk_q */
@@ -689,8 +689,8 @@ static void layer_screen_draw(void)
 
 /* (wave 10, Ben 23 Nov 2026: "wouldn't save be the logical confirm button") THE CONFIRM: a ring fills while SAVE is held with a
  * question showing (HOLD SAVE TO ...); full, it is done. (Ben, 28 Nov 2026: "Title + consequence") the hold screen: the title
- * (what you are doing) in white, then what happens to your work (ui.c QW: red where something is erased or replaced, grey
- * where nothing is, the undo's line a darker grey, THIS WILL STOP THE AUDIO white), the ring, KEEP HOLDING SAVE, LET GO TO
+ * (what you are doing) in white, then what happens to your work (ui.c QW: red where something is erased or replaced for good,
+ * grey where nothing is, THIS WILL STOP THE AUDIO white), the ring, KEEP HOLDING SAVE, LET GO TO
  * CANCEL. The ring red where something is lost, white where nothing is (Q_KEEPS) */
 #define HOLD_CLEAR_MS 1300u                             /* the ring */
 static uint8_t ask_q;                                   /* the question showing: its words (ui.c QW) */
@@ -699,9 +699,7 @@ static void ask_sub(char *b)                            /* what the question act
 {
     uint32_t a = ui.ask_arg;
     b[0] = b[1] = 0;
-    if (ui.ask == ASK_CLEAR || ui.ask == ASK_GO)        /* (TOOLS CLEAR: the voice selected) */
-        b[0] = (char)('1' + (ui.ask == ASK_GO ? song.sel : a) % NTRK);
-    else if (ui.ask == ASK_STORE)
+    if (ui.ask == ASK_STORE)
         b[0] = (char)('A' + (a & 3u));
     else if (ui.ask == ASK_UP)
         up_slot_label(b, a >> 2);
@@ -710,8 +708,6 @@ static void ask_sub(char *b)                            /* what the question act
         b[7] = (char)('1' + ((a >> 2) & 7u));
     } else if (ui.ask == ASK_UKIT)
         ukit_name((a >> 2) & 7u, b, 12);
-    else if (ui.ask == ASK_KIT)
-        kit_name_of(kit_src(a), b, 12);
 }
 static void hold_screen_draw(void)
 {
@@ -737,8 +733,8 @@ static void hold_screen_draw(void)
         if (!ph)
             continue;
         q_fill(ln, sizeof ln, ph, sub);
-        te_text_c(120, i == 1u ? 4 : 34 + 18 * ((int32_t)i - 2), ln, i == 1u || ph == QPH_AUDIO ? C_WHITE : ph == QPH_UNDO ?
-                  TE_G3 : ask_keeps || ph == QPH_SPARE ? TE_G4 : TE_RED);
+        te_text_c(120, i == 1u ? 4 : 34 + 18 * ((int32_t)i - 2), ln, i == 1u || ph == QPH_AUDIO ? C_WHITE :
+                  ask_keeps || ph == QPH_SPARE ? TE_G4 : TE_RED);
     }
     cv_blit(0, 4);
     cv_begin(240, 124, C_BLACK);

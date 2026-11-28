@@ -26,8 +26,9 @@ Three things and nothing else: melodic voices that work like the Arturia MiniFre
 - **DRUM: 16 sounds, the Rytm's way.** Pick a sound, the 16 keys are its steps, hold a step and turn to lock. Every sound
   has SRC, FLTR, AMP and LFO pages; every kit can be edited (your copy is saved with the project). Per-hit velocity,
   conditions, chance, nudge and retrig; MUTE, CHROMATIC and FILL.
-- **PERFORM: the MPC's pad effects.** Hold FX and the keys are 22 effect pads on the whole mix: stutters 1/1 to 1/32,
-  reverse, half speed, sweeps, crush, gate, tape stop, pitch drop, echo and reverb throws, kills, with latch. Played while
+- **PERFORM: the MPC's pad effects.** Hold FX and the keys are 27 effect pads on the whole mix: beat repeats
+  1/1 to 1/16, half time, echo and reverb throws, an isolator (lows, mids, highs), a motion filter, crush, phaser, jet,
+  vowel, reverse, tape stop, two sweeps, and mutes for each voice and the drums, with latch. Played while
   recording, they land in the **STUTTER lane**, a fifth sequencer part that also plays its own stutters.
 - **Patterns A to D**, autosave, MIDI and USB audio (the whole mix or six stems) to sit next to an MPC Sample, which does
   the sampling and arranging.
