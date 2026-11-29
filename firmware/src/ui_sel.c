@@ -23,7 +23,7 @@ static uint32_t sel_target(const page_t **pg, uint32_t *id)
 {
     *pg = 0;
     *id = 0xFFu;
-    if (ui.menu || ui.layer != LY_PLAY || ui.hold_kind || rec_wait || ui.home || vis_shown())
+    if (ui.menu || ui.layer != LY_PLAY || ui.hold_kind || rec_wait || vis_shown())
         return SK_NONE;
     if (on_drum_page()) {
         if (stl_shown())                                /* the STUTTER lane: the pad (ui_stut.c) */

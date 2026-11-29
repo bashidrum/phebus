@@ -103,35 +103,8 @@ static void up_name(uint32_t k, char *b)       /* upper case, 0-terminated: b ho
     b[i] = 0;
 }
 
-static void up_pat_norm(uint8_t *note, uint8_t *flags)   /* tie: no note; rest: no flags */
-{
-    *note &= 127u;
-    if (*flags & 4u) {
-        *note = 0;
-        *flags = 4;
-    } else {
-        *flags = *note ? (uint8_t)(*flags & (SF_ACCENT | SF_SLIDE)) : 0u;
-    }
-}
 
-static void up_pat_from(up_rec_t *r, const step_t *st)   /* the first 16 steps -> the pattern */
-{
-    uint32_t i;
-    for (i = 0; i < 16u; i++) {
-        r->note[i] = st[i].time == ST_NOTE && st[i].n ? st[i].note[0] : 0u;
-        r->flags[i] = st[i].time == ST_TIE ? 4u : st[i].flags;
-        up_pat_norm(&r->note[i], &r->flags[i]);
-    }
-}
 
-static int up_pat_empty(const up_rec_t *r)
-{
-    uint32_t i;
-    for (i = 0; i < 16u; i++)
-        if (r->note[i])
-            return 0;
-    return 1;
-}
 
 #ifndef UP_HOST
 static const param_desc_t *up_desc(uint32_t e, uint32_t i)
@@ -254,6 +227,7 @@ static int up_load_to(track_t *t, uint32_t k)       /* user preset k into track 
     for (i = 0; i < P_COUNT; i++)
         t->p[i] = v[i];
     t->preset = 0;
+    prism_gone_fix(t);                                  /* (a PLAITS model no longer built: VA) */
     {                                                   /* (wave 5) its matrix and LFO 2 (Spice and Dice: the pattern's) */
         uint32_t ti = trk_index(t) % NPART;
         int16_t sp = mxt[ti].spice, dc = mxt[ti].dice;
@@ -297,13 +271,6 @@ static uint32_t up_nth(uint32_t n)             /* slot of the n-th used one (n <
     return 0;
 }
 
-static uint32_t up_rank(uint32_t slot)         /* used slots before it */
-{
-    uint32_t k, n = 0;
-    for (k = 0; k < slot && k < UP_SLOTS; k++)
-        n += (uint32_t)up_used(k);
-    return n;
-}
 
 /* SAVE > USER page actions, with the message in the top bar */
 static void up_ui(uint32_t op, uint32_t k)     /* 0 load, 1 erase, 2 save */

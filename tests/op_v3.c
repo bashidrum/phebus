@@ -149,7 +149,6 @@ static void to_page(const char *title)
             ui.page = (uint8_t)k;
             break;
         }
-    ui.home = 0;
     page_entered();
     ui.force = 1;
     vframe();
@@ -173,7 +172,6 @@ static void splash_frames(uint32_t n)                /* the boot screen held, th
     static int32_t o[CTL * 2];
     static uint8_t rgb[240 * 240 * 3];
     uint32_t f, q, i;
-    sloop_splash();
     for (f = 0; f < n; f++) {
         for (i = 0; i < 240u * 240u; i++) {
             uint16_t p = swap16(screen[i]);
@@ -207,8 +205,6 @@ int main(int argc, char **argv)
     bank_resolve();
     panel = PANEL_DEFAULT;
     layers_init();
-    settings.palette = 4;
-    palette_set(4);
     host_tracks_init();
     pf = fopen(pat, "rb");                          /* Ariel's pattern, as his simulator kept it */
     assert(pf);

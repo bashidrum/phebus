@@ -284,10 +284,10 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
 <section class="sl">
   <h2>Sound pages <small>OSC > FILT > ENV > FX > MOD</small></h2>
   <table>
-    <tr><td>OSC 1-4</td><td>SELECT: TYPE (voices 1 and 2 skip 6-OP A B C, STRING, SPEECH, PARTICLE: voice 3 only). 1: the Type's M1 M2 M3 M4. 2: OCT TUNE GLIDE GLMODE. 3: M5 VOICE DETUNE PRIOR. 4: ALLOC</td></tr>
+    <tr><td>OSC 1-4</td><td>SELECT: TYPE (voices 1 and 2 skip STRING: voice 3 only). 1: the Type's M1 M2 M3 M4. 2: OCT TUNE GLIDE GLMODE. 3: M5 VOICE DETUNE PRIOR. 4: ALLOC</td></tr>
     <tr><td>FILT 1-2</td><td>SELECT: TYPE (LP 24 LP 12 BP HP). 1: CUTOFF RESO ENV DRIVE. 2: KEY LINK</td></tr>
     <tr><td>ENV</td><td>AMP, then FILT (the filter's own; LINK AMP: turn one and it is OWN)</td></tr>
-    <tr><td>FX 1 2 3</td><td>SELECT: TYPE (PHASER FLANGE DIST SOFT HARD FOLD FUZZ CRUSH EQ), K1-K3 its three knobs. All OFF to start</td></tr>
+    <tr><td>FX 1 2 3</td><td>SELECT: TYPE (PHASER FLANGE DIST SOFT HARD FOLD FUZZ CRUSH EQ VOWEL), K1-K3 its three knobs (VOWEL: K1 VOWEL U O A E I, K2 RESO, K3 MIX, K4 RATE OFF or a sweep 1/4-4/1). All OFF to start</td></tr>
     <tr><td>SENDS</td><td>This voice's DELAY, REVERB, CHORUS to the whole mix's effects (their settings: FX's MIX, white, the same screen on every voice)</td></tr>
     <tr><td>SLICER</td><td>SELECT: SLICE, its mode. K1 PAT, K2 RATE, K3 DEPTH</td></tr>
     <tr><td>LFO 1</td><td>SELECT: WAVE. RATE PHASE FADE POL; SEL: SYNC TRIG E SYNC</td></tr>
@@ -303,7 +303,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
   <h2>Oscillator Types <small>OSC, SELECT: 31 on every voice</small></h2>
   <table>
     <tr><td>ACID, JUNO</td><td>The 303 (WAVE ACCENT SLIDE), the Juno DCO (WAVE PW SUB)</td></tr>
-    <tr><td>Plaits</td><td>VA, VCF, FOLD, PHASE D, 2-OP FM, 6-OP A B C, WAVETABLE, TERRAIN, ADDITIVE, CHORD, STR MACH, SWARM, FORMANT, CHIPTUNE, STRING, MODAL, NOISE, SPEECH, PARTICLE, KICK, SNARE, HI-HAT</td></tr>
+    <tr><td>Plaits</td><td>VA, VCF, FOLD, PHASE D, 2-OP FM, WAVETABLE, TERRAIN, ADDITIVE, CHORD, STR MACH, SWARM, FORMANT, CHIPTUNE, STRING, MODAL, NOISE, KICK, SNARE, HI-HAT</td></tr>
     <tr><td>Elements</td><td>BOUNCE, PLUCKED, BOWED, BLOWN, OMINOUS (STRUCT BRIGHT DAMP)</td></tr>
   </table>
   <p class="note">Plain starts, dry, 4 bars: 1 INIT JUNO chords, poly. 2 INIT ACID bass, mono, octave down, filter open. 3 INIT JUNO lead, poly. Drums: 606. An INIT sound always loads dry; SAVE &gt; TOOLS &gt; INIT loads it.</p>
@@ -397,9 +397,9 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
   <h2>DEVICE <small>GLO's last category</small></h2>
   <div class="how">GLO, GLO, GLO, GLO: DEVICE. SEL = page: SCREEN, LIGHTS, AUDIO, TOOLS · the knobs set its rows</div>
   <table>
-    <tr><td>SCREEN</td><td>COLOUR (the palette), ZOOM, SAVER (30S, OFF)</td></tr>
+    <tr><td>SCREEN</td><td>SAVER (30S, OFF)</td></tr>
     <tr><td>LIGHTS</td><td>DISCO, LIGHTS, KEYS, NOTES</td></tr>
-    <tr><td>AUDIO</td><td>LOWCUT, USB (MIX, FULL, or STEMS at the next start: six channels), SERIAL (next start)</td></tr>
+    <tr><td>AUDIO</td><td>LOWCUT, USB (MIX, FULL, or STEMS at the next start: six channels)</td></tr>
     <tr><td>TOOLS</td><td>CALIB (hardware calibration), ABOUT (OCT- goes back)</td></tr>
   </table>
 </section>

@@ -50,12 +50,11 @@ static uint32_t panel_btn_of(uint32_t matrix_id)        /* label of a matrix but
     return NB;
 }
 
-static void panel_led(uint32_t label, int on) { fm1_led_key(panel.btn[label], on); }
 
 /* steps of a role, + = clockwise */
 static uint32_t ui_input_ms;                    /* the last button, key or knob turn (ui_input.c; autosave) */
 static uint32_t home_ret;                       /* (Ben, 26 Nov 2026) where leaving HOME's screensaver goes back to, taken at the
-                                                 * first HOME of a run of HOME presses: 0 none; bit 0 set, 1 ui.home, 2 the
+                                                 * first HOME of a run of HOME presses: 0 none; bit 0 set, 1 unused, 2 the
                                                  * STUTTER lane's screen, 3..4 drum_keys, 8..15 ui.page, 16..19 the layer kept
                                                  * open. Anything else touched (a button, a key, a knob) drops it (ui_nav.c) */
 /* the knobs (roles, bit per EN_*) not to be read again in this UI pass (ui_input: a layer took them, #102 of
@@ -84,8 +83,8 @@ static int32_t panel_enc(uint32_t role)
 }
 
 /* user settings that survive a reset */
-#define SETTINGS_MAGIC 0x53455433u              /* "SET3" */
-struct { uint32_t magic, palette, lowcut, zoom; } settings __attribute__((section(".noinit")));
+#define SETTINGS_MAGIC 0x53455434u              /* "SET4" (without the screen colour and zoom) */
+struct { uint32_t magic, lowcut; } settings __attribute__((section(".noinit")));
 
 /* the lights (menu LIGHTS / KEYS / NOTES), for playing in the dark: kept in flash with the settings
  * (project.c persist_t.lights), read at every boot; not in .noinit, so nothing there moves. The same
@@ -114,7 +113,6 @@ static uint8_t midi_knobs = 4;                 /* GLO > MIDI 3 > KNOBS (G_KNOBS)
 static uint8_t midi_set[6] = MIDI_SET_DEF;
 static const uint16_t LIGHTS_NS[LIGHTS_N] = {0u, 500u, 1000u, 2000u};   /* the backlight pulse a frame (ns): a lit
                                                 * LED ~95 us, the glow (landmarks) 4 us (fm1_input.h) */
-static uint8_t usb_serial;                      /* menu USB SERIAL: 1 = the serial console presented (usb.c) */
 static uint8_t usb_stems_set;                   /* menu USB AUDIO = STEMS: the 6 channels at the next start (usb.c) */
 #ifndef USB_STEMS_NOW
 #define USB_STEMS_NOW 0                         /* (a build without usb.c: the host tests of the UI) */
@@ -130,7 +128,7 @@ static uint32_t lights_word(void)
                                                 * (four levels: 0 in every older word, so 30 S) */
            (uint32_t)(rec_count != 0u) << 10 | (uint32_t)(usb_full != 0u) << 11 |
            (uint32_t)(lights_sync % 3u) << 12 | (uint32_t)(lights_mout != 0u) << 14 | (uint32_t)(lights_min == 1u) << 15 |
-           (uint32_t)(usb_serial != 0u) << 16 | (uint32_t)(vis_style % VIS_N) << 17 |
+           (uint32_t)(vis_style % VIS_N) << 17 |                                       /* (bit 16: the cut USB SERIAL, 0) */
            (uint32_t)(lights_min >= 2u && lights_min <= 17u ? lights_min - 1u : 0u) << 21 |  /* 2.6: CH n (n 1..16; 0 none) */
            (uint32_t)((midi_knobs ^ 4u) & 7u) << 26 |                                  /* KNOBS (2026-10-20; 0: PANEL) */
            (uint32_t)(usb_stems_set != 0u) << 29 |                                     /* USB AUDIO = STEMS (KARMA 3.0) */
@@ -155,11 +153,10 @@ static void lights_from_word(uint32_t w)
     midi_knobs = (uint8_t)(((w >> 26) & 7u) ^ 4u);
     if (midi_knobs > 4u)
         midi_knobs = 4u;
-    usb_serial = (uint8_t)((w >> 16) & 1u);
     usb_stems_set = (uint8_t)((w >> 29) & 1u);
     if (usb_stems_set)
         usb_full = 0;
-    vis_style = (uint8_t)(((w >> 17) & 15u) % VIS_N);   /* the screensaver (ui_vis.c) */     /* menu USB SERIAL (usb.c usb_cdc_on, at the next start); 0 in 2.3 = OFF */
+    vis_style = (uint8_t)(((w >> 17) & 15u) % VIS_N);   /* the screensaver (ui_vis.c); bit 16, the cut USB SERIAL: ignored */
 }
 
 static void settings_save(void);              /* project.c: flash copy (FELUCCA_FLASH) */
@@ -167,12 +164,9 @@ static uint8_t settings_later;                 /* changed while playing: saved o
 
 static void settings_init(void)
 {
-    if (settings.magic != SETTINGS_MAGIC || settings.palette >= NPALETTES) {
+    if (settings.magic != SETTINGS_MAGIC) {
         settings.magic = SETTINGS_MAGIC;
-        settings.palette = 4;                  /* MONO (default) */
         settings.lowcut = 0;
-        settings.zoom = 0;                     /* large readout of the touched value: off */
     }
-    palette_set(settings.palette);
     fx_lowcut = (uint8_t)(settings.lowcut != 0);
 }

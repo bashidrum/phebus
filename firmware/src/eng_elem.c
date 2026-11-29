@@ -8,7 +8,7 @@
  *   BLOW    blown: breath, and above 2 / 3 of BLOW her reed pipe (TONE: the breath's colour); one note
  *   OMIN    her Ominous Voice, the module's hidden mode (her own C++: firmware/mi/elx.cc): two FM oscillators
  *           through two filters, circling; RATIO FM FDBK DTUNE BRIT SHAPE SPACE; one note
- * STRC BRIT DAMP POS ACC as PHYS MODAL. (The name is the one Ariel wants on his build: Mutable Instruments'
+ * STRC BRIT DAMP POS ACC: the modal bank's structure, brightness, damping, strike position, accent. (The name is the one Ariel wants on his build: Mutable Instruments'
  * guidelines ask derivatives not to use the module names, so rename it before any public release.) */
 #include "../mi/elx.h"
 enum { EM_BOUNCE, EM_PICK, EM_BOW, EM_BLOW, EM_OMIN, EM_COUNT };
@@ -50,7 +50,7 @@ static void elem_note_on(track_t *t, voice_t *v)
     if (elem_omin(t))
         (void)omin_of(t);
     else
-        phys_note_on_e(t, v, 1);
+        phys_note_on_e(t, v);
 }
 static void elem_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
@@ -59,7 +59,7 @@ static void elem_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     uint32_t done = 0, i;
     void *o;
     if (!elem_omin(t)) {
-        phys_render_e(t, v, out, n, m, 1);
+        phys_render_e(t, v, out, n, m);
         return;
     }
     if (!(o = omin_of(t)))

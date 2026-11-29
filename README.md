@@ -77,7 +77,7 @@ Muchnik. KARMA is a fork of **[SLOOP](https://github.com/isod89/sloop-fm1)** by 
 - **[X0X](https://github.com/charlesvestal/fm1-x0x)** by Charles Vestal: the TB-303 voice (a port of Open303 by Robin Schmidt);
 - **[FM-106](https://github.com/PatttF/fm-106)** by PatttF: the Juno-106 voice (after ultramaster KR-106);
 - **Mutable Instruments' [Plaits and Elements](https://github.com/pichenettes/eurorack)** by Émilie Gillet: the Plaits and
-  Elements models, and DaisySP and Rings for the physical models;
+  Elements models, and DaisySP for the modal resonator;
 - the **LXR-02 firmware** by Erica Synths: the drum voices;
 - **[Melodee](https://github.com/keremimo/melodee)** by Kerem Kilic: the second core's audio;
 - **[JIANT FM](https://github.com/juanjiant-bit/JIANT)** by Juan Jiant: the USB STEMS mode;

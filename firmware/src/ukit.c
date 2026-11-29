@@ -121,10 +121,6 @@ static uint32_t kit_src(uint32_t i)          /* the i-th kit: a kit's number (P_
     }
     return DRUM_DEFAULT_KIT;
 }
-static const char *kit_group(uint32_t src)   /* the group a kit is shown in */
-{
-    return src < DRUM_SAMPLED ? "HEX KITS" : src < DRUM_USR ? "CLASSIC KITS" : "MY KITS";
-}
 /* the kit list's place of src, -1 none */
 static int32_t kit_pos(uint32_t src)
 {

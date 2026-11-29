@@ -361,7 +361,7 @@ typedef struct bass303 {
     float hp1_b0, hp1_a1;               /* pre-filter highpass at the oversampled rate */
     float fbhp_b0, fbhp_a1;             /* feedback highpass at the oversampled rate */
     float hp1l_b0, hp1l_a1, fbhpl_b0, fbhpl_a1;   /* the same two at the base rate (lite) */
-    int lite, lite_cur;      /* X0X overload guard: render without oversampling (bass303_set_lite) */
+    int lite, lite_cur;      /* X0X overload guard: render without oversampling */
     float ap_b0, ap_a1;                 /* 14 Hz allpass (b1 = 1) */
     float hp2_b0, hp2_a1;               /* 24 Hz highpass */
     float nt_b0, nt_b1, nt_a1, nt_a2;   /* 7.5 Hz notch (b2 = b0) */
@@ -413,15 +413,11 @@ typedef struct bass303 {
 static void bass303_init(bass303_t *b);
 static void bass303_note_on(bass303_t *b, int note, int accent, int slide);
 static void bass303_note_off(bass303_t *b);
-static void bass303_all_off(bass303_t *b);
 static void bass303_render(bass303_t *b, float *out, int n);
 /* the engine's overload guard: 1 = no oversampling from the next block (~12 % of the worst case
  * on the FM-1; some aliasing on bright, resonant notes), 0 = back to BASS303_OS */
-static void bass303_set_lite(bass303_t *b, int on);
-static int bass303_nparams(void);
 const x0x_param_t *bass303_param(int i);
 static void bass303_set(bass303_t *b, int i, int value);
-static int bass303_get(const bass303_t *b, int i);
 
 /* X0X TB-303 bass engine - see bass303.h for what is ported and what is not.
  *
@@ -455,17 +451,12 @@ static const x0x_param_t b3_params[BASS303_NPARAMS] = {
     { "AccDec", 127, 7, 0 },         /* 30 .. 3000 ms (Devilfish); 7 = 194 ms, stock is 200 */
 };
 
-static int bass303_nparams(void) { return BASS303_NPARAMS; }
 
 const x0x_param_t *bass303_param(int i)
 {
     return (i >= 0 && i < BASS303_NPARAMS) ? &b3_params[i] : 0;
 }
 
-static int bass303_get(const bass303_t *b, int i)
-{
-    return (i >= 0 && i < BASS303_NPARAMS) ? b->pot[i] : 0;
-}
 
 /* exp(-1/(tau_ms * fs / 1000)): one-pole / RC coefficient */
 static float b3_rc_coeff(float tau_ms, float fs)
@@ -789,8 +780,6 @@ static void bass303_note_on(bass303_t *b, int note, int accent, int slide)
 }
 
 static void bass303_note_off(bass303_t *b) { b->gate = 0; }
-static void bass303_set_lite(bass303_t *b, int on) { b->lite = on != 0; }
-static void bass303_all_off(bass303_t *b) { b->gate = 0; }
 
 /* ---- render ---------------------------------------------------------------------------- */
 

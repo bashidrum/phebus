@@ -220,15 +220,6 @@ static uint32_t mx_map_clear(uint32_t ti, uint32_t s, const uint32_t *ids, uint3
         }
     return r;
 }
-/* is anything mapped onto knob parameter id of track ti (the mark on its dial): a bit a source */
-static uint32_t mx_map_srcs(uint32_t ti, uint32_t id)
-{
-    uint32_t s, m = 0;
-    for (s = 0; s < MS_N; s++)
-        if (mx_map_get(ti, s, id))
-            m |= 1u << s;
-    return m;
-}
 
 /* ---- the second LFO (the audio ISR, once a block a part: voice.c track_render) */
 static int32_t lfo_shape(uint32_t wave, uint32_t ph, uint32_t rnd)
@@ -304,6 +295,8 @@ static void xs_defaults(int16_t *p, uint32_t k, int32_t ty)
     p[P_XS(k, 0)] = (int16_t)ty;
     for (f = 1; f <= 3u; f++)
         p[P_XS(k, f)] = (int16_t)(ty ? XS_DESC[ty][f - 1u].def : 0);
+    if (ty == XT_VOWEL)                                 /* (29 Nov 2026) its fourth knob, RATE: OFF */
+        p[P_XS4(k)] = XS_VRATE.def;
 }
 /* slot k of p may take type ty: any insert, the FLANGER once a voice (its line); never an old send type */
 static int xs_type_ok(const int16_t *p, uint32_t k, int32_t ty)

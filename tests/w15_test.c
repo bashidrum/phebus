@@ -1221,6 +1221,51 @@ static void t_level(void)
 }
 #endif
 
+/* (29 Nov 2026, Ben's pick "Drop them"; SPEECH by his pick "Add VOWEL slot, drop SPEECH") PLAITS' 6-OP A, B, C, SPEECH and
+ * PARTICLE are no longer built: a project or a pattern holding
+ * one loads as VA on that voice (its sound named INIT PLAITS; a user preset too, upreset.c up_load_to, the same call), plays,
+ * and no list or CC offers them */
+static void t_gone(void)
+{
+    static project_t p;
+    static const uint32_t GONE[5] = {PLX_6OP_A, PLX_6OP_B, PLX_6OP_C, PLX_SPEECH, PLX_PARTICLE};
+    uint32_t g, i, ok = 1, ty, found = 0;
+    int32_t o[CTL * 2];
+    for (g = 0; g < 5u; g++) {
+        track_t *t = &trk[2];
+        song.sel = 2; go_home(); settle();
+        vtype_set(t, 2u); settle();                    /* (PLAITS) */
+        t->p[P_E0] = (int16_t)(PRM_PLX + GONE[g]);     /* (as an older project left it) */
+        t->preset = 32;
+        proj_capture(&p);
+        t->p[P_E0] = 0;
+        proj_apply(&p.c, 1);
+        ok &= t->eng_req == ENGI_PRISM && t->p[P_E0] == (int16_t)(PRM_PLX + PLX_VA) && t->preset == PRISM_INIT &&
+              vtype_of(t) < NVTYPE;
+        t->p[P_E0] = (int16_t)(PRM_PLX + GONE[g]);     /* and if one reaches the engine anyway (a lock): VA, no crash */
+        t->engine = t->eng_req;
+        ok &= prism_model(t) == PRM_PLX + PLX_VA && prism_poly(t) >= 1u && !prism_fits(t, PRM_PLX + GONE[g]);
+        trk_note_on(t, 60, 100);
+        for (i = 0; i < 40u; i++)
+            mix_block(o, CTL);
+        trk_note_off(t, 60);
+        for (i = 0; i < 40u; i++)
+            mix_block(o, CTL);
+        t->p[P_E0] = 0;                                /* a CC asking for it: passed over */
+        midi_cc_set(t, P_E0, (uint32_t)((PRM_PLX + GONE[g]) * 127u / (PRM_COUNT - 1u)));
+        ok &= t->p[P_E0] == 0;
+    }
+    for (ty = 0; ty < NVTYPE; ty++)
+        found += VTYPES[ty].eng == ENGI_PRISM && prism_gone(VTYPES[ty].model);
+    for (i = 0; i < NBANK; i++)
+        found += bank_pi[i] != 0xFF && BANK[i].e == ENGI_PRISM && bank_ok(&trk[2], i) &&
+                 prism_gone((uint32_t)ENGINES[ENGI_PRISM]->presets[bank_pi[i]].e[0]);
+    check(ok && !found && plx_size(PLX_SPEECH) == 0u, "29 Nov: 6-OP A B C, SPEECH, PARTICLE gone: a project on one loads as VA (INIT PLAITS), plays; "
+                        "no Type, preset or CC offers them");
+    vtype_set(&trk[2], 2u);
+    song.sel = 0; go_home(); settle();
+}
+
 #ifdef W15_REF
 /* (tests/w15_ref.sh, built against the 1.0.2 tree) a project as 1.0.2 saves it: its power-on project, a few steps on each
  * voice and the drums, the lane 16 steps */
@@ -1262,8 +1307,6 @@ int main(int argc, char **argv)
     bank_resolve();
     panel = PANEL_DEFAULT;
     layers_init();
-    settings.palette = 4;
-    palette_set(4);
     power_cycle();
     go_home();
     frames(4);
@@ -1280,6 +1323,7 @@ int main(int argc, char **argv)
     t_holds();
     t_hidden();
     t_level();
+    t_gone();
     printf("w15: %s (%d failed)\n", fails ? "FAILED" : "all ok", fails);
     return fails;
 }

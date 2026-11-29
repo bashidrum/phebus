@@ -16,7 +16,11 @@
  * PHDIS(tortion), FM, 6OP A / B / C (the six-op FM banks), GRAIN (formant), TERRN (wave terrain), STRMC (string
  * machine), CHIP(tune), STRNG (Karplus strings), MODAL, NOISE, SPECH (speech), PARTC (particles), KICK, SNARE,
  * HIHAT. HARM, TIMB, MRPH are hers; a note starts her trigger. Each voice an instance in the arena: the small
- * models up to four voices, MODAL and the drums two, the big ones (6OP, STRMC, STRNG, SPECH, PARTC) one. */
+ * models up to four voices, MODAL and the drums two, the big ones (STRMC, STRNG) one.
+ * (29 Nov 2026, Ben's pick) 6OP A, B, C and PARTC are no longer built (plx.h PLX_GONE): their numbers stay (projects and
+ * presets store them), a sound on one plays VA (prism_model), a load turns it into VA (prism_gone_fix), and no list
+ * offers them (vtype.c prism_fits). Their factory presets keep their rows, for the numbering, and are never listed.
+ * (29 Nov 2026, Ben's pick "Add VOWEL slot, drop SPEECH") SPECH the same way: a voice's VOWEL FX slot is the formant filter. */
 #include "prism_tables.h"
 #include "prism_dsp.c"
 #include "../mi/plx.h"
@@ -38,7 +42,12 @@ typedef union {
     pr_chord_t chord;
 } prism_slot_t;
 static void *eng_arena_of(const track_t *t, uint32_t eng);   /* (engines.c) */
-static uint32_t prism_model(const track_t *t) { return (uint32_t)clamp(t->p[P_E0], 0, PRM_COUNT - 1); }
+static int prism_gone(uint32_t m) { return m >= PRM_PLX && m < PRM_COUNT && PLX_GONE(m - PRM_PLX); }   /* (not built) */
+static uint32_t prism_model(const track_t *t)            /* (a model no longer built: VA) */
+{
+    uint32_t m = (uint32_t)clamp(t->p[P_E0], 0, PRM_COUNT - 1);
+    return prism_gone(m) ? PRM_PLX + PLX_VA : m;
+}
 static uint32_t plx_stride(uint32_t k) { return (plx_size((int)k) + 7u) & ~7u; }
 static uint32_t prism_poly(const track_t *t)             /* (0: NVOICE) */
 {
@@ -309,6 +318,14 @@ static const preset_t PRISM_PRESETS[] = {
     {"INIT PLAITS", {5, 64, 0, 64, 0, 0, 0, 0}, {0, 0, 127, 10}, 0, 1, FX(0, 0, 0, 0)},
 };
 #define PRISM_INIT (sizeof PRISM_PRESETS / sizeof PRISM_PRESETS[0] - 1u)
+/* a sound loaded (a project, a pattern, a user preset) on a model no longer built: VA, its sound named INIT PLAITS */
+static void prism_gone_fix(track_t *t)
+{
+    if (t->eng_req % NENGINES == ENGI_PRISM && prism_gone((uint32_t)t->p[P_E0])) {
+        t->p[P_E0] = (int16_t)(PRM_PLX + PLX_VA);
+        t->preset = (uint8_t)PRISM_INIT;
+    }
+}
 
 /* CHORD: its three controls by what they do there */
 static const param_desc_t *prism_desc(const track_t *t, uint32_t k)

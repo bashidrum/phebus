@@ -25,33 +25,12 @@ static int32_t cv_oy;            /* y offset for graph drawing */
 #define RGB(r, g, b) ((uint16_t)((((r) >> 3) << 11) | (((g) >> 2) << 5) | ((b) >> 3)))
 #define C_BLACK 0x0000u
 #define C_WHITE 0xFFFFu              /* accent only: what is being touched / where we are */
-/* The screen is five steps of one colour, darkest to brightest, plus white.
- * Palettes are picked in the HOME-hold menu (COLOR). */
-typedef struct {
-    const char *name;
-    uint16_t c[5];
-} palette_t;
-static const palette_t PALETTES[] = {
-    {"GREEN", {RGB(0, 40, 12), RGB(0, 84, 30), RGB(16, 140, 54), RGB(56, 200, 92), RGB(120, 255, 146)}},
-    {"AMBER", {RGB(60, 26, 0), RGB(110, 50, 0), RGB(170, 82, 0), RGB(225, 120, 8), RGB(255, 166, 40)}},
-    {"CYAN", {RGB(0, 30, 50), RGB(0, 62, 96), RGB(16, 112, 160), RGB(56, 172, 222), RGB(140, 222, 255)}},
-    {"RED", {RGB(52, 8, 8), RGB(100, 18, 14), RGB(170, 36, 26), RGB(226, 64, 48), RGB(255, 112, 92)}},
-    {"MONO", {RGB(40, 40, 40), RGB(80, 80, 80), RGB(130, 130, 130), RGB(186, 186, 186), RGB(226, 226, 226)}},
-};
-#define NPALETTES (sizeof(PALETTES) / sizeof(PALETTES[0]))
-static uint16_t pal[5];
-#define C_LINE pal[0]                /* 1 rules, separators */
-#define C_DIM pal[1]                 /* 2 inactive, empty steps, units */
-#define C_GRAY pal[2]                /* 3 labels */
-#define C_AMB pal[3]                 /* 4 secondary text */
-#define C_HI pal[4]                  /* 5 values, curves */
-
-static void palette_set(uint32_t i)
-{
-    uint32_t k;
-    for (k = 0; k < 5u; k++)
-        pal[k] = PALETTES[i % NPALETTES].c[k];
-}
+/* The screen is five steps of grey, darkest to brightest, plus white (the voices' colours are their own) */
+#define C_LINE RGB(40, 40, 40)       /* 1 rules, separators */
+#define C_DIM RGB(80, 80, 80)        /* 2 inactive, empty steps, units */
+#define C_GRAY RGB(130, 130, 130)    /* 3 labels */
+#define C_AMB RGB(186, 186, 186)     /* 4 secondary text */
+#define C_HI RGB(226, 226, 226)      /* 5 values, curves */
 
 static inline uint16_t swap16(uint32_t c) { return (uint16_t)(((c >> 8) & 0xFFu) | ((c & 0xFFu) << 8)); }
 

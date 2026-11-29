@@ -211,8 +211,6 @@ int main(int argc, char **argv)
     bank_resolve();
     panel = PANEL_DEFAULT;
     layers_init();
-    settings.palette = 4;
-    palette_set(4);
     power_cycle();
     go_home(); frames(3);
     ok(!bank_summary(&n, (int32_t *)&k, (char[9]){0}) && st_flip == 0u, "a fresh FM-1: the bank is empty, the live project in the first area");

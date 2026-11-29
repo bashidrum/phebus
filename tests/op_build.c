@@ -106,7 +106,6 @@ static void to_page(const char *title)
             ui.page = (uint8_t)k;
             break;
         }
-    ui.home = 0;
     page_entered();
     ui.force = 1;
     vframe();
@@ -138,8 +137,6 @@ int main(int argc, char **argv)
     bank_resolve();
     panel = PANEL_DEFAULT;
     layers_init();
-    settings.palette = 4;
-    palette_set(4);
     host_tracks_init();
     pf = fopen(pat, "rb");                          /* Ariel's sounds, as his simulator kept them */
     assert(pf);

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
 /* Editor protocol: SysEx for the backup page (web/editor.html, web/EDITOR_PROTOCOL.md). It keeps only the
- * device's identity (INFO), PING, the backup / restore of its data (BK_LIST / GET / PUT, v6) and the read-only load
- * figures (STAT, PROF, CRASH; PCOST / PVAR in KARMA_PCOST builds) for tools/karma_*.py. KARMA's editing commands
+ * device's identity (INFO), PING, the backup / restore of its data (BK_LIST / GET / PUT, v6) and, in KARMA_PCOST builds,
+ * the stages' time (PCOST / PVAR) for tools/karma_pcost*.py. KARMA's editing commands
  * (sounds, steps, tracks, presets, projects, samples, kits, live sync: 2..33, 37..42, 68..76) are cut: their numbers
  * are kept so the protocol does not move, and the device does not answer them.
  *   F0 7D 46 4C cmd args.. F7     (7D = non-commercial ID, "FL")
@@ -12,9 +12,8 @@
 #define ED_HDR1 0x46
 #define ED_HDR2 0x4C
 enum { ED_INFO = 1, ED_PING = 25, ED_BK_LIST = 34, ED_BK_GET = 35, ED_BK_PUT = 36,
-       ED_STAT = 90,                                                            /* (3.0.4) the load and the USB, read only */
-       ED_PCOST = 91, ED_PVAR = 92, ED_CRASH = 93,                              /* (3.0.5) KARMA_PCOST builds: the stages' time */
-       ED_PROF = 94 };                                                          /* (3.1.3) where mix_block's time goes, read only */
+       ED_PCOST = 91, ED_PVAR = 92 };                                           /* KARMA_PCOST builds: the stages' time (90, 93,
+                                                                                 * 94, the load, crash and profile reads: cut) */
 #define ED_PROTO 14u                                   /* the protocol version INFO ends with (backup: 6 and later; 12, PHEBUS
                                                         * wave 2: the projects are format 8, "FUN8", 6,768 / 5,744 bytes; 13, PHEBUS
                                                         * wave 13: backup object 11, the user drum kits; 14, the bank (Ben 22:45):
@@ -391,109 +390,6 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         break;
     case ED_PING:
         ed_b(0);
-        break;
-    case ED_STAT:                                          /* (3.0.4) the FM-1's load and its USB, readable in USB STEMS (no
-                                                            * console there): 5-byte numbers, in this order (tools/karma_stat.py) */
-        ed_bk_u32(fm1_ms);
-        ed_bk_u32(felucca_dbg.halves);
-        ed_bk_u32(felucca_dbg.late);
-        ed_bk_u32(felucca_dbg.max_us);
-        ed_bk_u32(felucca_dbg.last_us);
-        ed_bk_u32(song.cpu_q8);
-        ed_bk_u32(shed_count);
-        ed_bk_u32(voice_kills);
-        ed_bk_u32(song.playing);
-        ed_bk_u32((uint32_t)song.g[G_BPM]);
-#if KARMA_DUAL_CORE
-        ed_bk_u32((uint32_t)audio_worker_online | (uint32_t)fm1_core1_barred() << 1);
-        ed_bk_u32(fm1_core1_fault.count);
-        ed_bk_u32(audio_worker.timeouts);
-        ed_bk_u32(w_mask);
-        for (i = 0; i <= NPART; i++)
-            ed_bk_u32(core_peak[i] / 16u / FM1_TICKS_PER_US);
-#else
-        for (i = 0; i < 4u + NPART + 1u; i++)
-            ed_bk_u32(0);
-#endif
-#if FELUCCA_UAC
-        ed_bk_u32(usb_stems);
-        ed_bk_u32(uac.underruns);
-        ed_bk_u32(uac.overruns);
-        ed_bk_u32(uac.missed);
-        ed_bk_u32(uac.stalls);
-#else
-        for (i = 0; i < 5u; i++)
-            ed_bk_u32(0);
-#endif
-        ed_bk_u32(felucca_dbg.nested);
-        ed_bk_u32(t5_nested_ticks / FM1_TICKS_PER_US);
-        ed_bk_u32(prof_blk_max / FM1_TICKS_PER_US);
-        ed_bk_u32(usb.rx_pkts);
-        ed_bk_u32(felucca_dbg.timer_irqs);                  /* (3.1.5) TIMER5: its ticks, the TIMER4 ticks spent in it */
-        ed_bk_u32(t5_all_ticks);
-#if KARMA_DUAL_CORE && KARMA_FLIPS
-        ed_bk_u32(flip_bad[0]);                             /* (3.1.5 test 4) wrong reads of zeros: CPU0, CPU1, CPU1's last */
-        ed_bk_u32(flip_bad[1]);
-        ed_bk_u32(flip_last[1]);
-        ed_bk_u32(flip_reads[1]);
-        ed_bk_u32(audio_worker.rejected);
-#else
-        for (i = 0; i < 5u; i++)
-            ed_bk_u32(0);
-#endif
-#if FELUCCA_UAC
-        ed_bk_u32(uac.win_rs_lo);                           /* (3.1.5 test 6) the USB ring since the last read: lowest fill */
-        ed_bk_u32(uac.win_pk_lo);                           /* at a render start, at a packet (then reset) */
-        uac.win_rs_lo = uac.win_pk_lo = 0xFFFFFFFFu;
-        ed_bk_u32(uac.adj_up);
-        ed_bk_u32(uac.adj_down);
-        ed_bk_u32(uac.repaid);
-        ed_bk_u32(uac.owe);
-#else
-        for (i = 0; i < 6u; i++)
-            ed_bk_u32(0);
-#endif
-        ed_bk_u32(audio_lost);
-#if KARMA_DUAL_CORE && KARMA_BAL_MEAS
-        ed_bk_u32((uint32_t)(bal_last / (int32_t)FM1_TICKS_PER_US) + 100000u);   /* (test 10) CPU1 later than CPU0, us (+ 100000) */
-#else
-        ed_bk_u32(100000u);
-#endif
-        break;
-    case ED_PROF:                                          /* (3.1.3) mix_block's parts (fx.c PF_*): the blocks, then each part's
-                                                            * us summed and its worst block's, since the last read (then 0),
-                                                            * any build; console `prof` without the console (tools/karma_prof.py) */
-        ed_bk_u32(prof_blocks);
-        for (i = 0; i < PF_N; i++) {
-            ed_bk_u32(prof_ticks[i] / FM1_TICKS_PER_US);
-            ed_bk_u32(prof_max[i] / FM1_TICKS_PER_US);
-            prof_ticks[i] = prof_max[i] = 0;
-        }
-        prof_blocks = 0;
-#if KARMA_DUAL_CORE
-        for (i = 0; i < NPART + 2u; i++) {                  /* each part's, the drums', CPU1's own longest block */
-            ed_bk_u32(core_max[i] / FM1_TICKS_PER_US);
-            core_max[i] = 0;
-        }
-#else
-        for (i = 0; i < NPART + 2u; i++)
-            ed_bk_u32(0);
-#endif
-        ed_bk_u32(prof_blk_max / FM1_TICKS_PER_US);         /* the longest block, and its parts */
-        for (i = 0; i < PF_N; i++)
-            ed_bk_u32(prof_worst[i] / FM1_TICKS_PER_US);
-        prof_blk_max = 0;
-        break;
-    case ED_CRASH:                                         /* (3.0.5) the last crash's record (hal fm1_crash, kept over resets and
-                                                            * updates until power-off), any USB mode: every word of it */
-        {
-            const uint32_t *w = (const uint32_t *)&fm1_crash;
-            for (i = 0; i < sizeof fm1_crash / 4u; i++)
-                ed_bk_u32(w[i]);
-            w = (const uint32_t *)&fm1_core1_last;          /* then the last CPU1 fault (hal fm1_irq.h) */
-            for (i = 0; i < sizeof fm1_core1_last / 4u; i++)
-                ed_bk_u32(w[i]);
-        }
         break;
 #if KARMA_PCOST
     case ED_PCOST:                                         /* (3.0.5) per stage (dsp.c PC_*): us, then calls; cleared */

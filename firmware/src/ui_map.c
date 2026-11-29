@@ -36,13 +36,13 @@ static int vis_shown(void);                             /* (ui_vis.c) */        
 /* the screen can map: a synth voice's sound page, nothing else on top */
 static int map_page_ok(void)
 {
-    return !ui.home && !ui.menu && !vis_shown() && !rec_wait && !is_drum(TSEL) && on_chain() && !kb_grid && !sg_held &&
+    return !ui.menu && !vis_shown() && !rec_wait && !is_drum(TSEL) && on_chain() && !kb_grid && !sg_held &&
            !sr_on && !ui.ask;
 }
 /* (wave 12) the drums: LFO held on a drum sound page (SRC FLTR AMP LFO), no step held, the keys steps (not CHROMATIC) */
 static int map_drum_ok(void)
 {
-    return !ui.home && !ui.menu && !vis_shown() && !rec_wait && is_drum(TSEL) && on_drum_page() && !stl_shown() &&
+    return !ui.menu && !vis_shown() && !rec_wait && is_drum(TSEL) && on_drum_page() && !stl_shown() &&
            dpg_snd() && drum_keys == DK_PLAY && !sg_held && !ui.ask;   /* (the drum effects under FX: its SENDS too) */
 }
 static int map_ok_for(uint32_t held) { return held == LY_LFO ? map_page_ok() || map_drum_ok() : held == LY_ENV && map_page_ok(); }
@@ -50,7 +50,7 @@ static int map_ok_for(uint32_t held) { return held == LY_LFO ? map_page_ok() || 
 static void map_seen(void)
 {
     uint32_t c;
-    if (ui.home || ui.menu || is_drum(TSEL) || map_lyr)  /* (while held: SEL's flip stands) */
+    if (ui.menu || is_drum(TSEL) || map_lyr)  /* (while held: SEL's flip stands) */
         return;
     c = cur_page()->cat;
     if (c == CT_LFO1 || c == CT_LFO2)

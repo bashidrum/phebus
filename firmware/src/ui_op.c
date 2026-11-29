@@ -226,64 +226,8 @@ static void op_header(const char *tag, uint16_t tc, const char *title, uint32_t 
  * column, else small, the same baseline either way; label and gauge in what the knob acts on's colour (knob_tint).
  * The knob being turned keeps its colour: its label inverted, its value underlined (review 16e). A value that does
  * nothing now (dim: a bit per knob): grey. A label left empty: an empty column. unit may be 0. A message replaces
- * the band (as te_dials) */
+ * the band */
 #define OPK_BASE 50                                     /* the values' baseline, in the band */
-static void op_knobs(const char *const lab[4], const char *const val[4], const char *const *unit, const int32_t ratio[4],
-                     uint32_t dim, uint32_t sig, uint32_t *cache)
-{
-    uint32_t k;
-    sig = studio_hash(sig + dim * 977u + knob_tint_sig() * 7919u, ui.msg_t ? ui.msg : "");
-    for (k = 0; k < 4u; k++) {
-        sig = studio_hash(sig * 7u + (uint32_t)ratio[k] + (ui.hot_t && ui.hot_col == k) * 5003u, lab[k]);
-        sig = studio_hash(sig, val[k]);
-        if (unit)
-            sig = studio_hash(sig, unit[k]);
-    }
-    if (!ui.force && sig == *cache)
-        return;
-    *cache = sig;
-    cv_begin(240, OP_KNOB_H, C_BLACK);
-    cv_rect(0, 2, 240, 1, TE_G1);
-    if (ui.msg_t) {                                     /* a message: a white bar */
-        cv_rect(0, 14, 240, 32, C_WHITE);
-        cv_text((240 - text_w(&FONT_S, ui.msg)) / 2, 22, &FONT_S, ui.msg, C_BLACK);
-        cv_blit(0, OP_KNOB_Y);
-        return;
-    }
-    for (k = 0; k < 4u; k++) {
-        int32_t x0 = 4 + 58 * (int32_t)k, x;
-        uint32_t hot = ui.hot_t && ui.hot_col == k;
-        uint16_t c = (dim >> k) & 1u ? TE_G3 : tint_col(k, 0);
-        const char *v = val[k], *u = unit ? unit[k] : "";
-        int32_t uw = u[0] ? text_w(&FONT_S, u) + 2 : 0; /* (3 px after the value's ink, the unit's last column blank) */
-        if (!lab[k][0])
-            continue;
-        if (hot) {                                      /* touched: the label inverted */
-            cv_rect(x0 - 1, 5, text_w(&FONT_S, lab[k]) + 1, 16, tint_col(k, 0));
-            cv_text(x0, 5, &FONT_S, lab[k], C_BLACK);
-        } else {
-            cv_text(x0, 5, &FONT_S, lab[k], tint_col(k, 0));
-        }
-        if (ratio[k] >= 0) {                            /* where the value is in its range */
-            cv_rect(x0, 22, 52, 2, TE_G2);
-            cv_rect(x0, 22, ratio[k] * 52 / 1000, 2, tint_col(k, 0));
-        }
-        {   /* large if it fits 54 px (4 px clear of the next column); a unit 3 px after it, 1 px where only that fits */
-            int32_t lw = text_w(&FONT_L, v) - 2, gap = 3;   /* (FONT_L: 2 blank columns after the last letter) */
-            if (lw + uw > 54 && lw + uw - 2 <= 54)
-                gap = 1;
-            if (lw + uw - (3 - gap) <= 54)
-                x = cv_text(x0, OPK_BASE - 24, &FONT_L, v, c) - 2;
-            else
-                x = cv_text(x0, OPK_BASE - 12, &FONT_S, v, c) - 1, gap = 3;
-            if (uw && x + uw - (3 - gap) <= x0 + 55)
-                cv_text(x + gap, OPK_BASE - 12, &FONT_S, u, TE_G3);
-        }
-        if (hot)
-            cv_rect(x0, 54, 52, 3, tint_col(k, 0));
-    }
-    cv_blit(0, OP_KNOB_Y);
-}
 
 #include "op_sprites.h"
 /* the track strip (Ben, 21 Nov 2026, review 15 "A: heads, underline"; mute / solo "A: badges"): a status line, not
@@ -360,62 +304,13 @@ static void op_sprite_wh(const uint8_t *d, int32_t w, int32_t h, int32_t x0, int
                 cv_pset(x0 + x, y0 + y, pal[v]);
         }
 }
-/* an arc of an ellipse, a0 .. a1 in 1/1024 turns (0 = right, 256 = down), as 2 px chords */
-static void op_arc(int32_t cx, int32_t cy, int32_t rx, int32_t ry, uint32_t a0, uint32_t a1, uint16_t c)
-{
-    int32_t px = 0, py = 0;
-    uint32_t a, first = 1;
-    for (a = a0;; a += 32u) {
-        uint32_t m = (a > a1 ? a1 : a) & 1023u;
-        int32_t x = cx + ((SINE[(m + 256u) & 1023u] * rx + 16384) >> 15), y = cy + ((SINE[m] * ry + 16384) >> 15);
-        if (!first)
-            cv_line(px, py, x, y, c);
-        first = 0;
-        px = x;
-        py = y;
-        if (a >= a1)
-            break;
-    }
-}
-static void op_ell(int32_t cx, int32_t cy, int32_t rx, int32_t ry, uint16_t c) { op_arc(cx, cy, rx, ry, 0, 1024, c); }
 
 /* ---------------------------------------------------------------- DRUMS --- */
 #define OP_STEPS_H 36
 
-/* the 16 steps of KNOB 1's sound: a trig filled in its velocity's colour (notches: a retrig), the cursor
- * framed white, the step that plays underlined */
-static void op_drum_steps(uint32_t bank, uint32_t len)   /* (a step held: at the top, as on a synth's GRID, review 19) */
-{
-    uint32_t j, r;
-    cv_begin(240, OP_STEPS_H, C_BLACK);
-    for (j = 0; j < 16u; j++) {
-        uint32_t p = bank * 16u + j;
-        int32_t x = 4 + (int32_t)j * 14 + (int32_t)(j / 4u) * 2, xi;
-        if (p >= len)
-            continue;
-        if (dt_has(p, drum_lane)) {
-            cv_rect(x, 4, 12, 22, vel_col(dt_vel(p, drum_lane)));
-            xi = dt_x(p, drum_lane);
-            for (r = 0; xi >= 0 && dpat.x[xi].rrate && r < 3u; r++)
-                cv_rect(x + 2, 7 + (int32_t)r * 4, 8, 2, C_BLACK);
-        } else {
-            op_box(x, 4, 12, 22, j % 4u ? OP_PUR_D : OP_PUR);
-        }
-        if (p == drum_cursor)
-            op_box(x - 2, 2, 16, 26, C_WHITE);
-        if (song.playing && p == TDRUM->seq_idx % len)
-            cv_rect(x, 31, 12, 2, C_WHITE);
-    }
-    cv_blit(0, OP_BODY_Y);
-}
 
 /* ---------------------------------------------------------------- SYNTH --- */
-/* a synth track's page without a graph of its own (EDIT, VOICE, the DEST pages...): the track's
- * scene (below), moved by the sound: the track's meter, its last note, each note
- * as it starts. */
-static uint32_t op_ph;                                  /* the wave scrolls while there is sound */
-static int32_t op_px;                                   /* PRISM's picture is at the top right: the scenes' things there go left by this */
-static int32_t op_lvl;                                  /* the meter, falling */
+static int32_t op_lvl;                                  /* MASTER's output meter, falling (ui_draw.c graph_mix) */
 
 /* one cycle of the wave, ph in 1/1024: kind 0..4 ANALOG's SAW SQR TRI SIN PWM, 5 a sine with more
  * harmonics as morph (0..1000) rises; -32767..32767 */
@@ -450,148 +345,6 @@ static void op_names(const track_t *t)
     cv_text(4, 2, &FONT_S, b, C_WHITE);
 }
 
-/* the voice whose envelope the ENV page follows: the one earliest in its envelope (a new note first), then
- * the loudest; 0: the track is silent */
-static const voice_t *op_env_voice(const track_t *t)
-{
-    const voice_t *best = 0;
-    uint32_t i;
-    for (i = 0; i < NVOICE; i++) {
-        const voice_t *v = &t->v[i];
-        if (!v->active || !v->stage || v->stage > 3u)
-            continue;
-        if (!best || v->stage < best->stage || (v->stage == best->stage && v->env > best->env))
-            best = v;
-    }
-    return best;
-}
-/* The three scenes draw into the graph canvas (240 x 124, ui_draw.c draw_graph). ratio: the four knobs,
- * 0..1000 (-1: none); each owns a part of the picture, in its colour. */
-
-/* the scenes' floor, over the sound chain's strip (y 141, review 19) */
-#define OP_FLOOR_Y 118
-/* synth 1 (the bass): KNOB 1 the wave (ANALOG's WAVE as it is, else from round to sharp; its ripples the last
- * note's pitch), KNOB 2 rays over the middle, KNOB 3 a moon that rises, KNOB 4 sparks off the floor on a note.
- * (The robot that stood here is cut: the tracks' characters are heads in the strip only) */
-static void op_scene_robot(track_t *t, const int32_t ratio[4], int analog_wave)
-{
-    uint32_t kind = analog_wave ? (uint32_t)clamp(t->p[P_E0], 0, 4) : 5u;
-    uint32_t cyc = (uint32_t)clamp(384 + ((int32_t)op_note - 36) * 13, 256, 1536), rnd = (ui.frame / 2u) * 2654435761u + 1u;
-    int32_t morph = ratio[0] < 0 ? 0 : ratio[0], amp = 3 + op_lvl * 10 / 82, x, py = 0, cx = 120, i, n, hop = op_hit > 5u ? 2 : 0;
-#define WY(xx, f, ph) (104 - ((op_wave((uint32_t)(((xx) - 8) * (int32_t)(f) / 56) + (ph), kind, morph) * amp) >> 15))
-    if (ratio[2] >= 0)                                  /* KNOB 3: the moon */
-        op_ell(222 - (op_px ? 146 : 0), 70 - ratio[2] * 34 / 1000, 5, 5, tint_col(2u, 0));
-    for (x = 8; x <= 232; x += 2) {                     /* KNOB 1: the wave; white as a note starts */
-        int32_t y = WY(x, cyc, op_ph);
-        if (x > 8)
-            cv_line(x - 2, py, x, y, op_hit > 6u ? C_WHITE : tint_col(0u, 0));
-        py = y;
-    }
-    n = ratio[1] <= 0 ? 0 : 3 + ratio[1] * 10 / 1000;   /* KNOB 2: the rays */
-    for (i = 0; i < n; i++) {
-        uint32_t a = 512u + 64u + (uint32_t)i * 384u / (uint32_t)(n > 1 ? n - 1 : 1);
-        int32_t hx = cx, hy = 42 - hop;
-        int32_t co = SINE[(a + 256u) & 1023u], si = SINE[a & 1023u];
-        cv_line(hx + ((co * 30) >> 15), hy + ((si * 26) >> 15), hx + ((co * 36) >> 15), hy + ((si * 32) >> 15), tint_col(1u, 0));
-    }
-    op_ell(120, OP_FLOOR_Y, 70, 2, op_hit > 4u ? C_WHITE : OP_PUR_D);   /* the floor: it rings under a note */
-    n = ratio[3] <= 0 ? 0 : 2 + ratio[3] * 7 / 1000;    /* KNOB 4: sparks off the floor */
-    for (i = 0; op_hit > 4u && i < n; i++) {
-        int32_t fx = cx + (i & 1 ? 30 : -30), d = (9 - (int32_t)op_hit) * 3;
-        rnd = rnd * 1664525u + 1013904223u;
-        x = (int32_t)((rnd >> 8) % 21u) - 10;
-        cv_line(fx + x, 118 - d / 2, fx + x * 2, 116 - d - (int32_t)((rnd >> 20) % 5u), tint_col(3u, 0));
-    }
-#undef WY
-}
-
-/* synth 2 (ELEMENTS): two speakers; a note: a speaker thumps (they take turns). (The alien that danced between
- * them is cut.) KNOB 1 the size of the speakers, KNOB 2 strings of lights from above, swinging
- * with the sound, KNOB 3 a moon that rises, KNOB 4 the rings of sound off the speaker */
-static void op_scene_alien(const int32_t ratio[4])
-{
-    static uint8_t prev, side;                          /* the speaker that thumped last */
-    int32_t big = ratio[0] < 0 ? 0 : ratio[0] * 6 / 1000, x, i, n, s;
-    if (op_hit > prev)
-        side ^= 1u;
-    prev = op_hit;
-    for (x = 8; x < 232; x += 8)
-        cv_pset(x, OP_FLOOR_Y, OP_PUR_D);
-    if (ratio[2] >= 0)                                  /* KNOB 3: the moon */
-        op_ell(222 - (op_px ? 146 : 0), 70 - ratio[2] * 34 / 1000, 5, 5, tint_col(2u, 0));
-    n = ratio[1] < 0 ? 0 : 1 + ratio[1] * 5 / 1000;     /* KNOB 2: strings of lights from above, swinging with the sound */
-    for (i = 0; i < n; i++) {
-        static const uint8_t VX[6] = {62, 190, 40, 212, 20, 230};
-        uint32_t h = (uint32_t)(i + 1) * 2246822519u;
-        int32_t len = 16 + (int32_t)((h >> 9) % 24u), sw = op_lvl ? (SINE[(op_ph / 2u + (uint32_t)i * 200u) & 1023u] * 4) >> 15 : 0, y0 = VX[i] < 56 ? 58 : 20, k;
-        x = VX[i];
-        if (op_px && x > 150)
-            y0 = 46;
-        cv_line(x, y0, x + sw, y0 + len, tint_col(1u, 0));
-        for (k = 1; k <= 3; k++)                        /* its bulbs */
-            cv_rect(x + sw * k / 3 - 1, y0 + len * k / 3 - 1, 3, 3, tint_col(1u, 0));
-    }
-    for (s = -1; s <= 1; s += 2) {                      /* KNOB 1: the speakers, at the sides */
-        int32_t dx = 120 + s * 82, hw = 11 + big, top = 88 - big * 2, hot = op_hit > 3u && (s > 0) == (side != 0);
-        int32_t r = 6 + big / 2;
-        cv_rect(dx - hw, top, hw * 2 + 1, 122 - top, C_BLACK);
-        op_box(dx - hw, top, hw * 2 + 1, 122 - top, tint_col(0u, 0));
-        op_ell(dx, top + 7, 2, 2, tint_col(0u, 0));                           /* the tweeter */
-        op_ell(dx, 112 - r, r + (hot ? 1 : 0), r + (hot ? 1 : 0), hot ? C_WHITE : tint_col(0u, 0));   /* the cone */
-        op_ell(dx, 112 - r, 2, 2, hot ? C_WHITE : tint_col(0u, 0));
-        if (op_hit && hot && ratio[3] > 0) {            /* KNOB 4: the rings, towards the middle */
-            int32_t rr = 8 + (8 - (int32_t)op_hit) * (2 + ratio[3] * 3 / 1000);
-            op_arc(dx, 112 - r, rr + r, rr + r, s > 0 ? 384 : 896, s > 0 ? 640 : 1152, tint_col(3u, 0));
-            if (ratio[3] > 500 && rr > 14)
-                op_arc(dx, 112 - r, rr + r - 7, rr + r - 7, s > 0 ? 384 : 896, s > 0 ? 640 : 1152, tint_col(3u, 0));
-        }
-    }
-}
-
-/* synth 3 (PLAITS): a spotlight on a floor of lights, among the stars (the crocodile that danced in it is cut);
- * with sound the lights run along the floor and the stars pass, faster the louder; a note: the spotlight flashes
- * and the floor lights all light. KNOB 1 the spotlight's width, KNOB 2 a planet that grows,
- * KNOB 3 more stars, KNOB 4 sparks rising in the light */
-static void op_scene_croc(const int32_t ratio[4])
-{
-    int32_t i, n, bw, live = op_lvl || op_hit, cx = op_px ? 92 : 120;   /* (left of PRISM's picture) */
-    n = 8 + (ratio[2] < 0 ? 0 : ratio[2] * 26 / 1000);  /* KNOB 3: the stars, three depths, some twinkling */
-    for (i = 0; i < n; i++) {
-        uint32_t h = (uint32_t)(i + 1) * 2654435761u;
-        int32_t x = (int32_t)(((h >> 4) % 240u + 240u * 64u - (op_ph >> (3u + (uint32_t)i % 3u)) % 240u) % 240u);
-        int32_t y = 22 + (int32_t)((h >> 14) % 90u), big = i % 5 == 0 && ((ui.frame / 8u + (uint32_t)i) & 3u);
-        cv_rect(x, y, 1 + big, 1, tint_col(2u, 0));
-        if (big && i % 10 == 0) {
-            cv_pset(x, y - 1, tint_col(2u, 0));
-            cv_pset(x, y + 1, tint_col(2u, 0));
-        }
-    }
-    if (ratio[1] >= 0) {                                /* KNOB 2: the planet and its ring */
-        int32_t r = 5 + ratio[1] * 10 / 1000, px = 206, py = 96;
-        op_ell(px, py, r, r, tint_col(1u, 0));
-        op_arc(px, py, r + 7, 3, 0, 512, tint_col(1u, 0));
-        cv_pset(px - r - 7, py, tint_col(1u, 0));
-        cv_pset(px + r + 7, py, tint_col(1u, 0));
-        op_arc(px - 2, py - 2, r * 2 / 3, r * 2 / 3, 576, 768, tint_col(1u, 0));
-    }
-    bw = 30 + (ratio[0] < 0 ? 0 : ratio[0] * 30 / 1000);   /* KNOB 1: the spotlight, from above: bright on a note */
-    {
-        uint16_t c = op_hit > 5u ? C_WHITE : op_hit || op_lvl ? tint_col(0u, 0) : tint_col(0u, 2);
-        cv_line(cx - 6, 22, cx - bw, 120, c);
-        cv_line(cx + 6, 22, cx + bw, 120, c);
-        op_ell(cx, 120, bw, 3, c);
-    }
-    n = ratio[3] <= 0 || !live ? 0 : 2 + ratio[3] * 8 / 1000;   /* KNOB 4: the sparks, rising in the light */
-    for (i = 0; i < n; i++) {
-        uint32_t h = (uint32_t)(i + 1) * 2246822519u;
-        int32_t up = (int32_t)(((h >> 7) + op_ph / 12u) % 64u), y = 120 - up * 96 / 64, half = 6 + (bw - 6) * (y - 22) / 98;
-        cv_rect(cx - half + (int32_t)((h >> 3) % (uint32_t)(half * 2 + 1)), y, 2, 2, tint_col(3u, 0));
-    }
-    for (i = 0; i < 7; i++) {                           /* the floor lights: one runs along; all of them on a note */
-        int on = op_hit > 4u || (live && (uint32_t)i == (op_ph / 160u) % 7u);
-        cv_rect(24 + i * 30, OP_FLOOR_Y, 12, 2, on ? tint_col(3u, 0) : tint_col(3u, 2));
-    }
-}
 
 /* PRISM: the model's own picture, 80 x 40 at the top right, from the three controls as they stand (not from the
  * sound: it shows what the knobs set). FOLD and WAVE: a cycle of the wave, made by the model itself; HARM: its 24
@@ -688,43 +441,7 @@ static void op_prism_panel(const track_t *t, int32_t x0, int32_t y0, int32_t k) 
 #undef PX
 }
 
-static void op_synth_scene(track_t *t, const int32_t ratio[4], int analog_wave)
-{
-    int32_t m = meter_px(t->peak);
-    char b[8];
-    op_px = t->eng_req % NENGINES == ENGI_PRISM;
-    t->peak = 0;
-    op_lvl = m > op_lvl ? m : op_lvl > 4 ? op_lvl - 4 : 0;
-    if (op_lvl || op_hit)
-        op_ph += 40u;
-    op_names(t);
-    note_name(b, op_note);                              /* the last note, large */
-    cv_text(4, 22, &FONT_L, b, op_hit > 5u ? C_WHITE : TE_G4);
-    switch ((uint32_t)(t - trk) % 3u) {
-    case 0: op_scene_robot(t, ratio, analog_wave); break;
-    case 1: op_scene_alien(ratio); break;
-    default: op_scene_croc(ratio); break;
-    }
-    if (op_px)
-        op_prism_panel(t, 152, 22, 1);
-}
 
-/* the pages of the family, the one shown filled (one page: nothing) */
-static void op_pages(uint32_t k, uint32_t n, uint32_t *cache)
-{
-    uint32_t i, sig = 1u + k + n * 16u;
-    if (!ui.force && sig == *cache)
-        return;
-    *cache = sig;
-    cv_begin(240, 8, C_BLACK);
-    for (i = 0; i < n && n > 1u; i++) {
-        if (i + 1u == k)
-            cv_rect(4 + (int32_t)i * 9, 1, 6, 6, C_WHITE);
-        else
-            op_box(4 + (int32_t)i * 9, 1, 6, 6, OP_PUR);
-    }
-    cv_blit(0, 146);
-}
 
 /* the sound chain's signal path (Ben, 20 Nov 2026: the MiniFreak's flow): OSC > FILT > ENV > FX > MOD, always all five
  * in the same order, in the voice's colour, a stage the voice does not have dark. The stage shown is filled and holds
@@ -733,38 +450,6 @@ static void op_pages(uint32_t k, uint32_t n, uint32_t *cache)
  * above it give way (draw_graph) */
 #define OP_CHAIN_H 13                                   /* (a row apart from the graph, then 12) */
 #define OP_CHAIN_Y (OP_KNOB_Y - OP_CHAIN_H)
-static void op_chain(uint32_t st, uint32_t have, uint32_t k, uint32_t n, uint32_t *cache)
-{
-    uint32_t v = song.sel & 3u, s, sig = 0x51u + st + have * 8u + k * 256u + n * 4096u + v * 65536u;
-    const char *pn = cur_page()->title;
-    char pos[6] = {(char)('0' + k % 10u), '/', (char)('0' + n % 10u), 0};
-    int32_t x = 3, w;
-    sig = studio_hash(sig, pn);
-    if (!ui.force && sig == *cache)
-        return;
-    *cache = sig;
-    for (s = 0, w = 0; s < NSTAGE; s++)                 /* (a name too long for the line: the stage's own) */
-        w += text_w(&FONT_S, s == st ? pn : STAGE_NAME[s]) + 4 + (s ? 4 : 0);
-    if (w + 3 + (n > 1u ? 5 + text_w(&FONT_S, pos) : 0) > 237)
-        pn = STAGE_NAME[st];
-    cv_begin(240, OP_CHAIN_H, C_BLACK);
-    for (s = 0; s < NSTAGE; s++) {
-        const char *nm = s == st ? pn : STAGE_NAME[s];
-        w = text_w(&FONT_S, nm) + 4;
-        if (s) {                                        /* the arrow between two stages */
-            cv_line(x + 1, 4, x + 2, 6, TE_G2);
-            cv_line(x + 2, 7, x + 1, 9, TE_G2);
-            x += 4;
-        }
-        if (s == st)
-            cv_rect(x, 1, w, OP_CHAIN_H - 1, TE_COL[v]);
-        cv_text(x + 2, 0, &FONT_S, nm, s == st ? C_BLACK : (have >> s) & 1u ? TE_MID[v] : TE_G2);
-        x += w;
-    }
-    if (n > 1u)                                         /* the page's place in the stage, right-aligned */
-        cv_text(238 - text_w(&FONT_S, pos), 0, &FONT_S, pos, TE_MID[v]);
-    cv_blit(0, OP_CHAIN_Y);
-}
 
 /* the four tracks' meters, for the screens that show the whole band (the mixer, HOME), once a frame: up at
  * once, falling; a rise: the track's head on HOME hops for 6 frames */
@@ -786,28 +471,22 @@ static void op_band_tick(void)
         op_mx[i] = (uint8_t)(m > op_mx[i] ? m : op_mx[i] > 3 ? op_mx[i] - 3 : 0);
     }
 }
-/* a track's head for HOME's lanes, standing on (cx, fy), dim (a muted, a silent track) */
-static void op_lane_head(uint32_t i, int32_t cx, int32_t fy, int dim, uint16_t c)
-{
-    op_dim = (uint8_t)dim;
-    op_sprite_wh(OP_SPR_HM[i & 3u], OP_HM_W, OP_HM_H, cx - OP_HM_W / 2, fy - OP_HM_H + 1, c);
-    op_dim = 0;
-}
 
 /* ---------------------------------------------------------------- ARP --- */
 /* the ARP page: the arp as stepping stones, one a note in the order it plays them (the keys held, else C E G to
  * show the shape), high for a high note; the stone of each note it plays lights white. KNOB 1
- * (MODE, blue) the stones' order: up, down, up and down, shuffled, as played; KNOB 2 (RATE, green) the grid under
- * them; KNOB 3 (OCT, white) the octaves, a dashed line between them; KNOB 4 (GATE, orange) how much of each stone
- * is lit */
+ * (MODE) the stones' order: up, down, up and down, shuffled, as played; KNOB 2 (RATE) the grid under
+ * them; KNOB 3 (OCT) the octaves, a dashed line between them; KNOB 4 (GATE) how much of each stone is lit.
+ * ARP 2 (pg2): the same stones, with its own four on them: SWING moves every second stone (and its tick) late, PROB
+ * leaves the stones it may skip hollow, HOLD draws a line under them that holds on, ORD names the order */
 static uint8_t op_arp_hop;                             /* frames of the hop still to go (graph_signature) */
-static void op_arp_scene(const track_t *t)
+static void op_arp_scene(const track_t *t, int pg2)
 {
     static uint8_t pos, prev, last;
     static const uint8_t TICKS[6] = {4, 8, 16, 32, 6, 12};
     uint8_t base[16], seq[32];
     uint32_t mode = (uint32_t)clamp(t->p[P_AMODE], 0, 5), oct = (uint32_t)clamp(t->p[P_AOCT], 1, 4), nb = 0, n = 0, i, j, k;
-    int32_t gate = clamp(t->p[P_AGATE], 1, 127), lo = 127, hi = 0, sp, x0, live = t->nheld && mode;
+    int32_t gate = clamp(t->p[P_AGATE], 1, 127), lo = 127, hi = 0, sp, x0, live = t->nheld && mode, sw;
     for (i = 0; i < t->nheld && nb < 16u; i++)
         base[nb++] = t->held[i];
     if (!nb) {                                      /* nothing held: the shape on a C major chord */
@@ -852,14 +531,18 @@ static void op_arp_scene(const track_t *t)
     }
     if (hi - lo < 12)
         hi = lo + 12;
-#define AY(nt) (112 - ((int32_t)(nt) - lo) * 34 / (hi - lo))
+#define AY(nt) (92 - ((int32_t)(nt) - lo) * 34 / (hi - lo))   /* (above the grid: the graph shows rows 0..108) */
     sp = 216 / (int32_t)n;
     x0 = 12 + (216 - sp * (int32_t)n) / 2;
+    sw = pg2 ? sp * clamp(t->p[P_ASWING], 0, 100) / 200 : 0;   /* (ARP 2) SWING: every second stone late, up to half a step */
     for (k = 1; k * 12u <= (uint32_t)(hi - lo); k++)      /* KNOB 3: the octaves */
         for (i = 8; i < 232u; i += 6u)
             cv_pset((int32_t)i, AY(lo + 12 * (int32_t)k) + 3, tint_col(2u, 0));
-    for (i = 0; i < TICKS[(uint32_t)t->p[P_ARATE] % 6u]; i++)   /* KNOB 2: the grid */
-        cv_rect(12 + (int32_t)i * 216 / TICKS[(uint32_t)t->p[P_ARATE] % 6u], 120, 2, 2, tint_col(1u, 0));
+    for (i = 0; i < TICKS[(uint32_t)t->p[P_ARATE] % 6u]; i++)   /* KNOB 2: the grid (ARP 2: its off-beats late by SWING) */
+        cv_rect(12 + (int32_t)i * 216 / TICKS[(uint32_t)t->p[P_ARATE] % 6u] +
+                ((i & 1u) ? sw * 216 / TICKS[(uint32_t)t->p[P_ARATE] % 6u] / sp : 0), 104, 2, 2, tint_col(pg2 ? 0u : 1u, 0));
+    if (pg2 && t->p[P_AHOLD])                       /* (ARP 2) HOLD: a line that holds on under the stones */
+        cv_rect(12, 99, 216, 2, tint_col(2u, 1));
     if (live && t->arp_note && t->arp_note != last) {   /* a new note: to its stone (the next one with it) */
         for (k = 1; k <= n; k++)
             if (seq[(pos + k) % n] == t->arp_note)
@@ -876,14 +559,15 @@ static void op_arp_scene(const track_t *t)
     if (pos >= n)
         pos = prev = 0;
     for (i = 0; i < n; i++) {                       /* KNOB 1: the stones; KNOB 4: how much of each is lit */
-        int32_t x = x0 + (int32_t)i * sp + 1, y = AY(seq[i]), w = sp - 3, lit = w * gate / 127;
+        int32_t x = x0 + (int32_t)i * sp + 1 + ((i & 1u) ? sw : 0), y = AY(seq[i]), w = sp - 3, lit = w * gate / 127;
         uint16_t c = !mode ? OP_PUR_D : tint_col(0u, 0);
+        int skip = pg2 && (int32_t)((i * 37u + 11u) % 127u) >= clamp(t->p[P_APROB], 0, 127);   /* (ARP 2) PROB: may skip */
         if (i == pos && live && op_arp_hop > 3u)
             cv_rect(x, y, w, 4, C_WHITE);
         else {
-            op_box(x, y, w, 4, c);
-            if (mode)
-                cv_rect(x + 1, y + 1, lit > 2 ? lit - 2 : 1, 2, i == pos && live ? C_WHITE : tint_col(3u, 0));
+            op_box(x, y, w, 4, skip ? OP_PUR_D : c);
+            if (mode && !skip)
+                cv_rect(x + 1, y + 1, lit > 2 ? lit - 2 : 1, 2, i == pos && live ? C_WHITE : tint_col(pg2 ? 1u : 3u, 0));
         }
     }
     if (op_arp_hop)
@@ -892,6 +576,8 @@ static void op_arp_scene(const track_t *t)
         cv_text(170, 24, &FONT_S, "ARP OFF", TE_G3);
     else if (!t->nheld)
         cv_text(150, 24, &FONT_S, "HOLD KEYS", TE_G3);
+    else if (pg2)                                   /* (ARP 2) ORD: the order the held keys go in */
+        cv_text(150, 24, &FONT_S, mode == 5u || t->p[P_AORDER] ? "AS PRESSED" : "BY PITCH", tint_col(3u, 0));
 #undef AY
 }
 
@@ -933,25 +619,6 @@ static int32_t gp_resp(int32_t x, int32_t xc, int32_t r, int32_t k, int hp)
     if (d > -16 && d < 16)
         v -= r * (256 - d * d) / 256;
     return v;
-}
-/* the filter page: the response (cutoff 0..127, resonance 0..127, the slope k), the envelope's sweep (env 0..127) as a
- * shaded wedge out to where it opens, fading as fast as dec (0..127, -1: no decay shown), and the track's own LP / HP
- * filter (tf, -64..63) on top of it */
-static void gp_filter(int32_t cut, int32_t res, int32_t env, int32_t dec, int32_t k, int32_t tf, uint16_t c)
-{
-    const int32_t y0 = SP_T + 18, w = SP_R - SP_L - 20;
-    int32_t xc = SP_L + 10 + cut * w / 127, xe = clamp(xc + env * w / 2 / 127, SP_L, SP_R), x, h = (SP_B - y0) << 8;
-    int32_t xt = tf < 0 ? SP_R - (-tf) * (SP_R - SP_L) / 64 : SP_L + tf * (SP_R - SP_L) / 63;
-    gp_dots(y0);
-    for (x = xe; x > xc; x -= 3) {                      /* the sweep: from where the envelope opens it, back */
-        cv_rect(x, SP_B - (h >> 8), 1, h >> 8, tint_col(2u, 2));
-        if (dec >= 0)
-            h -= h * 3 / (8 + dec);
-    }
-    gp_go = 0;
-    for (x = SP_L; x <= SP_R; x += 2)
-        gp_to(x, y0 + gp_resp(x, xc, res * 26 / 127, k, 0) + (tf ? gp_resp(x, xt, 0, 5, tf > 0) : 0), c);
-    cv_rect((tf && cut == 127 ? xt : xc) - 1, SP_B - 3, 3, 4, C_WHITE);   /* where the cutoff is */
 }
 /* the oscillators: two cycles across the plot (x: 0..2047 a phase), each engine's own way */
 static int32_t gp_noise(int32_t x) { uint32_t h = (uint32_t)x * 2654435761u; h ^= h >> 13; h *= 2246822519u; return (int32_t)(h >> 16) - 32768; }
@@ -1011,56 +678,6 @@ static void gp_osc(const track_t *t, uint16_t c)
         cv_rect(SP_L + 26 + sl, y - 5 - ac, 24, ac, c);
     }
 }
-/* the four knobs as bars under their columns (OSC 2, the DEST pages, VOICE 2), each from its value; a value that goes
- * below 0 (the DEST amounts, PAN) from the middle */
-static void gp_bars(const track_t *t, const page_t *pg)
-{
-    uint32_t k;
-    for (k = 0; k < 4u; k++) {
-        const param_desc_t *d;
-        int32_t x = 6 + (int32_t)k * 60, h, y, bi;
-        if (pg_id(pg, k) >= P_COUNT)
-            continue;
-        d = track_desc(t, pg_id(pg, k));                /* (wave 7: assigned before it is read; was one unsequenced line) */
-        if (d->max <= d->min)
-            continue;
-        bi = d->min < 0;
-        op_box(x, SP_T, 48, SP_B - SP_T + 1, tint_col(k, 2));
-        h = (t->p[pg_id(pg, k)] - (bi ? 0 : d->min)) * (SP_B - SP_T) / (d->max - (bi ? 0 : d->min)) / (bi ? 2 : 1);
-        y = bi ? SP_M - (h > 0 ? h : 0) : SP_B - h;
-        cv_rect(x + 3, y, 42, h < 0 ? -h : h > 0 ? h : 1, tint_col(k, 0));
-        if (bi)
-            cv_rect(x, SP_M, 48, 1, OP_PUR);
-    }
-}
-/* FX: the four sends as they sound, each in a box under its knob, as strong as the knob: DIST a wave clipped harder,
- * CHORUS a second voice further off, DELAY its echoes, longer lasting, REVERB its tail */
-static void gp_sends(const track_t *t, uint16_t c)
-{
-    uint32_t k;
-    int32_t x, i;
-    for (k = 0; k < 4u; k++) {
-        int32_t x0 = 6 + (int32_t)k * 60, a = clamp(t->p[P_DIST + k], 0, 127), h = (SP_B - SP_T - 8) << 8;
-        op_box(x0, SP_T, 48, SP_B - SP_T + 1, tint_col(k, 2));
-        for (i = k == 1u ? 1 : 0; i >= 0; i--) {        /* DIST, CHORUS: a cycle (CHORUS: and its second voice) */
-            if (k > 1u)
-                break;
-            gp_go = 0;
-            for (x = 0; x <= 40; x += 2) {
-                int32_t v = SINE[((uint32_t)x * 25u + (uint32_t)(i * a * 2)) & 1023u];
-                if (!k)
-                    v = clamp(v * (16 + a) / 16, -32767, 32767);
-                gp_to(x0 + 4 + x, SP_M - ((v * 28) >> 15), i ? tint_col(k, 1) : c);
-            }
-        }
-        if (k == 2u)                                    /* DELAY: the sound, then its echoes, each FDBK of the last */
-            for (i = 0; i < 5; i++, h = h * a / 127)
-                cv_rect(x0 + 5 + i * 9, SP_B - 2 - (h >> 8), 3, h >> 8, i ? c : tint_col(k, 1));
-        if (k == 3u)                                    /* REVERB: the tail, longer as more goes in */
-            for (x = 0; x < 40; x += 2, h -= h * 10 / (10 + a))
-                cv_rect(x0 + 4 + x, SP_B - 2 - (h >> 8) * a / 127, 1, (h >> 8) * a / 127 + 1, c);
-    }
-}
 /* the INSERT: its curve, the output for an input from -1 to 1 (SOFT .. CRUSH: the shape itself, fx.c ins_shape, after
  * DRIVE, at LEVEL), mixed with the dry line by MIX; the swept ones (PHASR, FLANG, CHOR): the notches they comb into
  * the sound, as deep as DEPTH, peaked by FDBK, moving at RATE; OFF: the dry line */
@@ -1106,7 +723,6 @@ static void gp_insert_in(const track_t *t, uint16_t c, int32_t xl, int32_t xr)
             gp_to(xl + x, SP_M - ((SINE[(uint32_t)(x - x % step) * 17u & 1023u] * (SP_B - SP_T) * 20 / 74) >> 15), tint_col(1u, 0));
     }
 }
-static void gp_insert(const track_t *t, uint16_t c) { gp_insert_in(t, c, SP_L, SP_R); }
 /* VOICE: three keys held (low first, high next, the middle last): POLY plays them all, the others one, by PRIO (LAST,
  * LOW, HIGH); MONO starts it apart from the note before, LEGATO tied on; UNISON thick. GLIDE how long the pitch
  * slides, GLMODE RATE (the longer jump slides longer) or TIME (both the same) */
@@ -1130,45 +746,6 @@ static void gp_voice(const track_t *t, uint16_t c)
         gp_to(152, y0, c);
         gp_to(152 + len, y0 - hh / 2 - i * hh, c);
         gp_to(SP_R, y0 - hh / 2 - i * hh, c);
-    }
-}
-/* JUNO's CHORUS: OFF one line; I, II, I+II two, three, four, wider apart */
-static void gp_chorus(const track_t *t, uint16_t c)
-{
-    int32_t n = clamp(t->p[P_E7], 0, 3), i, x;
-    for (i = n; i >= 0; i--) {
-        gp_go = 0;
-        for (x = SP_L; x <= SP_R; x += 3)
-            gp_to(x, SP_M - ((SINE[((uint32_t)(x - SP_L) * 9u + (uint32_t)(i * (40 + n * 30))) & 1023u] * 30) >> 15),
-                  i ? tint_col(0u, 1) : c);
-    }
-}
-static void op_sound(const track_t *t, const page_t *pg)
-{
-    uint32_t e = t->eng_req % NENGINES;
-    uint16_t c = tint_col(0u, 0);
-    const int16_t *p = t->p;
-    if (!is_drum(t))
-        op_names(t);
-    if (pg->fam == FAM_FLT) {
-        if (pg->id[0] == P_TFLT || is_drum(t))
-            gp_filter(127, 0, 0, -1, 0, p[P_TFLT], c);
-        else if (e == ENGI_ACID)                        /* CUT RES ENV DEC: 18 dB */
-            gp_filter(p[P_E1], p[P_E2], p[P_E3], p[P_E4], 8, 0, c);
-        else                                            /* JUNO: CUT RES ENV, 24 dB, then FILT */
-            gp_filter(p[P_E4], p[P_E5], p[P_E6], -1, 10, p[P_TFLT], c);
-    } else if (pg->graph == GR_INS) {
-        gp_insert(t, c);
-    } else if (pg->id[0] == P_VOICE) {
-        gp_voice(t, c);
-    } else if (pg->id[0] == P_E7 && pg->fam == FAM_FX) {
-        gp_chorus(t, c);
-    } else if (pg->graph == GR_FX) {
-        gp_sends(t, c);
-    } else if (pg->fam == FAM_OSC && pg->id[0] == P_E0) {
-        gp_osc(t, c);
-    } else {                                            /* OSC 2, ENV DEST, LFO DEST (from the middle), VOICE 2 */
-        gp_bars(t, pg);
     }
 }
 

@@ -26,28 +26,6 @@ _Static_assert(sizeof(DRUM_KIT_NAMES) / sizeof(DRUM_KIT_NAMES[0]) == DRUM_KITS, 
 #define DRUM_DEFAULT_KIT (DRUM_SAMPLED + 2u)   /* power-on: 606 (PHEBUS, 21 Nov 2026, Ben: "Start on 606"; gen_drumkits.py
                                                 * KITS order: 808, 909, 606) */
 static int drum_kit_none(uint32_t k) { return k >= DRUM_USR && k < DRUM_SYN; }
-static uint32_t drum_kit(void)
-{
-    uint32_t k = (uint32_t)clamp(TDRUM->p[P_E0], 0, DRUM_KITS - 1);
-    return drum_kit_none(k) ? DRUM_DEFAULT_KIT : k;
-}
-/* the kit s detents on from k (PRESETS, the KIT page's KNOB 2), past the numbers no kit has */
-static int16_t drum_kit_step(int32_t k, int32_t s)
-{
-    k = clamp(k, 0, DRUM_KITS - 1);
-    if (drum_kit_none((uint32_t)k))
-        k = DRUM_DEFAULT_KIT;
-    while (s) {
-        int32_t d = s > 0 ? 1 : -1, n = k + d;
-        while (n >= 0 && n < (int32_t)DRUM_KITS && drum_kit_none((uint32_t)n))
-            n += d;
-        if (n < 0 || n >= (int32_t)DRUM_KITS)
-            break;
-        k = n;
-        s -= d;
-    }
-    return (int16_t)k;
-}
 
 /* each sound's own sends (FX > SENDS, the selected sound's: Ben 21:45, "Remove them": the drum voice's kit-wide sends are
  * gone, an old project's folded into each sound's, project.c): reverb and delay 0..127, as a synth voice's (wave 12 kept
@@ -174,7 +152,6 @@ static uint32_t dgrid_of_white_o(uint32_t w, uint32_t o)
     w &= 15u;
     return o == DG_ROWS ? (3u - (w >> 2)) * 4u + (w & 3u) : (w & 3u) * 4u + (w >> 2);
 }
-static uint32_t dgrid_of_white(uint32_t w) { return dgrid_of_white_o(w, DG_PLAY); }
 static uint32_t lane_of_white_o(uint32_t w, uint32_t o) { return DRUM_GRID[dgrid_of_white_o(w, o)]; }
 static uint32_t lane_of_white(uint32_t w) { return lane_of_white_o(w, DG_PLAY); }
 static uint32_t dgrid_of_lane(uint32_t l)               /* the grid's place of slot l */
@@ -188,7 +165,6 @@ static uint32_t white_of_lane_o(uint32_t l, uint32_t o) { return dgrid_of_white_
 static uint32_t white_of_lane(uint32_t l) { return white_of_lane_o(l, DG_PLAY); }   /* slot l's white key, 0..15 */
 static uint32_t lane_of_mixkey(uint32_t w) { return lane_of_white_o(w, DG_MIX); }   /* the mixer: white key w's sound */
 static uint32_t key_of_white(uint32_t w);
-static uint32_t key_of_mixlane(uint32_t l) { return key_of_white(white_of_lane_o(l, DG_MIX)); }   /* the mixer: slot l's key */
 /* the sound d keys on from slot l, in SELECT's order (SELECT, CHROMATIC's -/+); wrap: round, else it stops at either end */
 static uint32_t lane_step(uint32_t l, int32_t d, int wrap)
 {
@@ -271,14 +247,6 @@ static int dt_x_plain(const dtx_t *x)                  /* all at the defaults: t
 {
     return x->cond == FC_NORM && !x->micro && !x->rrate && x->prob == DT_PROB_DEF && x->rlen == DT_RLEN_DEF && !x->rfade;
 }
-static void dt_x_tidy(void)                            /* entries with nothing in them (or for no trig) freed */
-{
-    uint32_t k;
-    for (k = 0; k < DT_NX; k++)
-        if (dpat.x[k].step != DT_FREE && (dpat.x[k].step >= NSTEP || dpat.x[k].lane >= DRUM_LANES ||
-                                          !dt_has(dpat.x[k].step, dpat.x[k].lane) || dt_x_plain(&dpat.x[k])))
-            dpat.x[k].step = DT_FREE;
-}
 static int dt_lk(uint32_t i, uint32_t l, uint32_t p)   /* a lock of sound l's parameter p on step i: its entry, -1 = none */
 {
     uint32_t k;
@@ -321,7 +289,6 @@ static uint32_t dt_lk_n(uint32_t i, uint32_t l)        /* the trig's locks */
         n += dpat.lk[k].step == i && dpat.lk[k].lane == l;
     return n;
 }
-static uint32_t dt_free_x(void) { uint32_t k, n = 0; for (k = 0; k < DT_NX; k++) n += dpat.x[k].step == DT_FREE; return n; }
 static uint32_t dt_free_lk(void) { uint32_t k, n = 0; for (k = 0; k < DT_NLK; k++) n += dpat.lk[k].step == DT_FREE; return n; }
 static void dt_set(uint32_t i, uint32_t l, uint32_t vel)   /* a trig (or its velocity), 1..127 */
 {
@@ -372,13 +339,6 @@ static int dt_copy_step(uint32_t src, uint32_t dst)
 static int dstep_has(const dstep_t *s, uint32_t l) { return (s->on[(l >> 3) & 1u] >> (l & 7u)) & 1u; }
 static uint32_t dstep_lvl(const dstep_t *s, uint32_t l) { return (s->lvl[(l >> 2) & 3u] >> ((l & 3u) * 2u)) & 3u; }
 static uint32_t dstep_rat(const dstep_t *s, uint32_t l) { return (s->rat[(l >> 2) & 3u] >> ((l & 3u) * 2u)) & 3u; }
-static void dstep_set(dstep_t *s, uint32_t l, uint32_t lvl, uint32_t rat)   /* lane on, with its level and ratchet */
-{
-    uint32_t sh = (l & 3u) * 2u, b = (l >> 2) & 3u;
-    s->on[(l >> 3) & 1u] |= (uint8_t)(1u << (l & 7u));
-    s->lvl[b] = (uint8_t)((s->lvl[b] & ~(3u << sh)) | (lvl & 3u) << sh);
-    s->rat[b] = (uint8_t)((s->rat[b] & ~(3u << sh)) | (rat & 3u) << sh);
-}
 
 /* the velocity of a level: as played (LV_NORM: vel), ghost, soft, hard */
 static uint32_t lvl_vel(uint32_t lvl, uint32_t vel)

@@ -5,10 +5,7 @@
 #ifndef FELUCCA_VERSION
 #define FELUCCA_VERSION "PHEBUS 1.0"   /* the name and version on ABOUT and in the editor's INFO */
 #endif
-static void project_save(uint32_t slot);
 static void panel_setup(void);
-static void project_load(uint32_t slot);
-static void project_erase(uint32_t slot);        /* SAVE > PROJECT > ERASE (2.6) */
 static int project_used(uint32_t slot);
 static int bank_op(uint32_t op);                 /* (the bank, project.c) 0 KEEP, 1 SWAP, 2 NEW: 0 done, else why not */
 static int bank_summary(uint32_t *npat, int32_t *bpm, char *kit);   /* (the bank) 0 empty; its patterns, tempo, kit */
@@ -17,7 +14,6 @@ static int up_load(uint32_t k);
 static int up_load_to(track_t *t, uint32_t k);
 static uint32_t up_count(void);
 static uint32_t up_nth(uint32_t n);
-static uint32_t up_rank(uint32_t slot);
 static uint32_t up_engine(uint32_t k);
 static void up_name(uint32_t k, char *b);
 static void up_slot_label(char *b, uint32_t k);
@@ -47,7 +43,6 @@ static uint8_t sync_reload;                  /* engine / preset / project / user
 #define H_FOOT 38
 
 static struct {
-    uint8_t home;
     uint8_t page;                /* index into PAGES */
     uint8_t fam_last[FAM_COUNT]; /* last page used per family */
     uint8_t bank;                /* SEQ: 16-step bank (follows the cursor) */
@@ -56,6 +51,9 @@ static struct {
     uint8_t hot_col, hot_t;      /* column whose knob was just turned (drawn white) */
     uint8_t menu;                /* 0 off, 1 list, 2 about (HOME held) */
     uint8_t menu_sig;            /* (ABOUT drawn: 2) */
+    uint8_t arp_from;            /* (29 Nov 2026) the synth's ARP page (+ 1) the drum voice was taken from to CHROMATIC: a synth
+                                  * voice selected again in CHROMATIC returns there (page_fix); the drums leaving CHROMATIC
+                                  * forget it */
     uint16_t ov_t;               /* (Ben, 28 Nov 2026, 23:03) the big overlay's start (ms | 1, low 16 bits; 0 none: ui_big.c).
                                   * (Was menu_sel, unused, and menu_sig's spare bytes) */
     uint32_t home_t0;            /* HOME press time (btn_hold) */
@@ -90,7 +88,6 @@ static struct {
     uint32_t enc_t[NE];
     /* drawn-state cache */
     char col[4][32];
-    char focus_l[8], focus_v[8], focus_u[8];   /* the touched column, shown large */
     char big_l[4][8], big_v[4][10], big_u[4][8];   /* the four columns, for the big values (2.4: pages without a graph) */
     uint16_t big_c[4];
     uint32_t graph_sig, head_sig, foot_sig, col_sig, frame;
@@ -197,8 +194,8 @@ static void __attribute__((noinline)) work_say(const char *a, const char *b, uin
 static void page_entered(void)
 {
     const page_t *pg = cur_page();
-    song.seq_mode = !ui.home && pg->fam == FAM_SEQ;
-    if (!ui.home && pg->fam == FAM_GLO && pg->id[0] == G_CH1 && song.g[G_ROUTE]) {   /* (2.6) GLO > MIDI while MIDI 2 >
+    song.seq_mode = pg->fam == FAM_SEQ;
+    if (pg->fam == FAM_GLO && pg->id[0] == G_CH1 && song.g[G_ROUTE]) {   /* (2.6) GLO > MIDI while MIDI 2 >
                                                                                    * IN sets a channel aside */
         if (song.g[G_ROUTE] == 1)
             ui_message("IN = CLOCK: NO NOTES");
@@ -224,6 +221,8 @@ static void midi_chan_fix(void)
     uint32_t k, j;
     for (k = 0; k < 4u; k++) {
         int32_t v = song.g[ID[k]], dir, owner = -1;
+        if (was[k] > 0 && v != was[k])
+            keys_midi_end(k, (uint32_t)was[k] - 1u);   /* (29 Nov 2026: the keys held, their notes end where they went) */
         if (was[k] < 0 || v == was[k] || !v) {
             was[k] = (int16_t)v;
             continue;
@@ -510,7 +509,7 @@ static void note_name(char *b, uint32_t n)
 /* the sound chain (params.c, fam_stage): OSC > FILTER > ENV > FX > MOD, the pages the selected voice has, in order */
 static int on_chain(void)
 {
-    return !ui.home && fam_stage(cur_page()->fam) >= 0;
+    return fam_stage(cur_page()->fam) >= 0;
 }
 static uint32_t stage_page(uint32_t st, uint32_t k)     /* stage st's k-th page shown, NPAGES = none */
 {
@@ -524,24 +523,16 @@ static void page_go(uint32_t i)
 {
     ui.page = (uint8_t)i;
     ui.fam_last[PAGES[i].fam] = ui.page;
-    ui.home = 0;
-    ui.kits_from = 0;
+    ui.kits_from = ui.arp_from = 0;
     page_entered();
 }
 static void dpg_go(uint32_t pg, uint32_t half);           /* (ui_drum.c) */
+static int on_drum_page(void);                          /* (ui_studio.c) */
+static void nav_go(uint32_t c, uint32_t k);             /* (ui_nav.c) */
 static void drum_screen_open(void);
 #define DPG_FX 5u                                       /* (ui_drum.c: the drum screen's FX tab) */
 static int dpg_snd(void);                               /* (ui_drum.c: a page of the selected sound, its SENDS too) */
 static int dpg_bus(void);                               /* (ui_drum.c: a kit's or the whole mix's page on the drum screen) */
-/* a family's first page (wave 9: the buttons step through categories, ui_nav.c; this only opens a family where no button is
- * involved: the tests, a page the voice lost) */
-static void open_family(uint32_t fam)
-{
-    ui.page = (uint8_t)page_first(fam);
-    ui.fam_last[fam] = ui.page;
-    ui.home = 0;
-    page_entered();
-}
 
 /* the page shown is one the selected track has: after a track or engine change, from the previous page of the
  * family that it has (a hidden page is never the first one), once a frame. On the chain: the page of the same name
@@ -551,8 +542,17 @@ static void page_fix(void)
 {
     uint32_t i = ui.page, fam = PAGES[i].fam, k;
     int32_t st = fam_stage(fam), d;
-    if (ui.home)
+    if (is_drum(TSEL) && drum_keys != DK_CHROM)
+        ui.arp_from = 0;
+    if (ui.arp_from && !is_drum(TSEL) && on_drum_page()) {   /* a synth voice again from the CHROMATIC its ARP led to: ARP */
+        page_go(ui.arp_from - 1u);
         return;
+    }
+    if (is_drum(TSEL) && fam == FAM_ARP) {             /* (29 Nov 2026) the drum voice on ARP or ARP 2: the drums' ARP, CHROMATIC */
+        nav_go(CT_CHROM, 0);
+        ui.arp_from = (uint8_t)(i + 1u);
+        return;
+    }
     if (ui.kits_from && !is_drum(TSEL) && PAGES[i].cat == CT_KITS) {   /* (Ben, 26 Nov 2026, "Back to PRESETS on the
                                                          * synth") a synth voice again on the KITS the drums were taken to:
                                                          * the PRESETS or USER it was on */
@@ -603,12 +603,7 @@ static void page_fix(void)
 
 static void go_home(void)
 {
-#if FELUCCA_ARRANGER
-    ui.home = 0;
     ui.page = (uint8_t)page_first(FAM_TRK);
-#else
-    ui.home = 1;
-#endif
     ui.entry_open = 0;
     ui.hot_t = 0;
     song.seq_mode = 0;
@@ -623,9 +618,7 @@ static void go_home(void)
  * JUNO: plain saws, dry (trk_def_sound) */
 static const uint8_t TRK_DEF[NPART][2] = {{ENGI_JUNO, JUNO_INIT}, {ENGI_ACID, ACID_INIT}, {ENGI_JUNO, JUNO_INIT}};
 #define PAT_LEN_DEF 64u                                  /* (28 Nov 2026) a new pattern: 4 bars on every voice and the lane */
-static uint32_t trk_def_engine(uint32_t i) { return i < NPART ? TRK_DEF[i][0] : 0u; }
 
-static int seq_is_empty(const track_t *t) { return track_empty(t); }
 
 static void track_defaults_steps(track_t *t) { steps_clear(t); }
 
@@ -844,8 +837,9 @@ static void bank_resolve(void)
 }
 /* BANK entry i in track t's list: its engine allowed there, and (Ben, 26 Nov 2026, first install: "Droplets, particle, robot,
  * speech, KS harp, KS Guitar, DX bank" silent) a PLAITS sound whose model fits the track's arena: on the device voices 1 and
- * 2 have the smaller arena (engines.c PHEBUS_ARENA_T12), and 6-OP A B C, STRING, SPEECH and PARTICLE play on voice 3 only.
- * Their sounds are left out of voices 1 and 2's lists (the Types stay, the OSC page says NOT ON THIS VOICE) */
+ * 2 have the smaller arena (engines.c PHEBUS_ARENA_T12), and STRING plays on voice 3 only. Its sounds are left out of voices 1
+ * and 2's lists (the Type stays, the OSC page says NOT ON THIS VOICE). The models no longer built (6-OP A B C, SPEECH,
+ * PARTICLE) fit no voice: their sounds are in no list */
 static int bank_ok(const track_t *t, uint32_t i)
 {
     uint32_t m;
@@ -913,8 +907,6 @@ static uint32_t preset_at_of(const track_t *t, uint32_t n, uint32_t *k)
     return BANK[x].e;
 }
 static uint32_t preset_at(uint32_t n, uint32_t *k) { return preset_at_of(TSEL, n, k); }
-static uint32_t preset_list_idx(uint32_t n) { uint32_t x = pl_entry(TSEL, n); return x < NBANK ? x : NBANK; }
-static const char *preset_kind(uint32_t n) { uint32_t x = preset_list_idx(n); return x < NBANK ? BANK_KIND[BANK[x].kind] : "USER"; }
 
 /* list index n into track t (2.6: MIDI Program Change, any track); 0 done, 1 no such sound */
 static int preset_go_to(track_t *t, uint32_t n)
@@ -976,26 +968,6 @@ static void preset_go(uint32_t n)                    /* load list index n into t
         select_engine(e);
     apply_preset(k);
     ui.force = 1;
-}
-
-/* HOME: what KNOB k edits: the engine's four main parameters; on the drum track
- * LEVEL and REV (GLO > DRUMS), PAN and LEN */
-static const param_desc_t *home_param(uint32_t k, int16_t **vp)
-{
-    static const uint8_t DRUM_HOME[4][2] = {{1, G_DRLVL}, {1, G_DRREV}, {0, P_PAN}, {0, P_SLEN}};
-    uint32_t id;
-    if (is_drum(TSEL)) {
-        id = DRUM_HOME[k & 3u][1];
-        if (DRUM_HOME[k & 3u][0]) {
-            *vp = &song.g[id];
-            return &GP[id];
-        }
-        *vp = &TSEL->p[id];
-        return &TP[id];
-    }
-    id = ENGINES[TSEL->eng_req % NENGINES]->macro[k & 3u];
-    *vp = &TSEL->p[id];
-    return track_desc(TSEL, id);
 }
 
 /* select track i (ALGORITHM, MIDI): its sound, pages and pattern from now on */

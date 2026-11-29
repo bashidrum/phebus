@@ -573,14 +573,18 @@ static uint32_t snd_pic_sig(const dslot_t *sl)
 /* (28 Nov 2026) the page tiles drawn, black keys 1 to 4 live (ui_grid.c sg_page_pick): the GRID's steps on the keys (not the
  * STUTTER lane, STEP REC, SEQ > A-D's patterns); on the drum screen also not CHROMATIC or MUTE, the FX tab's kit pages, the
  * sound list (gone: the big list covers the screen), or with a step held (the line they share then says the step's locks) */
-static int sg_pages_live(void)
+static int sg_pages_on(uint32_t held)                   /* (held: the drum screen's step held, as it counts) */
 {
     if (!kb_grid || stl_shown() || sr_on || !on_drum_page())
         return 0;
     if (song.sel != TRK_DRUM)
         return syn_tab || syn_hcur() != TH_AD || sg_held;
-    return drum_keys == DK_PLAY && (drum_pg || dpg_half() != TH_AD) && !dpg_bus() && !sg_held;
+    return drum_keys == DK_PLAY && (drum_pg || dpg_half() != TH_AD) && !dpg_bus() && !held;
 }
+static int sg_pages_live(void) { return sg_pages_on(sg_held); }
+/* the page tiles' lights (ui_lights.c page_n): as drawn, and on the drum screen through a step key's tap too (Ben, 26 Nov 2026,
+ * 19:40, picker "Only after 0.4 s held": a tap changes only that key's light), until the step's hints show (ui.step_vis) */
+static int sg_pages_lit(void) { return sg_pages_on(ui.step_vis & 1u ? sg_held : 0u); }
 static void drum_page_tiles(void)                      /* (band 2, its first line's right end: four tiles, 20 x 12) */
 {
     uint32_t j, len = trk_len(TDRUM), pages = sg_npages(TDRUM);

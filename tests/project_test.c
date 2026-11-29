@@ -1,25 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
-/* Host test of the project formats (firmware/src/project.c, -DPROJ_HOST part). Format 8 ("FUN8", PHEBUS wave 2: the
- * drum trigs) is written: its round trip, its checks, and format 7 converted into it are at the end. Before them, every
- * older format into format 7 (the chain format 8 reads them through). Format 5 ("FUN5",
- * SLOOP 2.4: format 4 + per-step nudges, parameter locks and fill conditions); format 4 ("FUN4", SLOOP 2.0:
- * 10-byte steps with levels and ratchets, the drum track's 16 lanes, P_CHORD), format 3 ("FUN3", SLOOP
- * 1.x), format 2 ("FUN2", 53 parameters per track) and format 1 ("FUN1"), built byte for byte as the
- * firmware stored them, convert: every old value at its parameter, the parameters added since at their
- * defaults, the swings onto the MPC scale (x 0.8), synth steps as they were, the drum track's notes onto
- * its lanes (accent: hard), globals, selection, the engine bytes (kept; the drum track's 0), no nudge, no
- * lock, no fill condition; damaged ones are refused. Run by tests/run_tests.sh (needs build/gen). */
+/* Host test of the project formats (firmware/src/project.c, -DPROJ_HOST part). Format 8 ("FUN8": the drum trigs) is
+ * written: its round trip, its checks, and format 7 ("FUN7") converted into it. Format 7 is read as stored (and real
+ * format 7 files saved by the simulator load); the older formats 1 to 6 are no longer read: refused. Run by
+ * tests/run_tests.sh (needs build/gen). */
 #define main hostsim_main
 #include <stddef.h>
 #include "hostsim.c"
 #undef main
 #define PROJ_HOST 1
-static uint32_t trk_def_engine(uint32_t i)       /* ui.c TRK_DEF: ANALOG, DIGITAL, LOFI */
-{
-    static const uint8_t E[NPART] = {0, 1, 3};
-    return i < NPART ? E[i] : 0u;
-}
 #include "../firmware/src/project.c"
 #define ST_BIG_MAX_HOST (2u * 4096u - 256u)              /* (storage.c ST_BIG_MAX) */
 static project_t q2v8_tmp;
@@ -31,277 +20,67 @@ static int check(const char *what, int ok)
     return ok ? 0 : 1;
 }
 
-/* the value parameter k (old id) of track t had in the old project */
-static int16_t oldv(uint32_t t, uint32_t k) { return (int16_t)(t * 100u + k * 3u + 1u); }
-
-static const uint8_t OLD_ENG[NTRK] = {7, 0, 6, 8};   /* WHEEL, ANALOG, TRIO; the drum track: 8 (none) */
-static void fill_old_steps(step8_t *st, uint32_t t)
+/* format 7's writers (the firmware only reads format 7 now) */
+static void pt_set(proj_trk_t *t, uint32_t id, int32_t v)
 {
-    uint32_t k;
-    for (k = 0; k < NSTEP; k++) {
-        step8_t *s = &st[k];
-        s->note[0] = (uint8_t)(36u + (k + t) % 40u);
-        s->note[1] = (uint8_t)(38u + k % 5u);
-        s->n = (uint8_t)(k % 3u);
-        s->time = (uint8_t)(k % 3u);
-        s->flags = (uint8_t)(k & 3u);
-        s->vel = (uint8_t)(64u + t);
-    }
+    if (id < PROJ_NC6)
+        t->p[id] = (int16_t)v;
+    else if (id < P_E0)
+        t->x[id - PROJ_NC6] = (uint8_t)clamp(v, 0, 255);
+    else
+        t->e[(id - P_E0) & 7u] = (int16_t)v;
 }
-static void fill_v2_track(proj_trk_v2_t *d, uint32_t t)
+static void pt_set_mf(proj_trk_t *t, uint32_t i, int32_t micro, uint32_t fill)
 {
-    uint32_t k;
-    for (k = 0; k < PROJ_NP_V2; k++)
-        d->p[k] = oldv(t, k);
-    d->engine = OLD_ENG[t];
-    d->preset = (uint8_t)(t + 5u);
-    fill_old_steps(d->step, t);
+    t->mf[i] = (uint8_t)(((uint32_t)micro & 63u) | (fill & 3u) << 6);
 }
-static void fill_v3_track(proj_trk_v3_t *d, uint32_t t)
+static void dstep_set(dstep_t *s, uint32_t l, uint32_t lvl, uint32_t rat)   /* lane on, with its level and ratchet */
 {
-    uint32_t k;
-    for (k = 0; k < PROJ_NP_V3; k++)
-        d->p[k] = oldv(t, k);
-    d->p[P_SSWING] = 50;                           /* (swings: within 0..100) */
-    d->p[P_ASWING] = 100;
-    d->engine = OLD_ENG[t];
-    d->preset = (uint8_t)(t + 5u);
-    fill_old_steps(d->step, t);
-}
-
-/* the steps of a converted track against the old ones: synth as they were, drums onto lanes */
-static int steps_ok(const proj_trk_t *n, const step8_t *o, int drum)
-{
-    uint32_t k, i;
-    for (k = 0; k < NSTEP; k++) {
-        if (drum) {
-            const dstep_t *d = &n->dstep[k];
-            uint32_t want = 0;
-            if (o[k].time == ST_NOTE)
-                for (i = 0; i < o[k].n; i++)
-                    want |= 1u << lane_of_note(o[k].note[i]);
-            if (dstep_mask(d) != want)
-                return 0;
-            for (i = 0; i < DRUM_LANES; i++)
-                if ((want >> i) & 1u && dstep_lvl(d, i) != ((o[k].flags & SF_ACCENT) ? LV_HARD : vel_lvl(o[k].vel)))
-                    return 0;
-        } else {
-            const step_t *s = &n->step[k];
-            if (memcmp(s->note, o[k].note, 4) || s->n != o[k].n || s->time != o[k].time || s->flags != o[k].flags ||
-                s->vel != o[k].vel || s->lvl || s->rat)
-                return 0;
-        }
-    }
-    return 1;
-}
-
-/* track t converted from format 2 / 1 has the old values where they belong */
-static int track_ok_v2(const proj_trk_t *n, const proj_trk_v2_t *o, uint32_t t)
-{
-    uint32_t k;
-    int ok = (t == TRK_DRUM ? n->engine == 0 && n->preset == 0 : n->engine == o->engine && n->preset == o->preset) &&
-             steps_ok(n, o->step, t == TRK_DRUM);
-    for (k = 0; k <= P_DETUNE; k++)
-        if (k != P_SSWING && k != P_ASWING)
-            ok &= n->p[k] == oldv(t, k);
-    ok &= n->p[P_SLCR] == 0 && n->p[P_SLPAT] == TP[P_SLPAT].def && n->p[P_SLRATE] == TP[P_SLRATE].def &&
-          n->p[P_SLDEPTH] == TP[P_SLDEPTH].def && n->p[P_CHORD] == 0;
-    for (k = 0; k < 8u; k++)
-        ok &= pt_get(n, P_E0 + k) == oldv(t, 45u + k);
-    for (k = P_ITYPE; k < P_E0; k++)
-        ok &= pt_get(n, k) == TP[k].def;
-    return ok;
+    uint32_t sh = (l & 3u) * 2u, b = (l >> 2) & 3u;
+    s->on[(l >> 3) & 1u] |= (uint8_t)(1u << (l & 7u));
+    s->lvl[b] = (uint8_t)((s->lvl[b] & ~(3u << sh)) | (lvl & 3u) << sh);
+    s->rat[b] = (uint8_t)((s->rat[b] & ~(3u << sh)) | (rat & 3u) << sh);
 }
 
 int main(void)
 {
-    static project_v3_t v3;
-    static project_v2_t v2;
-    static project_v1_t v1;
-    static project_v4_t v4;
     static project_v7_t q, q2;
-    static project_v5_t v5;
     static union {
-        project_v7_t v6;
-        project_v5_t v5;
-        project_v4_t v4;
-        project_v3_t v3;
-        project_v2_t v2;
-        project_v1_t v1;
+        project_v7_t v7;
+        uint8_t b[3840];
     } buf;
     uint32_t i, t;
     int bad = 0, ok;
 
-    bad += check("layout: P_CHORD, P_TFLT, P_STRUM, P_VLEAD, then the ten of 2.6 just before P_E0 (63), P_COUNT_V8 = format 5's + 10; wave 4's after P_E7",
+    bad += check("layout: P_CHORD, P_TFLT, P_STRUM, P_VLEAD, then the ten of 2.6 just before P_E0 (63), P_COUNT_V8 = 71; wave 4's after P_E7",
                  P_CHORD + 1 == P_TFLT && P_TFLT + 1 == P_STRUM && P_STRUM + 1 == P_VLEAD && P_VLEAD + 1 == P_ITYPE &&
-                 P_LPOL + 1 == P_E0 && P_E0 == 63 && P_COUNT_V8 == PROJ_NP_V5 + 10u && P_FCUT == P_E7 + 1 && P_COUNT <= PROJ_NP && PROJ_NP_V5 == PROJ_NP_V4 + 3u &&
-                 PROJ_NP_V4 == PROJ_NP_V3 + 1u && P_SLDEPTH + 1 == P_CHORD);
+                 P_LPOL + 1 == P_E0 && P_E0 == 63 && P_COUNT_V8 == 71 && P_FCUT == P_E7 + 1 && P_COUNT <= PROJ_NP &&
+                 P_SLDEPTH + 1 == P_CHORD);
     bad += check("format 7 as stored: 3840 bytes; format 8: a core 5744, a whole project 6768 (a big flash object: 7936)",
                  sizeof(project_v7_t) == 3840u && sizeof(proj_core_t) == 5744u && sizeof(project_t) == 6768u &&
                  sizeof(project_t) <= ST_BIG_MAX_HOST);
     {   /* every 2.6 parameter's range fits its byte */
         uint32_t k, fits = 1;
         for (k = P_ITYPE; k < P_E0; k++) fits &= TP[k].min >= 0 && TP[k].max <= 255;
-        bad += check("format 6: the 2.6 parameters fit a byte each (0..255)", fits);
+        bad += check("format 7: the 2.6 parameters fit a byte each (0..255)", fits);
     }
 
-    /* format 3 (SLOOP 1.x) */
-    memset(&v3, 0, sizeof v3);
-    v3.magic = PROJ_MAGIC_V3;
-    v3.size = sizeof v3;
-    for (i = 0; i < PROJ_NG_V3; i++)
-        v3.g[i] = (int16_t)(300 + i);
-    v3.g[G_SWING] = 50;
-    v3.sel = 3;
-    for (t = 0; t < NTRK; t++)
-        fill_v3_track(&v3.t[t], t);
-    v3.sum = proj_hash(&v3, sizeof v3 - 4u);
-    memcpy(&buf, &v3, sizeof v3);
-    ok = proj_import_v7(&q, &buf, (int)sizeof v3);
-    bad += check("FUN3 -> FUN7: converted, valid format 6 slot", ok && proj_ok_v7(&q) && q.magic == PROJ_MAGIC_V7);
-    ok = q.sel == 3 && q.g[G_SWING] == 40;
-    for (i = 0; i < PROJ_NG_V3; i++)
-        ok &= i == G_SWING || q.g[i] == (int16_t)(300 + i);
-    for (i = PROJ_NG_V3; i < PROJ_NG; i++)
-        ok &= q.g[i] == GP[i].def;
-    ok &= q.drdly == 0;
-    bad += check("FUN3 -> FUN7: globals (swing 50 -> 40: the MPC scale), the new ones default", ok);
-    ok = 1;
+    /* a plain format 7 project: every parameter at its default, no step, every lock free */
+    memset(&q, 0, sizeof q);
+    q.magic = PROJ_MAGIC_V7, q.size = sizeof q;
+    for (i = 0; i < PROJ_NG; i++)
+        q.g[i] = GP[i].def;
+    q.sel = 1;
     for (t = 0; t < NTRK; t++) {
-        const proj_trk_t *n = &q.t[t];
         uint32_t k;
-        ok &= (t == TRK_DRUM ? n->engine == 0 : n->engine == OLD_ENG[t]) && steps_ok(n, v3.t[t].step, t == TRK_DRUM);
-        for (k = 0; k < PROJ_NP_V3 - 8u; k++)
-            if (k != P_SSWING && k != P_ASWING)
-                ok &= n->p[k] == oldv(t, k);
-        ok &= n->p[P_SSWING] == 40 && n->p[P_ASWING] == 80 && n->p[P_CHORD] == 0;
-        for (k = 0; k < 8u; k++)
-            ok &= pt_get(n, P_E0 + k) == oldv(t, PROJ_NP_V3 - 8u + k);
+        for (k = 0; k < P_COUNT_V8; k++)
+            pt_set(&q.t[t], k, k >= P_E0 ? 0 : TP[k].def);
         for (k = 0; k < NLOCK; k++)
-            ok &= n->lock[k].step == LOCK_FREE;
-        for (k = 0; k < NSTEP; k++)
-            ok &= n->mf[k] == 0;
-        for (k = P_ITYPE; k < P_E0; k++)
-            ok &= pt_get(n, k) == TP[k].def;
+            q.t[t].lock[k].step = LOCK_FREE;
+        for (k = 0; k < NSTEP && t != TRK_DRUM; k++)
+            q.t[t].step[k].time = ST_REST;
+        q.t[t].engine = t != TRK_DRUM ? ENGI_JUNO : 0;
     }
-    bad += check("FUN3 -> FUN7: parameters (P_E0.. moved), steps, drum notes -> lanes, no lock, no fill", ok);
-
-    /* format 2, as written before the SLICER */
-    memset(&v2, 0, sizeof v2);
-    v2.magic = PROJ_MAGIC_V2;
-    v2.size = sizeof v2;
-    for (i = 0; i < PROJ_NG_V2; i++)
-        v2.g[i] = (int16_t)(500 + i);
-    v2.sel = 2;
-    for (t = 0; t < NTRK; t++)
-        fill_v2_track(&v2.t[t], t);
-    v2.sum = proj_hash(&v2, sizeof v2 - 4u);
-    bad += check("FUN2 image is 2552 bytes (as stored)", sizeof v2 == 2552u);
-    memcpy(&buf, &v2, sizeof v2);
-    ok = proj_import_v7(&q, &buf, (int)sizeof v2);
-    bad += check("FUN2 -> FUN7: converted, valid format 6 slot", ok && proj_ok_v7(&q) && q.magic == PROJ_MAGIC_V7);
-    ok = q.sel == 2;
-    for (i = 0; i < PROJ_NG_V2; i++)
-        ok &= i == G_SWING || q.g[i] == (int16_t)(500 + i);
-    bad += check("FUN2 -> FUN7: globals and selected track", ok);
-    ok = 1;
-    for (t = 0; t < NTRK; t++)
-        ok &= track_ok_v2(&q.t[t], &v2.t[t], t);
-    bad += check("FUN2 -> FUN7: every parameter mapped, SLICER OFF, CHORD OFF (4 tracks)", ok);
-    bad += check("FUN2 -> FUN7: engine bytes kept (old WHEEL 7, ANALOG 0, TRIO 6), drum 0",
-                 q.t[0].engine == 7 && q.t[1].engine == 0 && q.t[2].engine == 6 && q.t[3].engine == 0);
-    {   /* (2026-10-19: those engines are gone: each track its own) */
-        static project_t q8;
-        proj_from_v7(&q8, &q);
-        proj_apply(&q8.c, 1);
-    }
-    bad += check("FUN2 applied: a gone engine -> the track's own (ACID, ELEMENTS, PLAITS)",
-                 trk[0].eng_req == ENGI_ACID && trk[1].eng_req == ENGI_ELEM && trk[2].eng_req == ENGI_PRISM);
-
-    /* a FUN4 image (SLOOP 2.0 .. 2.3, as stored) -> FUN5: the same, zero nudges, every lock free */
-    memset(&v4, 0, sizeof v4);
-    v4.magic = PROJ_MAGIC_V4;
-    v4.size = sizeof v4;
-    memcpy(v4.g, q.g, sizeof v4.g);
-    v4.sel = 1;
-    for (t = 0; t < NTRK; t++) {
-        for (i = 0; i < PROJ_NP_V4; i++)               /* (format 4's ids: P_E0 was P_TFLT) */
-            v4.t[t].p[i] = i < P_TFLT ? q.t[t].p[i] : pt_get(&q.t[t], P_E0 + i - P_TFLT);
-        v4.t[t].engine = q.t[t].engine;
-        v4.t[t].preset = q.t[t].preset;
-        memcpy(v4.t[t].step, q.t[t].step, sizeof v4.t[t].step);
-    }
-    v4.t[1].engine = 8;
-    v4.t[0].step[3].lvl = 0x9C;
-    v4.t[0].step[3].rat = 0x27;
-    dstep_set(&v4.t[TRK_DRUM].dstep[5], 13, LV_GHOST, 2);
-    v4.sum = proj_hash(&v4, sizeof v4 - 4u);
-    bad += check("FUN4 image is 3112 bytes (as stored)", sizeof v4 == 3112u);
-    memcpy(&buf, &v4, sizeof v4);
-    ok = proj_import_v7(&q2, &buf, (int)sizeof v4) && proj_ok_v7(&q2) && q2.magic == PROJ_MAGIC_V7 && q2.sel == 1 && q2.t[1].engine == 8 &&
-         q2.t[0].step[3].lvl == 0x9C && q2.t[0].step[3].rat == 0x27 && dstep_lvl(&q2.t[TRK_DRUM].dstep[5], 13) == LV_GHOST &&
-         dstep_rat(&q2.t[TRK_DRUM].dstep[5], 13) == 2u && !memcmp(q2.g, v4.g, sizeof q2.g);
-    for (t = 0; t < NTRK; t++) {
-        ok &= !memcmp(q2.t[t].p, v4.t[t].p, P_TFLT * 2u) && !memcmp(q2.t[t].e, v4.t[t].p + P_TFLT, 16u) &&
-              q2.t[t].p[P_TFLT] == 0 && q2.t[t].p[P_STRUM] == 0 && q2.t[t].p[P_VLEAD] == 0 &&
-              !memcmp(q2.t[t].step, v4.t[t].step, sizeof q2.t[t].step);
-        for (i = 0; i < NLOCK; i++)
-            ok &= q2.t[t].lock[i].step == LOCK_FREE;
-        for (i = 0; i < NSTEP; i++)
-            ok &= q2.t[t].mf[i] == 0;
-        for (i = P_ITYPE; i < P_E0; i++)
-            ok &= pt_get(&q2.t[t], i) == TP[i].def;
-    }
-    bad += check("FUN4 -> FUN7: as stored (levels, ratchets, lanes, engine 8; P_E0.. moved, FILTER off), zero nudges, locks free, no fill condition", ok);
-    v4.t[2].step[1].vel ^= 1u;
-    memcpy(&buf, &v4, sizeof v4);
-    bad += check("FUN4 with a bad checksum: refused", !proj_import_v7(&q2, &buf, (int)sizeof v4));
-    v4.t[2].step[1].vel ^= 1u;
-
-    /* a FUN5 image (SLOOP 2.4 .. 2.5, as stored) -> FUN6: by id, the 2.6 ten at their defaults, the nudges and
-     * conditions into a byte a step, a lock on P_E0.. moved with it (format 5's 53.. -> 63..) */
-    memset(&v5, 0, sizeof v5);
-    v5.magic = PROJ_MAGIC_V5;
-    v5.size = sizeof v5;
-    memcpy(v5.g, q.g, sizeof v5.g);
-    v5.sel = 2;
-    v5.drdly = 55;
-    for (t = 0; t < NTRK; t++) {
-        for (i = 0; i < PROJ_NP_V5; i++)
-            v5.t[t].p[i] = i < PROJ_NP_V5 - 8u ? (int16_t)(t * 10 + i) : (int16_t)(100 + t * 10 + i);
-        v5.t[t].engine = (uint8_t)t;
-        v5.t[t].preset = (uint8_t)(3 + t);
-        memcpy(v5.t[t].step, q.t[t].step, sizeof v5.t[t].step);
-        for (i = 0; i < NLOCK; i++)
-            v5.t[t].lock[i].step = LOCK_FREE;
-    }
-    v5.t[0].micro[3] = -32, v5.t[0].micro[4] = 31, v5.t[TRK_DRUM].micro[9] = -7;
-    v5.t[0].fill[0] = 0x09;                        /* steps 1 and 2: FILL ONLY, NO FILL */
-    v5.t[TRK_DRUM].fill[15] = 0x40;                /* step 64: FILL ONLY */
-    v5.t[1].lock[0].step = 3, v5.t[1].lock[0].param = 53 + 1, v5.t[1].lock[0].val = 9;   /* format 5's P_E1 */
-    v5.t[1].lock[1].step = 4, v5.t[1].lock[1].param = P_DIST, v5.t[1].lock[1].val = 100;
-    v5.sum = proj_hash(&v5, sizeof v5 - 4u);
-    memcpy(&buf, &v5, sizeof v5);
-    ok = proj_import_v7(&q2, &buf, (int)sizeof v5) && proj_ok_v7(&q2) && q2.magic == PROJ_MAGIC_V7 && q2.sel == 2 && q2.drdly == 55 &&
-         !memcmp(q2.g, v5.g, sizeof q2.g);
-    for (t = 0; t < NTRK; t++) {
-        for (i = 0; i < PROJ_NP_V5 - 8u; i++)
-            ok &= pt_get(&q2.t[t], i) == (int16_t)(t * 10 + i);
-        for (i = 0; i < 8u; i++)
-            ok &= pt_get(&q2.t[t], P_E0 + i) == (int16_t)(100 + t * 10 + PROJ_NP_V5 - 8u + i);
-        for (i = P_ITYPE; i < P_E0; i++)
-            ok &= pt_get(&q2.t[t], i) == TP[i].def;
-        ok &= q2.t[t].engine == t && q2.t[t].preset == 3 + t && !memcmp(q2.t[t].step, v5.t[t].step, sizeof v5.t[t].step);
-    }
-    ok &= pt_micro(&q2.t[0], 3) == -32 && pt_micro(&q2.t[0], 4) == 31 && pt_micro(&q2.t[TRK_DRUM], 9) == -7 &&
-          pt_micro(&q2.t[0], 5) == 0 && pt_fill(&q2.t[0], 0) == FC_FILL && pt_fill(&q2.t[0], 1) == FC_NOFILL &&
-          pt_fill(&q2.t[0], 2) == FC_NORM && pt_fill(&q2.t[TRK_DRUM], 63) == FC_FILL &&
-          q2.t[1].lock[0].param == P_E1 && q2.t[1].lock[0].val == 9 && q2.t[1].lock[1].param == P_DIST &&
-          q2.t[1].lock[2].step == LOCK_FREE;
-    bad += check("FUN5 -> FUN7: by id, the 2.6 parameters default, nudges and conditions kept, a lock on E2 moved with it", ok);
-    v5.t[3].micro[0] ^= 1;
-    memcpy(&buf, &v5, sizeof v5);
-    bad += check("FUN5 with a bad checksum: refused", !proj_import_v7(&q2, &buf, (int)sizeof v5));
 
     /* a FUN6 round trip: stored as is (nudges, locks, the 2.6 parameters, an engine added since: 8) */
     q.t[1].engine = 8;
@@ -326,53 +105,21 @@ int main(void)
                  pt_get(&q2.t[1], P_ITYPE) == 4 && pt_get(&q2.t[1], P_IMIX) == 90 && pt_get(&q2.t[TRK_DRUM], P_ITYPE) == 2 &&
                  pt_get(&q2.t[0], P_LSYNC) == 5 && pt_get(&q2.t[0], P_ESYNC) == 1 && pt_get(&q2.t[0], P_FTYPE) == 2);
 
-    {   /* a FUN6 image (SLOOP 2.6, as stored: format 7 without the CLOUD's bytes) -> FUN7: as it was, the cloud unset */
-        static project_v6_t v6;
-        memcpy(&v6, &q, __builtin_offsetof(project_v6_t, sum));
-        v6.magic = PROJ_MAGIC_V6;
-        v6.size = sizeof v6;
-        v6.sum = proj_hash(&v6, sizeof v6 - 4u);
-        memcpy(&buf, &v6, sizeof v6);
-        ok = proj_import_v7(&q2, &buf, (int)sizeof v6) && proj_ok_v7(&q2) && q2.magic == PROJ_MAGIC_V7 && q2.t[1].engine == 8 &&
-             !memcmp(q2.t, q.t, sizeof q.t) && !memcmp(q2.g, q.g, sizeof q.g) && q2.sel == q.sel && !(q2.cloud[6] & 0x80u);
-        bad += check("FUN6 -> FUN7: every track and global as stored, the CLOUD's bytes unset", ok);
-        v6.t[2].mf[5] ^= 1;
-        memcpy(&buf, &v6, sizeof v6);
-        bad += check("FUN6 with a bad checksum: refused", !proj_import_v7(&q2, &buf, (int)sizeof v6));
+    /* damaged; the formats before 7 are no longer read (a "FUN6" image, 3816 bytes, its sum good: refused) */
+    q2 = q;
+    q2.t[2].mf[5] ^= 1;
+    memcpy(&buf, &q2, sizeof q2);
+    bad += check("FUN7 with a bad checksum: refused", !proj_import_v7(&q2, &buf, (int)sizeof q));
+    memcpy(&buf, &q, sizeof q);
+    bad += check("FUN7 with a wrong length: refused", !proj_import_v7(&q2, &buf, (int)sizeof q - 2));
+    memcpy(&buf, &q, 3812u);
+    buf.v7.magic = 0x46554E36u;                        /* "FUN6" */
+    buf.v7.size = 3816u;
+    {
+        uint32_t s6 = proj_hash(&buf, 3812u);
+        memcpy(buf.b + 3812u, &s6, 4u);
     }
-
-    /* damaged / wrong size */
-    v2.t[1].p[3]++;
-    memcpy(&buf, &v2, sizeof v2);
-    bad += check("FUN2 with a bad checksum: refused", !proj_import_v7(&q2, &buf, (int)sizeof v2));
-    v2.t[1].p[3]--;
-    memcpy(&buf, &v2, sizeof v2);
-    bad += check("FUN2 with a wrong length: refused", !proj_import_v7(&q2, &buf, (int)sizeof v2 - 2));
-    memcpy(&buf, &q, sizeof q);
-    buf.v4.magic = PROJ_MAGIC_V3;
-    bad += check("FUN6 size with a FUN3 magic: refused", !proj_import_v7(&q2, &buf, (int)sizeof q));
-    memcpy(&buf, &q, sizeof q);
-    buf.v6.magic = PROJ_MAGIC_V5;
-    bad += check("FUN6 size with a FUN5 magic: refused", !proj_import_v7(&q2, &buf, (int)sizeof q));
-    memcpy(&buf, &v3, sizeof v3);
-    buf.v3.t[2].step[7].vel ^= 1u;
-    bad += check("FUN3 with a bad checksum: refused", !proj_import_v7(&q2, &buf, (int)sizeof v3));
-
-    /* format 1: one instrument -> track 1, the others their defaults */
-    memset(&v1, 0, sizeof v1);
-    v1.magic = PROJ_MAGIC_V1;
-    v1.size = sizeof v1;
-    for (i = 0; i < PROJ_NG_V2; i++)
-        v1.g[i] = (int16_t)(700 + i);
-    fill_v2_track(&v1.t, 0);
-    v1.sum = proj_hash(&v1, sizeof v1 - 4u);
-    memcpy(&buf, &v1, sizeof v1);
-    ok = proj_import_v7(&q, &buf, (int)sizeof v1) && proj_ok_v7(&q) && track_ok_v2(&q.t[0], &v1.t, 0) && q.g[5] == 705;
-    for (t = 1; t < NTRK; t++)
-        ok &= q.t[t].preset == 0xFF && q.t[t].p[P_SLCR] == 0 && q.t[t].p[P_LEVEL] == TP[P_LEVEL].def &&
-              pt_get(&q.t[t], P_E0) == ENGINES[trk_def_engine(t)]->edit[0].def && q.t[t].lock[0].step == LOCK_FREE &&
-              (t == TRK_DRUM ? dstep_mask(&q.t[t].dstep[0]) == 0u : q.t[t].step[0].time == ST_REST);
-    bad += check("FUN1 -> FUN7: track 1 mapped, tracks 2..4 defaults", ok);
+    bad += check("FUN6 (and older): no longer read", !proj_import_v7(&q2, &buf, 3816));
 
     /* ---- format 8 (PHEBUS wave 2) */
     {   /* capture / apply: the working project round trip; the drum track's pattern: every sound's trigs at their velocities,

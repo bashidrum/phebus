@@ -113,6 +113,8 @@ $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w15_test" 
 run "28 Nov: the arp one note a step, RANGE, ORD as pressed; the dry start (JUNO, ACID bass, JUNO), 4 bars, 1.0.2 projects unchanged; INIT dry; RESET VOICE and its undo; NEW keeps the old one (power cuts); the page tiles; CHAIN" "$OUT/w15_test" "$OUT"
 $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w16_test" tests/w16_test.c $PLX -lm
 run "the screen's big words: a lit step held 0.4 s stays; what changes your work full screen for 1.2 s, hints small; the choosers' big list" "$OUT/w16_test" "$OUT"
+$CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w17_test" tests/w17_test.c $PLX -lm
+run "the keys keep the page's behaviour under a screensaver, the overlays, the REC screen, holds and changes (each key mode x each); nothing stuck when settings change with keys held" "$OUT/w17_test" "$OUT"
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -o "$OUT/ui_pages_test" tests/ui_pages_test.c $PLX -lm
 run "live UI: pages, layers (punch, steps, erase, roll, key, mix), holds, drums, REC, fuzz" "$OUT/ui_pages_test" "$OUT"
 # no divide by 0 (the FM-1 runs with the div0 trap off, hal/fm1_irq.h: a real one would give a wrong value

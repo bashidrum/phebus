@@ -8,6 +8,18 @@
  *   build/host/hex_demo lanes FILE  (every sound alone, for tools/level_hexkits.py) */
 #define main hostsim_main
 #include "hostsim.c"
+static void hex_on_snd(hex_v_t *v, const hex_snd_t *d, uint32_t note, uint32_t vel) { hex_on_snd_x(v, d, note, vel, 0); }
+static void hex_on(hex_v_t *v, const hex_snd_t *kit, uint32_t note, uint32_t vel)
+{
+    int32_t semi;
+    hex_on_snd(v, &kit[ds_lane(note, &semi) % HEX_LANES], note, vel);
+}
+static int hex_render(hex_v_t *v, int32_t *out, uint32_t n)
+{
+    lx_par_t p;
+    hex_par(v->d, &p);
+    return hex_render_p(v, out, n, &p);
+}
 #undef main
 #include <libproc.h>
 #include <sys/resource.h>

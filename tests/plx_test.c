@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* PLX (firmware/mi/plx.cc: Plaits' models): each model in exactly plx_size bytes (nothing written past them),
- * a note triggered and held 1 s then let go: it sounds, stays finite and bounded; its peak and level.
+ * a note triggered and held 1 s then let go: it sounds, stays finite and bounded; its peak and level. The models no longer
+ * built (PLX_GONE: 6OP A B C, PARTICLE) have no size and refuse to start.
  *   sh tools/plx_host.sh && cc -O2 -Ifirmware/mi tests/plx_test.c build/host/libplx.a -lc++ -lm */
 #include <math.h>
 #include <stdio.h>
@@ -17,7 +18,15 @@ int main(void)
     int m, fails = 0;
     for (m = 0; m < PLX_COUNT; m++) {
         unsigned n = plx_size(m), i, k;
-        unsigned char *mem = malloc(n + 4096);
+        unsigned char *mem;
+        if (PLX_GONE(m)) {                           /* (not built: no size, no start) */
+            static unsigned char z[64];
+            int ok = n == 0u && plx_init(m, z, sizeof z) != 0;
+            printf("plx: %-8s not built %s\n", NAME[m], ok ? "ok" : "FAIL");
+            fails += !ok;
+            continue;
+        }
+        mem = malloc(n + 4096);
         double e = 0, peak = 0;
         int bad = 0, guard = 0;
         memset(mem, 0xA5, n + 4096);

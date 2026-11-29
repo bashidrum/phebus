@@ -38,8 +38,8 @@ LOADER_NAME = b"usb_hid_ota.bin"    # the file name the SPL looks for
 DOCKER_IMAGE = os.environ.get("JIELI_DOCKER_IMAGE", "debian:bookworm-slim")
 CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-function"]
 # (PHEBUS wave 4) the device's one limit on "every Type on every track": tracks 1 and 2's engine arenas (firmware/src/
-# engines.c PHEBUS_ARENA_T12), so the pool keeps its 8 KiB spare. At 9152 B every engine fits whole there, but four of
-# Plaits' models (6-OP A / B / C, STRING, SPEECH, PARTICLE: 11 to 16.6 KB, one voice) only on track 3, whose arena is
+# engines.c PHEBUS_ARENA_T12), so the pool keeps its 8 KiB spare. At 9152 B every engine fits whole there, but one of
+# Plaits' models (STRING: 15.5 KB, one voice) only on track 3, whose arena is
 # full size (the OSC page says NOT ON THIS TRACK). The host tests and the simulator have no limit. PHEBUS_ARENA_T12=0:
 # full size here too (the pool then lacks 14.8 KB: tools/build.py refuses it). Ben's choice, see DECISIONS.md, wave 4
 _arena_t12 = os.environ.get("PHEBUS_ARENA_T12", "9152")
@@ -188,7 +188,7 @@ if os.environ.get("KARMA_OMIN_OS"):                  # (3.1.3: an A/B build, ELE
     CXXFLAGS.append("-DKARMA_OMIN_OS=" + os.environ["KARMA_OMIN_OS"])
 
 # (3.0.5) the hot voices, built for speed (-O2 after -Os: the last wins), the rest stays small
-# (measured on the FM-1, one core: these gain at -O2; 6OP, PHDIS, GRAIN, VCF, FM, NOISE, SPEECH, PARTICLES lose: small)
+# (measured on the FM-1, one core: these gain at -O2; PHDIS, GRAIN, VCF, FM, NOISE lose: small)
 CXX_FAST = ("elements/dsp/ominous_voice.cc", "plaits/dsp/engine/modal_engine.cc", "plaits/dsp/physical_modelling/modal_voice.cc",
             "plaits/dsp/physical_modelling/resonator.cc", "plaits/dsp/engine2/wave_terrain_engine.cc",
             "plaits/dsp/engine/virtual_analog_engine.cc", "plaits/dsp/engine/bass_drum_engine.cc", "plaits/dsp/engine/hi_hat_engine.cc",
@@ -239,7 +239,7 @@ def build_plx():
 
 def build_app():
     flags = [*CFLAGS, *FPU, *ARENA_FLAGS, "-Ifirmware/hal", "-Ifirmware/src", "-Ibuild/gen"]
-    for flag in ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_CDC", "FELUCCA_UART",
+    for flag in ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_UART",
                  "FELUCCA_ICONS", "FELUCCA_SLICE", "FM1_AUDIO_RX_CLOCK", "KARMA_DUAL_CORE", "KARMA_PCOST"):
         v = os.environ.get(flag)    # unset: the default in firmware/src/felucca.c
         if v in ("0", "1"):

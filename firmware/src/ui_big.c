@@ -297,7 +297,7 @@ static int lst_glo(uint32_t k)
 {
     int16_t *vp;
     const param_desc_t *d = page_desc(cur_page(), k, &vp);
-    return !ui.home && cur_page()->fam == FAM_GLO && d && d->fmt == F_ENUM && d->max - d->min >= 2 && d->names != N_MCH;
+    return cur_page()->fam == FAM_GLO && d && d->fmt == F_ENUM && d->max - d->min >= 2 && d->names != N_MCH;
 }
 
 /* each frame (ui_draw), first: 1 the big screen is up (drawn now if it changed). Never over the screensaver or a hold's ring.

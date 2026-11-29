@@ -19,11 +19,8 @@
 #include "plaits/dsp/engine/bass_drum_engine.h"
 #include "plaits/dsp/engine/snare_drum_engine.h"
 #include "plaits/dsp/engine/hi_hat_engine.h"
-#include "plaits/dsp/engine/speech_engine.h"
-#include "plaits/dsp/engine/particle_engine.h"
 #include "plaits/dsp/engine2/chiptune_engine.h"
 #include "plaits/dsp/engine2/phase_distortion_engine.h"
-#include "plaits/dsp/engine2/six_op_engine.h"
 #include "plaits/dsp/engine2/string_machine_engine.h"
 #include "plaits/dsp/engine2/virtual_analog_vcf_engine.h"
 #include "plaits/dsp/engine2/wave_terrain_engine.h"
@@ -67,16 +64,15 @@ template <class E> Base *make(void *mem, unsigned n, const uint8_t *user, float 
 }
 
 // (id, engine, the buffer its Init takes, its user data, Plaits' out gain (< 0: the limiter after it), its own
-// envelopes: dsp/voice.cc RegisterInstance)
+// envelopes: dsp/voice.cc RegisterInstance). The six-op FM banks (PLX_6OP_A .. C), SPEECH and PARTICLE are not built: plx_size
+// says 0 and plx_init fails for them (their numbers are kept: projects store them)
 #define MODELS(X) \
   X(PLX_VA, VirtualAnalogEngine, 96, 0, 0.8f, 0) X(PLX_VCF, VirtualAnalogVCFEngine, 0, 0, 1.0f, 0) \
   X(PLX_PD, PhaseDistortionEngine, 384, 0, 0.7f, 0) X(PLX_FM, FMEngine, 0, 0, 0.6f, 0) \
-  X(PLX_6OP_A, SixOpEngine, 5568, fm_patches_table[0], 1.0f, 1) X(PLX_6OP_B, SixOpEngine, 5568, fm_patches_table[1], 1.0f, 1) \
-  X(PLX_6OP_C, SixOpEngine, 5568, fm_patches_table[2], 1.0f, 1) X(PLX_GRAIN, GrainEngine, 0, 0, 0.7f, 0) \
+  X(PLX_GRAIN, GrainEngine, 0, 0, 0.7f, 0) \
   X(PLX_TERRAIN, WaveTerrainEngine, 384, 0, 0.7f, 0) X(PLX_STRMACH, StringMachineEngine, 4332, 0, 0.8f, 0) \
   X(PLX_CHIP, ChiptuneEngine, 236, 0, 0.5f, 0) X(PLX_STRING, StringEngine, 15520, 0, -1.0f, 1) \
   X(PLX_MODAL, ModalEngine, 96, 0, -1.0f, 1) X(PLX_NOISE, NoiseEngine, 96, 0, -1.0f, 0) \
-  X(PLX_SPEECH, SpeechEngine, 14656, 0, -0.7f, 0) X(PLX_PARTICLE, ParticleEngine, 16384, 0, -2.0f, 0) \
   X(PLX_BD, BassDrumEngine, 0, 0, 0.8f, 1) X(PLX_SD, SnareDrumEngine, 0, 0, 0.8f, 1) X(PLX_HH, HiHatEngine, 192, 0, 0.8f, 1)
 
 }  // namespace

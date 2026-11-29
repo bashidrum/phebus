@@ -168,11 +168,6 @@ static void ds_on_snd(dsv_t *s, const dsnd_t *d, uint32_t crush, uint32_t note, 
     for (i = 0; i < 6u; i++)
         s->minc[i] = ds_inc(s->base16 + DS_METAL[i]);
 }
-static void ds_on(dsv_t *s, const dsnd_t *snd, uint32_t crush, uint32_t note, uint32_t vel)
-{
-    int32_t semi;
-    ds_on_snd(s, &snd[ds_lane(note, &semi)], crush, note, vel, 0);
-}
 
 /* one CTL block of control: the envelopes' targets at its end */
 static void ds_control(dsv_t *s)

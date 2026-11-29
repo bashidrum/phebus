@@ -450,7 +450,7 @@ static void tflt_run(djf_t *f, const tsvf_t *c, int32_t *b, uint32_t n, uint32_t
  * The drum track (SLOOP): its left, right, reverb send and delay send each through their own state, the same settings
  * (fx.c mix_block). State in RAM (.bss): 580 B a channel; noinline, its own loops */
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N,
-       IT_DIST = IT_N, IT_EQ };                 /* (wave 5: the FX slots' own, past the INSERT's stored list) */
+       IT_DIST = IT_N, IT_EQ, IT_VOWEL };       /* (wave 5: the FX slots' own, past the INSERT's stored list) */
 _Static_assert(IT_N == sizeof N_ITYPE / sizeof N_ITYPE[0], "the INSERT's types as params.c names them");
 #define IL_LEN 256u                     /* FLANG / CHOR: the line, samples (a power of 2: masked) */
 #define PH_ST 4u                        /* PHASR: all-pass stages (two notches, the classic pedal's) */
@@ -681,6 +681,77 @@ static __attribute__((noinline)) void ins_eq(ins_t *s, const int16_t *q, int32_t
     s->w = w, s->lp1 = l1, s->lp2 = l2;
 }
 
+/* (29 Nov 2026, Ben's pick "Add VOWEL slot, drop SPEECH": "a programmable formant filter") VOWEL: PERFORM's VOWEL pad (punch.c)
+ * as an FX slot, in fixed point: three band-passes on the first three formants of U O A E I (the pad keeps two), the knob morphing
+ * smoothly between them (the pad's tables for F1 and F2, the standard F3), RESO their sharpness, RATE a sweep U to I and back over a tempo-synced span (OFF: still; on the song's
+ * grid while it plays, at its tempo while stopped), MIX dry / wet. Each formant a trapezoidal SVF (A. Simper; dsp.c tsvf_lp)
+ * in the form v1 = a1 (ic1 + g (x - ic2)), v2 = ic2 + g v1: g in Q16, a1 in Q13, so the low formants keep their precision. The
+ * coefficients a block at a time, the vowel gliding there (a one-pole, about 6 ms). The state in ins_t: px[0..1], py[0..1]
+ * and lp1, lp2 the three filters', hold the vowel now (Q16 of 0 U .. 65536 I), ph the free sweep's phase, cnt 1 once started */
+static const uint16_t VOW_F1Q[5] = {11930, 15258, 16538, 14874, 11366};   /* punch.c VOW_F1, VOW_F2 in Q8 of CUTOFF_HZ's scale */
+static const uint16_t VOW_F2Q[5] = {17434, 17254, 18611, 21325, 22451};
+static const uint16_t VOW_F3Q[5] = {22332, 22711, 22775, 23003, 23862};   /* F3: 2240 2410 2440 2550 3010 Hz */
+static int32_t vow_g(int32_t c8)                        /* g = tan(pi fc / FS) of cutoff index c8 (Q8), Q16 */
+{
+    uint32_t i = (uint32_t)clamp(c8, 0, 126 << 8) >> 8, f, x, x2;
+    f = CUTOFF_HZ[i] + (((uint32_t)(CUTOFF_HZ[i + 1u] - CUTOFF_HZ[i]) * ((uint32_t)c8 & 255u)) >> 8);
+    x = (f * 4781u) >> 10;                              /* pi f / FS, Q16 */
+    x2 = (x * x) >> 16;
+    return (int32_t)clamp((int32_t)(x + ((((x2 * x) >> 16) * 21845u) >> 16)), 1, 11000);   /* + x^3 / 3 */
+}
+static __attribute__((noinline)) void ins_vowel(ins_t *s, const int16_t *q, int32_t *b, uint32_t n, int32_t tw)
+{
+    int32_t pos = clamp(q[0], 0, 127) * 1024 / 127, tgt = pos, a, fr, g1, g2, g3, a1, a2, a3, k, kk, i;
+    int32_t w = s->w, c0 = s->px[0], c1 = s->px[1], d0 = s->py[0], d1 = s->py[1], h0 = s->lp1, h1 = s->lp2;
+    uint32_t r = (uint32_t)clamp(q[2], 0, 127) * 6u >> 7;   /* RATE: OFF 1/4 1/2 1/1 2/1 4/1 (params.c N_VRATE's split) */
+    if (r) {                                            /* the sweep's phase over 4 << (r - 1) 16ths, Q16 */
+        uint32_t lg = r + 1u, ph16;
+        if (song.playing) {
+            uint32_t qq = BEAT_U / 4u, u = clk_beat * 4u + clk_pos / qq, f16 = (((clk_pos % qq) >> 1) * 6493u) >> 15;
+            ph16 = (((u & ((1u << lg) - 1u)) << 16) + f16) >> lg;
+            s->ph = ph16 << 16;
+        } else {
+            ph16 = s->ph >> 16;
+            s->ph += n * (((uint32_t)song.g[G_BPM] * 1623u) >> (lg - 2u));
+        }
+        ph16 = (ph16 + (uint32_t)pos * 32u) & 0xFFFFu;   /* (from the vowel the knob is on) */
+        tgt = (int32_t)(ph16 < 32768u ? ph16 : 65536u - ph16) >> 5;
+    }
+    if (!s->cnt) {                                      /* starting: on the vowel at once */
+        s->cnt = 1;
+        s->hold = tgt << 6;
+    }
+    s->hold += ((tgt << 6) - s->hold) >> 3;
+    pos = s->hold >> 6;
+    a = pos >> 8 > 3 ? 3 : pos >> 8, fr = pos - (a << 8);
+    g1 = vow_g(VOW_F1Q[a] + (((VOW_F1Q[a + 1] - VOW_F1Q[a]) * fr) >> 8));
+    g2 = vow_g(VOW_F2Q[a] + (((VOW_F2Q[a + 1] - VOW_F2Q[a]) * fr) >> 8));
+    g3 = vow_g(VOW_F3Q[a] + (((VOW_F3Q[a + 1] - VOW_F3Q[a]) * fr) >> 8));
+    k = 32768 - clamp(q[1], 0, 127) * 27525 / 127;      /* the damping, Q16: 0.5 .. 0.08 (the pad's) */
+    kk = (k * 6 / 5) >> 4;                              /* x 1.2 (the pad's), Q12: the band-passes' peaks at 1.2 */
+    a1 = (int32_t)((8192u << 16) / (uint32_t)(65536 + ((g1 * (g1 + k)) >> 16)));
+    a2 = (int32_t)((8192u << 16) / (uint32_t)(65536 + ((g2 * (g2 + k)) >> 16)));
+    a3 = (int32_t)((8192u << 16) / (uint32_t)(65536 + ((g3 * (g3 + k)) >> 16)));
+    for (i = 0; i < (int32_t)n; i++) {
+        int32_t x = b[i], u = clamp(x, -262144, 262143) >> 3, v1, v2, e1, e2, f1, f2;
+        w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
+        v1 = ((c0 + ((g1 * (u - c1)) >> 16)) * a1) >> 13;   /* F1 */
+        v2 = c1 + ((g1 * v1) >> 16);
+        c0 = clamp(2 * v1 - c0, -150000, 150000);
+        c1 = clamp(2 * v2 - c1, -150000, 150000);
+        e1 = ((d0 + ((g2 * (u - d1)) >> 16)) * a2) >> 13;   /* F2 */
+        e2 = d1 + ((g2 * e1) >> 16);
+        d0 = clamp(2 * e1 - d0, -150000, 150000);
+        d1 = clamp(2 * e2 - d1, -150000, 150000);
+        f1 = ((h0 + ((g3 * (u - h1)) >> 16)) * a3) >> 13;   /* F3 */
+        f2 = h1 + ((g3 * f1) >> 16);
+        h0 = clamp(2 * f1 - h0, -150000, 150000);
+        h1 = clamp(2 * f2 - h1, -150000, 150000);
+        b[i] = ins_mix(x, ((v1 + (((e1 >> 2) * 19661) >> 13) + (((f1 >> 2) * 11469) >> 13)) * kk) >> 9, w);   /* F1 + 0.6 F2 (the pad's) + 0.35 F3, x 8 back */
+    }
+    s->w = w, s->px[0] = c0, s->px[1] = c1, s->py[0] = d0, s->py[1] = d1, s->lp1 = h0, s->lp2 = h1;
+}
+
 /* an effect of type ty (IT_*) and values q (A B C), mixed by mix (0..127), on one channel b through state s: 1 while it runs
  * (or fades out); 0: dry, bit for bit. A TYPE change fades the old one out, then the new one starts from rest */
 static __attribute__((noinline)) int ins_run_q(ins_t *s, int32_t ty, const int16_t *q, int32_t mix, int32_t *b, uint32_t n)
@@ -703,6 +774,8 @@ static __attribute__((noinline)) int ins_run_q(ins_t *s, int32_t ty, const int16
         ins_dist(s, q, b, n, tw);
     else if (s->type == IT_EQ)
         ins_eq(s, q, b, n, tw);
+    else if (s->type == IT_VOWEL)
+        ins_vowel(s, q, b, n, tw);
     else if (s->type >= IT_PHASER && (s->type != IT_FLANGER && s->type != IT_CHORUS ? 1 : s->line != 0))
         ins_swept(s, q, b, n, tw);
     else if (s->type < IT_PHASER)
@@ -724,12 +797,13 @@ static int ins_run(ins_t *s, const int16_t *p, int32_t *b, uint32_t n)
  *   CRUSH                RATE BITS MIX (the INSERT's; its LPF as its default)
  *   PHASER FLANGER       RATE FDBK MIX (the INSERT's; DEPTH as its default; one FLANGER a voice: its line)
  *   EQ                   LOW MID HIGH (three bands)
+ *   VOWEL                VOWEL RESO MIX, and RATE its fourth knob (P_XS4: ins_vowel)
  * (Wave 8, Ben 22 Nov 2026: "FX = whole mix only") the shared effects, CHORUS REVERB DELAY (one of each for every voice, their
  * settings the FX button's pages), are no slot types: each voice sends to all three at once, its SENDS page (P_DLY P_REV
  * P_CHOR, taken after the voice's level and pan as always). A slot OFF, or at MIX 0, costs nothing and is the voice bit for
  * bit */
 static const uint8_t XT_IT[XT_N] = {IT_OFF, IT_OFF, IT_PHASER, IT_FLANGER, IT_OFF, IT_OFF, IT_DIST, IT_SOFT, IT_HARD,
-                                    IT_FOLD, IT_FUZZ, IT_CRUSH, IT_EQ};
+                                    IT_FOLD, IT_FUZZ, IT_CRUSH, IT_EQ, IT_VOWEL};
 /* slot k of track t: its effect's IT_* type (shared, OFF: IT_OFF) and its values A B C as the INSERT's code takes them, mix */
 static int32_t xs_args(const track_t *t, uint32_t k, int16_t *q, int32_t *mix, int32_t amod)
 {
@@ -748,6 +822,9 @@ static int32_t xs_args(const track_t *t, uint32_t k, int16_t *q, int32_t *mix, i
         break;
     case IT_DIST:
         q[0] = (int16_t)tm, q[1] = (int16_t)in, q[2] = 0;    /* TONE, DRIVE */
+        break;
+    case IT_VOWEL:                                        /* VOWEL, RESO, (MIX) and RATE (the fourth knob) */
+        q[0] = (int16_t)tm, q[1] = (int16_t)in, q[2] = t->p[P_XS4(k)];
         break;
     case IT_EQ:                                           /* LOW MID HIGH; flat: off */
         q[0] = (int16_t)tm, q[1] = (int16_t)in, q[2] = (int16_t)*mix;   /* (the matrix's FX column: HIGH) */
@@ -885,7 +962,6 @@ static uint32_t core_cost[NPART + 2];           /* ticks x 8: the three parts, t
  * sound's cost, not one block's set-up), a split stays ~0.75 s, and a new one must be better by a quarter */
 static uint32_t core_peak[NPART + 2];           /* ticks x 16: the parts, the drums on CPU0, (3.1.3) the HEX voices on CPU1 */
 #define CORE_DWELL 1024u                        /* blocks (~0.75 s) */
-static uint32_t core_max[NPART + 2];            /* (3.1.3) each one's longest block since the last read (editor command 94) */
 /* (3.1.5) a part's peak is kept in CPU1's time: the same engine took CPU0 ~1.8 x as long, measured on an FM-1 (2026-11-15:
  * JUNO SUB 106 ~150 us a block on CPU1, 270 .. 330 on CPU0; ELEMENTS alike), CPU0 running far more code between (the
  * effects, the notes' starts, the mix, USB) and its interrupts. Weighed as one, the split left the heaviest part on
@@ -894,18 +970,13 @@ static uint32_t core_max[NPART + 2];            /* (3.1.3) each one's longest bl
 #define CPU0_DEN 16u
 static inline void cost_put(uint32_t k, uint32_t ticks)
 {
-    if (ticks > core_max[k])
-        core_max[k] = ticks;
     uint32_t c = ticks << 4, p = core_peak[k];
     core_cost[k] += ticks - (core_cost[k] >> 3);
     core_peak[k] = c >= p ? p + ((c - p) >> 2) : p - ((p - c) >> 9);
 }
-static inline void cost_put0(uint32_t k, uint32_t ticks)   /* (3.1.5) a part on CPU0: its longest as it ran (editor 94),
-                                                            * its peak in CPU1's time */
+static inline void cost_put0(uint32_t k, uint32_t ticks)   /* (3.1.5) a part on CPU0: its peak in CPU1's time */
 {
-    uint32_t m = core_max[k];
     cost_put(k, ticks * CPU0_NUM / CPU0_DEN);
-    core_max[k] = ticks > m ? ticks : m;
 }
 static int32_t stem_buf[NTRK][CTL];            /* (below: USB STEMS) */
 static uint8_t fx_stems;
@@ -941,40 +1012,10 @@ static void fx_prev(void)
         wet_l[i] = wet_r[i] = 0;
 }
 #if KARMA_DUAL_CORE
-/* (3.1.5 test 4) melodee#17: on some FM-1s CPU1 reads SRAM wrong under load (a clean flip of bit 20 or 21, 0 read as
- * 0x00200000). A track shrugs one bad sample off; the reverb and delay feed it back (3.1.3's "distortion after
- * a while"?). Each core re-reads 4 KB that holds zeros once a block and counts what is not (editor ED_STAT) */
-#ifndef KARMA_FLIPS
-#define KARMA_FLIPS 0   /* (test 4: 0 flips in 3.1e9 reads on Ariel's FM-1; off: it cost ~1 % a core) */
-#endif
-#if KARMA_FLIPS
-#define FLIP_N 1024u
-#ifdef FM1_TICKS_PER_US                                /* (the FM-1: in RAM's spare code space; the host: anywhere) */
-static volatile uint32_t flip_zero[FLIP_N] __attribute__((section(".ram_text.flipz"), aligned(32)));
-#else
-static volatile uint32_t flip_zero[FLIP_N];
-#endif
-static volatile uint32_t flip_bad[2], flip_last[2], flip_reads[2];
-static __attribute__((noinline)) void flip_probe(uint32_t c)
-{
-    uint32_t i, v, bad = 0, last = 0;
-    for (i = 0; i < FLIP_N; i++)
-        if ((v = flip_zero[i]) != 0u)
-            bad++, last = v;
-    if (bad) {
-        flip_bad[c] += bad;
-        flip_last[c] = last;
-    }
-    flip_reads[c] += FLIP_N;
-}
-#endif
 static void core1_parts(void *ctx)
 {
     uint32_t i, k, n = w_n, m = w_job, t0;
     (void)ctx;
-#if KARMA_FLIPS
-    flip_probe(1);
-#endif
     t0 = fm1_ticks();
     if (w_fx)                                   /* (3.1.3) the effects on the last block's sends (fx_prev), */
         fx_prev();
@@ -1008,7 +1049,6 @@ static void core1_parts(void *ctx)
  * under 3/4 of what it was, and CPU1 never gets all of them */
 static int32_t bal_sum;
 static uint32_t bal_n;
-static int32_t bal_last;                        /* the last window's mean gap, ticks (editor ED_STAT) */
 #ifdef FM1_TICKS_PER_US
 #define BAL_THR (40 * FM1_TICKS_PER_US)
 #else
@@ -1022,7 +1062,6 @@ static void core_balance(void)                  /* CPU0, after the join: the nex
     if (++since < CORE_DWELL || bal_n < 64u)
         return;
     d = bal_sum / (int32_t)bal_n;
-    bal_last = d;
     bal_sum = 0;
     bal_n = 0;
     since = 0;
@@ -1315,18 +1354,16 @@ static __attribute__((noinline)) void stem_take(uint32_t k, uint32_t n, int post
             stem_buf[k][i] = STEM_OF(mix_l[i] + mix_r[i] - stem_pre[i]);
 }
 
-/* where a block's time goes (2026-10-28: the FM-1 overloaded with HEX drums and three tracks): the timer's ticks summed
- * per part of mix_block since the last read (console.c `prof`, which zeroes them). The host has no timer: 0 */
+/* the parts of mix_block (PROF marks each one's end: the drums' time, for the balance, is measured from the mark before
+ * them). The host has no timer: 0 */
 enum { PF_EVENTS, PF_T1, PF_T2, PF_T3, PF_DRUMS, PF_BUSES, PF_FXP, PF_OUT, PF_N };   /* (PF_FXP: the effects in the wait
                                                          * (KARMA_FX_WAIT) and the sends' copy; it was named for the cut CLOUD) */
-static uint32_t prof_ticks[PF_N], prof_blocks, prof_max[PF_N], prof_blk_max, prof_blk[PF_N], prof_worst[PF_N];   /* (and the worst block) */
 #ifdef FM1_TICKS_PER_US
 #define PROF_NOW() fm1_ticks()
 #else
 #define PROF_NOW() 0u
 #endif
-#define PROF(k) do { uint32_t pt_ = PROF_NOW(), d_ = pt_ - prof_t0; prof_ticks[k] += d_; prof_blk[k] = d_; \
-                     if (d_ > prof_max[k]) prof_max[k] = d_; prof_t0 = pt_; } while (0)
+#define PROF(k) (prof_t0 = PROF_NOW())               /* (a part of the block ends: the drums' time below starts here) */
 static void mix_block(int32_t *out, uint32_t n)
 {
     uint32_t i, prof_t0 = PROF_NOW();
@@ -1352,7 +1389,6 @@ static void mix_block(int32_t *out, uint32_t n)
     events_block(n);
 #endif
     duck_block(n * (uint32_t)song.g[G_BPM]);
-    prof_blocks++;
     PROF(PF_EVENTS);
 #if KARMA_DUAL_CORE
     int w_on = 0;
@@ -1366,9 +1402,6 @@ static void mix_block(int32_t *out, uint32_t n)
         w_on = audio_worker_submit(core1_parts, 0);
     }
     if (w_on) {
-#if KARMA_FLIPS
-        flip_probe(0);                                  /* (test 4: the same reads on CPU0, at the same time) */
-#endif
         for (i = 0; i < NPART; i++)                     /* CPU0's parts, measured as CPU1's are */
             if (!((w_job >> i) & 1u)) {
                 uint32_t t0 = PROF_NOW();
@@ -1555,14 +1588,4 @@ static void mix_block(int32_t *out, uint32_t n)
             }
         }
     }    PROF(PF_OUT);
-    {   /* the worst block whole, and what each part took in it */
-        uint32_t k, all = 0;
-        for (k = 0; k < PF_N; k++)
-            all += prof_blk[k];
-        if (all > prof_blk_max) {
-            prof_blk_max = all;
-            for (k = 0; k < PF_N; k++)
-                prof_worst[k] = prof_blk[k];
-        }
-    }
 }

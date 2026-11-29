@@ -288,7 +288,7 @@ static void syn_filter(const track_t *t, uint16_t c, uint16_t cd)
     const int16_t *p = t->p;
     syn_filter_at((uint32_t)p[P_FTYPE] % VF_NTYPE, p[P_FCUT], p[P_FRES], p[P_ED_FLT], p[P_FDRV], p[P_FKEY], c, cd);
 }
-/* the LFO: two cycles of its wave, running, "now" a dot (as graph_lfo, in the body's rows) */
+/* the LFO: two cycles of its wave, running, "now" a dot (in the body's rows) */
 static void syn_lfo(track_t *t, uint16_t c)
 {
     int32_t x, py = SP_M, ny = SP_M, a = (SP_B - SP_T) / 2 - 2;
@@ -305,7 +305,7 @@ static void syn_lfo(track_t *t, uint16_t c)
     }
     cv_rect(157, ny - 3, 7, 7, C_WHITE);
 }
-/* the SLICER's pattern of 16 (as graph_slicer, in the body's rows) */
+/* the SLICER's pattern of 16 (in the body's rows) */
 static void syn_slicer(const track_t *t, uint16_t c)
 {
     uint32_t i, pat = sl_pattern(t), mode = (uint32_t)t->p[P_SLCR], cur = sl[t - trk].idx;
@@ -346,7 +346,7 @@ static void syn_fx_slots(const track_t *t, uint32_t cur, uint16_t c, uint16_t cd
 }
 static void syn_fx_pic(const track_t *t, uint32_t k, uint16_t c)
 {
-    int32_t ty = clamp(t->p[P_XS(k, 0)], 0, XT_N - 1), x, i;
+    int32_t ty = clamp(t->p[P_XS(k, 0)], 0, XT_N - 1), x;
     int32_t tm = t->p[P_XS(k, 1)], in = t->p[P_XS(k, 2)], am = t->p[P_XS(k, 3)];
     switch (ty) {
     case XT_PHASER: case XT_FLANGER: {                   /* the sweep: its notches moving (wave 8: no shared effect here) */
@@ -374,6 +374,38 @@ static void syn_fx_pic(const track_t *t, uint32_t k, uint16_t c)
                 cv_line(x - 1, py, x, y, c);
             py = y;
         }
+        break;
+    }
+    case XT_VOWEL: {                                     /* (29 Nov 2026) the three formant peaks over the five vowels: the
+                                                         * vowel heard now (while the slot runs: as it sweeps), RESO their
+                                                         * width, MIX their height; RATE the sweep's path, dashed by its span */
+        static const char *const VL[5] = {"U", "O", "A", "E", "I"};
+        const ins_t *s = &xst[(uint32_t)(t - trk) % NPART][k];
+        int32_t pos = s->type == IT_VOWEL && s->w && s->cnt ? s->hold >> 6 : clamp(tm, 0, 127) * 1024 / 127;
+        int32_t a = pos >> 8 > 3 ? 3 : pos >> 8, fr = pos - (a << 8), i, py = 0, yb = SP_B - 19, rt = clamp(t->p[P_XS4(k)], 0, 127) * 6 >> 7;
+        int32_t f1 = VOW_F1Q[a] + (((VOW_F1Q[a + 1] - VOW_F1Q[a]) * fr) >> 8), f2 = VOW_F2Q[a] + (((VOW_F2Q[a + 1] - VOW_F2Q[a]) * fr) >> 8);
+        int32_t f3 = VOW_F3Q[a] + (((VOW_F3Q[a + 1] - VOW_F3Q[a]) * fr) >> 8), x3 = SP_L + (f3 - (40 << 8)) * (SP_R - SP_L) / (56 << 8);
+        int32_t x1 = SP_L + (f1 - (40 << 8)) * (SP_R - SP_L) / (56 << 8), x2 = SP_L + (f2 - (40 << 8)) * (SP_R - SP_L) / (56 << 8);
+        int32_t wd = 3 + (127 - clamp(in, 0, 127)) * 17 / 127, m = clamp(am, 0, 127);
+        uint16_t cd = te_dim_of(c);
+        for (x = SP_L; x <= SP_R; x++) {                 /* the response: flat dry, the peaks as MIX brings them in */
+            int32_t d1 = (x - x1) * 256 / wd, d2 = (x - x2) * 256 / wd, d3 = (x - x3) * 256 / wd, y;
+            int32_t b1 = 20 * 65536 / (65536 + d1 * d1), b2 = 12 * 65536 / (65536 + d2 * d2), b3 = 7 * 65536 / (65536 + d3 * d3);
+            y = clamp(yb - 2 - (5 * (127 - m) + (b1 + b2 + b3) * m) / 127, SP_T, yb - 1);
+            cv_rect(x, y + 1, 1, yb - y, cd);
+            if (x > SP_L)
+                cv_line(x - 1, py, x, y, c);
+            py = y;
+        }
+        for (i = 0; i < 5; i++) {                        /* the vowels; the one heard (or the two it is between) white, as the
+                                                         * knob names it (params.c N_VOWEL) */
+            int32_t lx = 18 + i * 51, j = (s->type == IT_VOWEL && s->w && s->cnt ? (pos * 127 + 512) / 1024 : clamp(tm, 0, 127)) * 9 >> 7, on = j == 2 * i || (j & 1 && (j == 2 * i - 1 || j == 2 * i + 1));
+            cv_text(lx - text_w(&FONT_S, VL[i]) / 2, yb + 2, &FONT_S, VL[i], on ? C_WHITE : TE_G3);
+        }
+        if (rt)                                          /* RATE: the sweep's path U to I, dashed by its span */
+            for (x = 18; x <= 222; x += 2 << rt)
+                cv_rect(x, SP_B - 1, 1 << rt, 1, cd);
+        cv_rect(18 + pos * 204 / 1024 - 2, SP_B - 2, 5, 3, c);   /* where the knob (or the sweep) is */
         break;
     }
     case XT_EQ: {                                        /* LOW MID HIGH as a curve through three points */
@@ -608,7 +640,8 @@ static void syn_body(track_t *t, const page_t *pg, uint32_t half, uint32_t *cach
             sig = (sig ^ m->as[i]) * 16777619u;
     }
     if (pg->graph == GR_LFO || pg->graph == GR_LFO2 || (pg->graph == GR_SLCR && t->p[P_SLCR]) ||
-        (pg->graph == GR_XSLOT && (t->p[P_XS(pg_slot(pg), 0)] == XT_PHASER || t->p[P_XS(pg_slot(pg), 0)] == XT_FLANGER)))
+        (pg->graph == GR_XSLOT && (t->p[P_XS(pg_slot(pg), 0)] == XT_PHASER || t->p[P_XS(pg_slot(pg), 0)] == XT_FLANGER ||
+                                   (t->p[P_XS(pg_slot(pg), 0)] == XT_VOWEL && xst[(uint32_t)(t - trk) % NPART][pg_slot(pg)].w))))
         sig ^= (ui.frame / 2u + 1u) * 40503u;           /* (the LFO runs, the SLICER's step) */
     if (pg->graph == GR_INS && t->p[P_ITYPE] >= IT_PHASER)
         sig ^= (ui.frame + 1u) * 40503u;
@@ -673,7 +706,7 @@ static void syn_body(track_t *t, const page_t *pg, uint32_t half, uint32_t *cach
         break;
     }
     case 3:                                             /* FX: the page, what it does */
-        str_cpy(big, pg->graph == GR_FX ? "SENDS" : pg->title, 16);
+        str_cpy(big, pg->title, 16);
         if (pg->graph == GR_XSLOT) {                    /* (wave 5) the three slots, the one on the knobs, its effect */
             uint32_t k = pg_slot(pg);
             int32_t ty = clamp(t->p[P_XS(k, 0)], 0, XT_N - 1);
@@ -689,18 +722,12 @@ static void syn_body(track_t *t, const page_t *pg, uint32_t half, uint32_t *cach
             cv_blit(0, 22);
             return;
         }
-        if (pg->graph == GR_INS) {
-            str_cpy(sub, N_ITYPE[clamp(t->p[P_ITYPE], 0, IT_N - 1)], 12);
-            gp_insert(t, c);
-        } else if (pg->graph == GR_SLCR) {
+        if (pg->graph == GR_SLCR) {
             str_cpy(sub, N_SLCR[clamp(t->p[P_SLCR], 0, 2)], 12);
             syn_slicer(t, c);
         } else if (pg->graph == GR_SENDS) {             /* (wave 8) the voice's own sends to the whole mix's effects */
             str_cpy(sub, "TO THE MIX'S FX", 40);
             syn_sends(t, c, TE_DIM[v]);
-        } else {
-            str_cpy(sub, "DIST CHORUS DELAY REVERB", 40);
-            gp_sends(t, c);
         }
         break;
     default:                                            /* MOD: the LFOs, the matrix */
@@ -751,9 +778,6 @@ static void syn_body(track_t *t, const page_t *pg, uint32_t half, uint32_t *cach
                 str_cpy(sub + str_len(sub), u, 4);
             }
             syn_lfo(t, c);
-        } else {
-            str_cpy(sub, pg->id[0] == P_ED_PIT ? "WHERE THE ENV GOES" : "WHERE THE LFO GOES", 40);
-            gp_bars(t, pg);
         }
         break;
     }

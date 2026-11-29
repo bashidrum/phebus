@@ -12,6 +12,7 @@
  * Exit status: the number of failed checks. */
 #define UI_PAGES_HARNESS_ONLY 1
 #include "ui_pages_test.c"
+static uint32_t key_of_mixlane(uint32_t l) { return key_of_white(white_of_lane_o(l, DG_MIX)); }   /* the mixer: slot l's key */
 #include <sys/mman.h>
 #define W13_NS (FS * 3u)
 static int32_t *r_a, *r_b;
@@ -237,8 +238,6 @@ int main(int argc, char **argv)
     bank_resolve();
     panel = PANEL_DEFAULT;
     layers_init();
-    settings.palette = 4;
-    palette_set(4);
     host_tracks_init();
     for (i = 0; i < NPART; i++) { trk_def_sound(&trk[i], i); trk[i].engine = trk[i].eng_req; }
     kit_set((uint32_t)(DRUM_DEFAULT_KIT));

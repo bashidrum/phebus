@@ -16,7 +16,6 @@
 #include "hostsim.c"
 #undef main
 #define PROJ_HOST 1
-static uint32_t trk_def_engine(uint32_t i) { static const uint8_t E[NPART] = {0, 1, 3}; return E[i % NPART]; }
 #include "../firmware/src/project.c"
 
 static int fails;

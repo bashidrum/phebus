@@ -29,7 +29,7 @@ static void led_put(uint8_t *nl, uint32_t id, int on)
         nl[q >> 3] |= (uint8_t)(1u << (q & 7u));
 }
 
-static uint32_t cur_fam(void) { return ui.home ? FAM_HOME : cur_page()->fam; }
+static uint32_t cur_fam(void) { return cur_page()->fam; }
 static uint32_t cur_btn(void)                      /* the button of the screen shown (wave 9: the group it is in) */
 {
     uint32_t k, n, b = nav_btn_of(nav_cat(&k, &n));
@@ -46,10 +46,9 @@ static int play_led(void)
     return p < BEAT_U / 4u;
 }
 
-/* the keys' lights: what the layer held does, else the keys down and the drum hits */
 /* what sounds on track t, as keys: the drum hits (each lights its key a few frames) or, on a synth
  * track, the voices still held, mapped back through the keyboard (octave, scale, chords; by
- * @renebohne, PR #11). Shown at once with menu NOTES on, on every screen and layer (keys_notes_dim) */
+ * @renebohne, PR #11). Lit with menu NOTES on (ui_lights.c ui_leds) */
 static uint32_t keys_sounding(const track_t *t)
 {
     uint32_t i, m = 0;
@@ -73,88 +72,6 @@ static uint32_t keys_sounding(const track_t *t)
             if (key_lit[i])
                 m |= 1u << i;
     return m;
-}
-
-static uint32_t scale_keys(uint32_t root_only)   /* SEL: the keys in the scale (or its roots only) */
-{
-    uint32_t i, m = 0, root = (uint32_t)trk[0].p[P_ROOT] % 12u, mask = SCALE_MASK[clamp(trk[0].p[P_SCALE], 0, NSCALES - 1)];
-    for (i = 0; i < 27u; i++) {
-        uint32_t d = (53u + i - root + 120u) % 12u;
-        if ((mask >> d) & 1u && (!root_only || !d))
-            m |= 1u << i;
-    }
-    return m;
-}
-
-static uint32_t erase_lanes(const track_t *t)   /* EDIT erase, drum track: the sounds the pattern holds */
-{
-    uint32_t i, m = 0;
-    if (is_drum(t))
-        for (i = 0; i < trk_len(t); i++) {
-            uint32_t l, d = dt_mask(i);
-            for (l = 0; d; l++, d >>= 1)
-                if (d & 1u)
-                    m |= 1u << key_of_lane(l);
-        }
-    return m;
-}
-
-static uint32_t keys_lit(void)
-{
-    uint32_t m = 0, i, blink = (fm1_ms / 125u) & 1u;
-    track_t *t = TSEL;
-    switch (ui.layer) {
-    case LY_FX:                                    /* (wave 6) PERFORM: the pads playing; latched ones blink */
-        return perf_keys_lit(blink);
-    case LY_SEQ:                                   /* (wave 10) SEQ held: ROLL / RETRIG: the keys held, the sounds in the
-                                                    * pattern (drums) */
-        return fm1_in.notes | (lights_notes ? keys_sounding(t) : erase_lanes(t));
-    case LY_GLO:                                   /* (wave 13) what is heard: the drum sounds on the white keys, the voices
-                                                    * on F#3 .. C#4 */
-        for (i = 0; i < 16u; i++)
-            if (!trk_silent(TDRUM) && !drum_silenced(i))
-                m |= 1u << key_of_lane(i);         /* (the sound's key: the grid's order) */
-        for (i = 0; i < 4u; i++)
-            if (!trk_silent(&trk[i]))
-                m |= 1u << PUNCH_BLACK[i];
-        return m;
-    case LY_SAVE:                                  /* (wave 10) the patterns stored: keys 1..4 */
-        for (i = 0; i < 4u; i++)
-            if ((arrangement_ready() >> i) & 1u)
-                m |= 1u << key_of_white(i);
-        return m;
-    case LY_EDIT:
-    case LY_ARP:
-    case LY_ENV:
-    case LY_LFO:                                   /* (wave 10) the PRESETS pair only: no key does anything */
-        return 0u;
-    default:                                       /* playing, ARP roll, SAVE sections, every page and the menu */
-        break;
-    }
-    if (kb_grid)                                   /* the GRID: the steps of the page shown (ui_grid.c) */
-        return grid_keys_lit(blink) | fm1_in.notes;
-    m = fm1_in.notes;
-    if (is_drum(t) || lights_notes)                /* the drum track: each hit lights its key; NOTES: the synths too */
-        m |= keys_sounding(t);
-    return m;
-}
-
-/* menu NOTES, on the layers whose keys are tiles (FX effects, SEQ steps, GLO mute / solo): what
- * sounds glows dimly under the tiles, which keep their full light. SEL (the scale) and EDIT on the
- * drum track (the sounds of the pattern): those glow, and what sounds is lit (keys_lit) */
-static uint32_t keys_notes_dim(void)
-{
-    if (!lights_notes)
-        return 0u;
-    switch (ui.layer) {
-    case LY_FX:
-    case LY_GLO:
-        return keys_sounding(TSEL);
-    case LY_SEQ:
-        return erase_lanes(TSEL);
-    default:
-        return 0u;
-    }
 }
 
 /* the keys' landmarks, dim: the first key of each row of the 4 x 4 grid on screen (white keys
@@ -182,7 +99,6 @@ static uint32_t lights_keys_mask(void)
 }
 
 static void ui_leds(void);                              /* (wave 11: ui_lights.c) */
-#define SHOW_SAVER_MS 60000u                            /* (wave 11) DISCO SHOW: HOME untouched this long, playing: the saver */
 
 
 /* ---------------------------------------------------------- input --- */
@@ -1057,7 +973,7 @@ static void dt_load_fire(void)                          /* a load page's waiting
             p = patt_shown();
             patt_pick(clamp((p < 0 ? 0 : p) + d, 0, 3));
         }
-    } else if (!ui.home && cur_page()->graph == GR_BROWSE) {
+    } else if (cur_page()->graph == GR_BROWSE) {
         pm_edit(0, d);
     }
 }
@@ -1174,7 +1090,7 @@ static void pm_page_tap(uint32_t up)
     int32_t d = up ? 1 : -1;
     int16_t *vp;
     const param_desc_t *dd;
-    if (ui.home || vis_shown() || pg->scope == SC_TRK || (is_drum(TSEL) && !page_for_drum(pg)))
+    if (vis_shown() || pg->scope == SC_TRK || (is_drum(TSEL) && !page_for_drum(pg)))
         return;
     if (pg->graph == GR_BROWSE) {                       /* the preset before, after: once no second tap came (a load page) */
         dt_s.load = (uint8_t)(DT_LOAD | (up ? 2u : 0u));
@@ -1253,7 +1169,7 @@ static void pm_words(const char **m, const char **p)
         return;
     }
     pg = cur_page();
-    if (ui.home || vis_shown() || pg->scope == SC_TRK || (is_drum(TSEL) && !page_for_drum(pg)))
+    if (vis_shown() || pg->scope == SC_TRK || (is_drum(TSEL) && !page_for_drum(pg)))
         return;
     if (pg->graph == GR_BROWSE || pg->graph == GR_USER || pg->graph == GR_UKIT) {
         if (pg->graph == GR_UKIT)
@@ -1381,12 +1297,6 @@ static void ui_input(void)
     stl_fix();                                          /* (wave 14: the STUTTER lane's screen left by any way: gone) */
     midi_entry();                                       /* (the MIDI notes' queue: read every frame, 2.6) */
     map_seen();                                         /* (wave 11: the LFO / envelope last shown, for hold to map) */
-    if (disco == DISCO_SHOW && ui.home && !ui.menu && ui.layer == LY_PLAY && song.playing && !ui.ask &&
-        fm1_ms - ui_input_ms > SHOW_SAVER_MS) {         /* (wave 11) SHOW: HOME untouched a minute while it plays: the
-                                                         * screensaver, as HOME again opens it (any button: back) */
-        nav_button(B_HOME);
-        ui_input_ms = fm1_ms;
-    }
     if (perf.full) {                                    /* (wave 6) a pad recorded found the STUTTER lane full */
         perf.full = 0;
         ui_message("LANE FULL: 31 PADS");
@@ -1400,9 +1310,11 @@ static void ui_input(void)
     }
     if (sr_on && (!sr_here() || song.sel != sr_trk || ui.menu))
         sr_set(0);                                      /* (STEP REC: the GRID or its track left) */
-    chord_mods_drawn = (uint8_t)key_strip_on();         /* (wave 10: the chord modifiers live where drawn, ARP's KEY pages) */
-    if (ui.home || ui.menu || on_drum_page() || vis_shown())
-        pm_touch = 0xFF;                                /* (wave 10: a page opened again starts with nothing touched) */
+    chord_mods_drawn = (uint8_t)key_strip_live();       /* (wave 10: the chord modifiers live where drawn, ARP's KEY pages; a
+                                                         * screensaver or the REC screen over them: still live) */
+    if (ui.menu || on_drum_page())
+        pm_touch = 0xFF;                                /* (wave 10: a page opened again starts with nothing touched; a
+                                                         * screensaver over it leaves it as it was) */
     kb_grid = (uint8_t)(grid_keys_on() && !sr_on && !(((song.rec >> song.sel) & 1u) && sr_here()) && !vis_shown());   /* (seq.c: the keys are the grid's
                                                          * steps; STEP REC and a live take on a synth GRID: notes) */
     if (sg_held && (!kb_grid || song.sel != sg_trk))
@@ -1498,7 +1410,7 @@ static void ui_input(void)
         }
     }
 
-    if ((s = panel_enc(EN_PRESET)) != 0 && (ui.home || cur_page()->graph == GR_BROWSE || cur_fam() == FAM_TRK)) {
+    if ((s = panel_enc(EN_PRESET)) != 0 && (cur_page()->graph == GR_BROWSE || cur_fam() == FAM_TRK)) {
         /* PRESETS browses the selected part's presets (all engines, then user presets) on HOME, the PRESETS
          * page and TRACKS only (the drum track: its kits); elsewhere a stray turn would throw away the sound
          * being edited. Every detent counts */
@@ -1516,7 +1428,7 @@ static void ui_input(void)
             panel_enc(EN_K1 + k);
     }
     if ((s = panel_enc(EN_SELECT)) != 0 && !rec_wait) { /* (wave 9) SELECT: the type of the page shown (none: nothing) */
-        if (sel_turn(s) && !ui.home)
+        if (sel_turn(s))
             pm_touch = 4, pm_touch_pg = ui.page;        /* (wave 10: -/+ step it too) */
     }
     for (k = 0; k < 4u; k++) {
@@ -1524,24 +1436,15 @@ static void ui_input(void)
         int16_t *hv;
         if ((s = panel_enc(EN_K1 + k)) == 0)
             continue;
-        if (ui.home || pg->scope == SC_TRK || page_desc(pg, k, &hv) ||
+        if (pg->scope == SC_TRK || page_desc(pg, k, &hv) ||
             (pg->graph == GR_USER && k == 0u)) {     /* (not an empty column, nor "DRUM TRACK") */
             ui.hot_col = (uint8_t)k;
             ui.hot_t = 40;
         }
-        if (!ui.home)
-            pm_touch = (uint8_t)k, pm_touch_pg = ui.page;   /* (wave 10: the control -/+ step finely) */
-        if (ui.home) {
-            int16_t *vp;
-            const param_desc_t *d = home_param(k, &vp);
-            *vp = (int16_t)clamp(*vp + accel(EN_K1 + k, s, d->max - d->min), d->min, d->max);
-            if (!is_drum(TSEL))
-                ml_knob(TSEL, ENGINES[TSEL->eng_req % NENGINES]->macro[k & 3u]);   /* MIDI LEARN (2.6) */
-        } else {
-            edit_param(k, s);
-            if (lst_glo(k))                             /* (28 Nov 2026) GLO's named settings: the big list */
-                lst_show(LK_GLO);
-        }
+        pm_touch = (uint8_t)k, pm_touch_pg = ui.page;   /* (wave 10: the control -/+ step finely) */
+        edit_param(k, s);
+        if (lst_glo(k))                                 /* (28 Nov 2026) GLO's named settings: the big list */
+            lst_show(LK_GLO);
     }
 }
 

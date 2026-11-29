@@ -135,8 +135,6 @@ int main(int argc, char **argv)
     bank_resolve();
     panel = PANEL_DEFAULT;
     layers_init();
-    settings.palette = 4;
-    palette_set(4);
     host_tracks_init();
     pf = fopen(pat, "rb");                          /* Ariel's pattern, as his simulator kept it (SAVE PATTERN) */
     assert(pf);

@@ -45,7 +45,7 @@ static int32_t batt_shown(void)
  * REV/CHO, MASTER, the whole mix's */
 static int shared_page(const page_t *pg)
 {
-    return !ui.home && (pg->fam == FAM_GLO || pg->fam == FAM_MFX) && pg->scope == SC_GLOBAL;
+    return (pg->fam == FAM_GLO || pg->fam == FAM_MFX) && pg->scope == SC_GLOBAL;
 }
 static int drums_page(const page_t *pg) { (void)pg; return 0; }   /* (GLO > DRUMS: gone in wave 8, its four elsewhere) */
 
@@ -55,13 +55,13 @@ static void draw_head(void)
 {
     const page_t *pg = cur_page();
     const engine_t *e = ENGINES[TSEL->eng_req % NENGINES];
-    const char *title = ui.home ? "HOME" : pg->scope == SC_ENGINE && !is_drum(TSEL) ? e->page_title[pg->id[0] != P_E0] : pg->title;
+    const char *title = pg->scope == SC_ENGINE && !is_drum(TSEL) ? e->page_title[pg->id[0] != P_E0] : pg->title;
     if (mlu.on)                                       /* MIDI LEARN on (2.6, GLO + F#3) */
         title = "LEARN";
-    if ((pg->graph == GR_SPATT || pg->graph == GR_PROJ) && !ui.home)   /* (wave 11) SAVE > PATTERNS (the bank: SAVE >
+    if ((pg->graph == GR_SPATT || pg->graph == GR_PROJ))   /* (wave 11) SAVE > PATTERNS (the bank: SAVE >
                                                          * PROJECT): the whole project's, no voice's tag */
         op_header("SAVE", TE_G4, title, &ui.head_sig);
-    else if (pg->graph == GR_UKIT && !ui.home)          /* (wave 12) SAVE > KITS: the drum voice's kit, whichever is selected */
+    else if (pg->graph == GR_UKIT)          /* (wave 12) SAVE > KITS: the drum voice's kit, whichever is selected */
         op_header("DRUM", TE_DRUM, title, &ui.head_sig);
     else if (shared_page(pg))
         op_header(pg->fam == FAM_MFX ? "MIX" : "GLO", TE_G4, title, &ui.head_sig);   /* (wave 9: the whole mix's, after a
@@ -78,7 +78,7 @@ static void draw_head(void)
 /* (the bands cover the screen: header, graph, the pages strip, the knob band, the track bar) */
 static void draw_frame(void) {}
 
-/* one knob: label, value, unit, gauge (ratio 0..1000, -1 = none), kept for the knob band (ui_op.c op_knobs),
+/* one knob: label, value, unit, gauge (ratio 0..1000, -1 = none), kept for the knob band (ui_op.c op_dials),
  * which draw_columns draws when the four are set; vc C_DIM: a value that does nothing now. (icon: unused,
  * the labels carry the knob's colour) */
 static struct {
@@ -105,141 +105,13 @@ static void draw_column(uint32_t c, const char *label, const char *val, const ch
         opk.ratio[c] = ratio;
         opk.dim = (uint8_t)((opk.dim & ~(1u << c)) | (uint32_t)(vc == C_DIM) << c);
     }
-    if (c == ui.hot_col) {
-        str_cpy(ui.focus_l, l, 8);
-        str_cpy(ui.focus_v, v, 8);
-        str_cpy(ui.focus_u, u, 8);
-    }
 }
 
-/* ENV: the envelope, a segment per knob in its colour (ATK DEC SUS REL). Matches voice.c: attack is linear,
- * decay and release are exponential (env += (target - env) * k each tick, ~99 % after the set time); the
- * time axis is the parameter value (the times themselves are exponential). It follows the voice that
- * sounds (ui_op.c op_env_voice): up the attack, down to the sustain, along it while the note is held,
- * down the release; its level in large digits, GATE lit while a key is down. */
-static void graph_adsr(const track_t *t, uint16_t c)
-{
-    static int32_t plat;                                                /* px along the sustain so far */
-    int32_t a = 4 + t->p[P_ATK] * 50 / 127, d = 6 + t->p[P_DEC] * 50 / 127, r = 6 + t->p[P_REL] * 60 / 127;
-    int32_t top = 38, bot = 92, sus = t->p[P_SUS] * 1000 / 127;          /* 0..1000 */
-    int32_t x0 = 8, x1 = x0 + a, x2 = x1 + d, x3 = 230 - r, i, px, py, y, tx = x0, ty, dpos = -1, rpos = -1;
-    int32_t e = 32768;                                                  /* exp(-4.6 u), Q15 */
-    const voice_t *v = op_env_voice(t);
-    int32_t stage = v ? v->stage : 0, cur = v ? clamp(((v->env >> 14) * 1000) >> 10, 0, 1000) : 0, gate = stage == 1 || stage == 2;
-    (void)c;
-#define EGY(lvl) (bot - (lvl) * (bot - top) / 1000)
-#define EGL(ax, ay, bx, by, col) (cv_line(ax, ay, bx, by, col), cv_line((ax) + 1, ay, (bx) + 1, by, col), \
-                                 cv_line(ax, (ay) - 1, bx, (by) - 1, col))   /* the curve 2 px (review 19) */
-    ty = bot;
-    /* (Ben, 21 Nov 2026: no character here: "I'd rather something more chill there ... Maybe not even the character") */
-    cv_rect(0, bot + 1, 240, 1, TE_G1);
-    for (y = top; y < bot; y += 3)                                      /* the corners, down to the floor */
-        cv_pset(x1, y, OP_PUR_D);
-    for (y = EGY(sus); y < bot; y += 3) {
-        cv_pset(x2, y, OP_PUR_D);
-        cv_pset(x3, y, OP_PUR_D);
-    }
-    EGL(x0, bot, x1, top, tint_col(0u, 0));                                   /* attack: linear */
-    px = x1;
-    py = top;
-    for (i = 1; i <= d; i++) {                                          /* decay: exponential to SUS */
-        int32_t lvl;
-        e = (e * (32768 - 150733 / d)) >> 15;           /* k^d = exp(-4.6) */
-        lvl = sus + ((1000 - sus) * e >> 15);
-        EGL(px, py, x1 + i, EGY(lvl), tint_col(1u, 0));
-        px = x1 + i;
-        py = EGY(lvl);
-        if (dpos < 0 && lvl <= cur)
-            dpos = px;
-    }
-    EGL(px, py, x3, EGY(sus), tint_col(2u, 0));                                /* sustain */
-    px = x3;
-    py = EGY(sus);
-    e = 32768;
-    for (i = 1; i <= r; i++) {                                          /* release: exponential to 0 */
-        e = (e * (32768 - 150733 / r)) >> 15;
-        EGL(px, py, x3 + i, EGY(sus * e >> 15), tint_col(3u, 0));
-        px = x3 + i;
-        py = EGY(sus * e >> 15);
-        if (rpos < 0 && (sus * e >> 15) <= cur)
-            rpos = px;
-    }
-    cv_rect(x1 - 1, top - 1, 3, 3, C_WHITE);                                   /* a handle where the next knob takes over */
-    cv_rect(x2 - 1, EGY(sus) - 1, 3, 3, C_WHITE);
-    cv_rect(x3 - 1, EGY(sus) - 1, 3, 3, C_WHITE);
-    if (stage == 1) {                                                   /* where the voice is on the line */
-        plat = 0;
-        tx = x0 + a * cur / 1000;
-        ty = EGY(cur);
-    } else if (stage == 2 && cur > sus + 20 && dpos >= 0) {
-        tx = dpos;
-        ty = EGY(cur);
-    } else if (stage == 2) {                                            /* held: along the sustain, to its end */
-        if (plat < x3 - x2)
-            plat += 2;
-        tx = x2 + (plat < x3 - x2 ? plat : x3 - x2);
-        ty = EGY(sus);
-    } else if (stage == 3) {
-        tx = cur > sus || rpos < 0 ? x3 : rpos;
-        ty = EGY(cur > sus ? sus : cur);
-    } else {
-        plat = 0;
-    }
-    if (v) {                                                            /* a note playing: its level, GATE (hidden
-                                                                         * until then, review 19), where it is */
-        te_digit(4, -2, 12, 26, 2, (uint32_t)(cur * 99 / 1000) / 10u, C_WHITE);
-        te_digit(20, -2, 12, 26, 2, (uint32_t)(cur * 99 / 1000) % 10u, C_WHITE);
-        op_box(196, 0, 40, 18, gate ? C_WHITE : TE_G4);
-        te_text_c(216, 1, "GATE", gate ? C_WHITE : TE_G4);
-        te_disc(tx, ty, 3, C_WHITE);
-    }
-#undef EGY
-#undef EGL
-}
 
 /* LFO: two cycles of the wave, running (KARMA 3.0): it scrolls with the track's LFO, "now" at x = LFO_NOW with a dot
  * on the value it gives (a dim line there), what it did to the left, what comes to the right */
 #define LFO_NOW 160
-static void graph_lfo(const track_t *t, uint16_t c)
-{
-    int32_t x, py = 50, ny = 50;
-    uint32_t now = t->lfo_ph, step = 0xFFFFFFFFu / 120u;
-    cv_line(0, 50, 239, 50, C_LINE);
-    cv_line(LFO_NOW, 4, LFO_NOW, 96, C_LINE);
-    for (x = 0; x < 240; x++) {                      /* (lfo_wave only reads the track) */
-        uint32_t ph = now + (uint32_t)(x - LFO_NOW) * step;
-        int32_t y = 50 - lfo_wave((track_t *)t, ph) * 38 / 32768;
-        if (t->p[P_LWAVE] == 4)                      /* RANDOM: a held value a sixth of a cycle, scrolling with it */
-            y = 50 - ((int32_t)(((ph / 0x2AAAAAABu) * 2654435761u) >> 16) - 32768) * 38 / 32768;
-        if (x)
-            cv_line(x - 1, py, x, y, c);
-        if (x == LFO_NOW)
-            ny = y;
-        py = y;
-    }
-    cv_rect(LFO_NOW - 3, ny - 3, 7, 7, C_WHITE);    /* now */
-}
 
-static void graph_steps(const track_t *t, uint16_t c)
-{
-    uint32_t i, len = (uint32_t)t->p[P_SLEN];
-    for (i = 0; i < NSTEP; i++) {                    /* 4 rows of 16 thin bars */
-        int32_t x = 6 + (int32_t)(i % 16u) * 14 + (int32_t)(i % 16u) / 4 * 4, y = 6 + (int32_t)(i / 16u) * 24;
-        const step_t *st = &t->step[i];
-        if (i >= len)
-            continue;
-        if (step_on(st))
-            cv_rect(x, y, 1, 14, c);
-        else if (st->time == ST_TIE)
-            cv_rect(x, y + 6, 1, 8, C_DIM);
-        else
-            cv_rect(x, y + 13, 1, 1, C_DIM);
-        if (st->flags & SF_ACCENT)
-            cv_rect(x - 1, y - 2, 3, 1, c);
-        if ((song.playing && i == t->seq_idx) || i == ui.cursor)
-            cv_rect(x - 1, y + 16, 3, 3, C_WHITE);
-    }
-}
 static void piano_draw(int32_t y0, int32_t wh, int32_t bh, uint32_t on, uint32_t dot, uint16_t col, uint16_t off);
 /* ARP > KEY: (review V8) CHROMATIC's piano, the keys of the scale lit in the voice's colour, the root dotted */
 static void graph_scale(const track_t *t, uint16_t c)
@@ -253,50 +125,6 @@ static void graph_scale(const track_t *t, uint16_t c)
     piano_draw(18, 62, 38, on, root, c, TE_G3);
 }
 
-static void graph_fx(const track_t *t, uint16_t c)
-{
-    uint32_t i;
-    for (i = 0; i < 4u; i++) {
-        int32_t h = t->p[P_DIST + i] * 80 / 127, x = (int32_t)i * 60 + 28;
-        cv_rect(x, 10, 1, 80, C_LINE);
-        cv_rect(x, 90 - h, 1, h, c);
-        cv_rect(x - 3, 90 - h, 7, 1, c);
-    }
-}
-/* SLICER page: the pattern's 16 steps, a 'x' step a full bar; a '.' step: GATE a bar as high as
- * it stays open (DEPTH), STUT hatched (it repeats the last 'x'); the step playing underlined.
- * Grey when the SLICER is OFF. */
-static void graph_slicer(const track_t *t, uint16_t c)
-{
-    uint32_t i, pat = sl_pattern(t), mode = (uint32_t)t->p[P_SLCR], cur = sl[t - trk].idx;
-    int32_t open = 70 - t->p[P_SLDEPTH] * 70 / 127;      /* px a closed GATE step keeps */
-    uint16_t col = mode == SL_OFF ? C_DIM : c;
-    for (i = 0; i < 16u; i++) {
-        int32_t x = 4 + (int32_t)i * 14 + (int32_t)(i / 4u) * 2, y;
-        if ((pat >> i) & 1u) {
-            cv_rect(x, 10, 11, 70, col);
-        } else if (mode == SL_STUT) {
-            for (y = 10; y < 80; y += 4)
-                cv_rect(x, y, 11, 1, col);
-        } else {
-            cv_rect(x, 79, 11, 1, C_LINE);
-            if (open)
-                cv_rect(x, 80 - open, 11, open, C_DIM);
-        }
-        if (mode != SL_OFF && i == cur)
-            cv_rect(x, 85, 11, 3, C_WHITE);
-    }
-}
-static uint32_t steps_hash(const track_t *t)
-{
-    uint32_t h = 2166136261u, i;
-    for (i = 0; i < NSTEP; i++) {
-        const step_t *st = &t->step[i];
-        h = (h ^ (st->note[0] + st->n * 128u + st->time * 1024u + st->flags * 4096u + st->note[1] * 65536u)) *
-            16777619u;
-    }
-    return h;
-}
 
 static uint32_t str_hash(uint32_t h, const char *s)
 {
@@ -315,42 +143,21 @@ static uint32_t graph_signature(void)
     const page_t *pg = cur_page();
     const track_t *t = TSEL;
     uint32_t h = 2166136261u, i;
-    if (ui.hot_t && settings.zoom)
-        h = str_hash(str_hash(str_hash(h ^ 0x5555u, ui.focus_v), ui.focus_l), ui.focus_u);
-    if (!ui.home && big_page(pg))                    /* the big values: as the columns show them */
+    if (big_page(pg))                    /* the big values: as the columns show them */
         for (i = 0; i < 4u; i++)
             h = str_hash(str_hash(str_hash(h ^ ui.big_c[i] * 31u, ui.big_v[i]), ui.big_l[i]), ui.big_u[i]);
-    if (ui.home)
-        return h ^ (ui.frame / 2u);                  /* scope: redraw every other frame */
     h ^= (uint32_t)pg->graph * 131u + TSEL->eng_req + song.sel * 7777u;
-    if (fam_stage(pg->fam) >= 0 && (pg->graph == GR_FX || big_page(pg))) {   /* a sound page (op_sound): as its knobs move
-                                                     * it; a swept INSERT's notches run */
-        if (pg->graph == GR_INS && t->p[P_ITYPE] >= IT_PHASER)
-            h ^= (ui.frame + 1u) * 40503u;
-    } else if (big_page(pg) && !is_drum(t))          /* the track's scene (ui_op.c): moves while the track sounds */
-        h ^= (t->peak > 64 || op_lvl || op_hit ? ui.frame / 2u : 0u) * 40503u + op_note * 977u + user_of(t) * 31u;
+    if (big_page(pg) && !is_drum(t))                 /* (ARP 2) the sound's name */
+        h ^= user_of(t) * 31u;
     for (i = 0; i < P_COUNT; i++)
         h = (h ^ (uint32_t)t->p[i]) * 16777619u;
     h ^= (uint32_t)TSEL->preset * 7u + (uint32_t)song.g[G_SLOT] * 13u + TSEL->user * 257u + up_gen * 7919u + ui.uslot * 104729u;
-    if (pg->graph == GR_ARP && !is_drum(t))          /* ARP: the stones as the keys change, the hops */
+    if (pg->fam == FAM_ARP && !is_drum(t))           /* ARP, ARP 2: the stones as the keys change, the hops */
         h ^= (t->nheld * 31u + t->arp_note * 977u + (op_arp_hop ? ui.frame + 1u : 0u)) * 40503u;
-    if (pg->graph == GR_LFO && !is_drum(t))          /* LFO: the wave runs (every other frame) */
-        h ^= (ui.frame / 2u + 1u) * 40503u;
-    if (pg->graph == GR_ADSR && !is_drum(t) && op_env_voice(t))   /* ENV: it follows the voice */
-        h ^= (ui.frame / 2u + 1u) * 40503u;
-    if (pg->graph == GR_SLCR && t->p[P_SLCR])        /* the SLICER's step playing */
-        h ^= (sl[song.sel].idx + 1u) * 2654435761u;
     if (pg->fam == FAM_MFX && pg->id[0] == G_DUST)  /* (review V3) MASTER's meter runs */
         h ^= (ui.frame / 2u + 1u) * 40503u;
     if (pg->graph == GR_PROJ)                        /* (the bank) the two summaries, the live state */
         h ^= projpg_sig() * 2654435761u;
-    if (pg->graph == GR_SLOTS)                       /* (a checksum over each slot) */
-        for (i = 0; i < 4u; i++)
-            h ^= (uint32_t)project_used(i) << (20u + i);
-    if (pg->graph == GR_STEPS) {
-        uint32_t ph = song.playing ? t->seq_idx : 0xFFFFu;
-        h ^= steps_hash(t) + ph * 31u + ui.cursor * 7919u;
-    }
     return h;
 }
 /* preset browser (SAVE > PRESETS): the choosers' list (ui_big.c), here in the page's body: the sound large between two rules,
@@ -464,22 +271,6 @@ static void graph_proj(void)
         cv_text(4, 69, &FONT_S, "EMPTY", C_DIM);
     }
 }
-/* the song's parts A..D (SAVE > PARTS): used / empty, the selected one in white */
-static void graph_slots(void)
-{
-    uint32_t i;
-    for (i = 0; i < 4u; i++) {
-        int32_t y = 8 + (int32_t)i * 26;
-        char b[4];
-        int sel = (int32_t)i + 1 == song.g[G_SLOT];
-        b[0] = (char)('A' + i);
-        b[1] = 0;
-        if (sel)
-            cv_rect(4, y + 6, 3, 3, C_WHITE);
-        cv_text(14, y, &FONT_S, b, sel ? C_WHITE : C_GRAY);
-        cv_text(40, y, &FONT_S, project_used(i) ? "USED" : "EMPTY", project_used(i) ? (sel ? C_WHITE : C_HI) : C_DIM);
-    }
-}
 
 /* TRACKS page: four channel strips (mixer style), one under each column: number +
  * REC / ARM / MUTE, the sound's short name, then a level fader with the output meter
@@ -526,149 +317,6 @@ static void trk_short_name(uint32_t c, char *b)      /* the track's sound, b hol
         str_cpy(b, e->name, 13);
 }
 
-static void draw_tracks(void)
-{
-    uint32_t c;
-    if (ui.force) {
-        lcd_fill(0, Y_GRAPH, 240, H_GRAPH, C_BLACK);
-        for (c = 0; c < NTRK; c++)
-            ts.meter[c] = 0;
-    }
-    for (c = 0; c < NTRK; c++) {
-        track_t *t = &trk[c];
-        uint32_t x0 = c * 60u + 4u, sel = c == song.sel, lvl = trk_level(c), mute = !lvl || t->p[P_MUTE];
-        uint32_t arm = (song.rec >> c) & 1u, st = arm ? (song.playing ? 1u : 2u) : mute ? 3u : 0u, sig;
-        uint32_t len = t->p[P_SLEN] > 0 ? (uint32_t)t->p[P_SLEN] : 1u, row = 0xFFFFu;
-        int32_t pk, m;
-        char b[16];
-        if (c == TRK_DRUM) {
-            pk = drums.peak;
-            drums.peak = 0;
-        } else {
-            pk = t->peak;
-            t->peak = 0;
-        }
-        /* head: number (white = selected), REC / ARM / MUTE */
-        sig = 1u + sel + st * 2u;
-        if (ui.force || sig != ts.head[c]) {
-            ts.head[c] = sig;
-            b[0] = (char)('1' + c);
-            b[1] = 0;
-            cv_begin(54, 16, C_BLACK);
-            cv_text(0, 0, &FONT_S, b, sel ? C_WHITE : C_GRAY);
-            if (sel)
-                cv_rect(0, 15, 8, 1, C_WHITE);
-            if (st == 1u || st == 2u) {
-                cv_rect(14, 5, 6, 6, st == 1u ? C_WHITE : C_AMB);
-                cv_text(24, 0, &FONT_S, st == 1u ? "REC" : "ARM", st == 1u ? C_WHITE : C_AMB);
-            } else if (st) {
-                cv_text(14, 0, &FONT_S, "MUTE", C_DIM);
-            }
-            cv_blit(x0, TS_HEAD_Y);
-        }
-        /* the sound: preset name (user preset, DRUM), cut to the column */
-        trk_short_name(c, b);
-        while (b[0] && text_w(&FONT_S, b) > 54)
-            b[str_len(b) - 1u] = 0;
-        sig = str_hash(2u + sel, b);
-        if (ui.force || sig != ts.name[c]) {
-            ts.name[c] = sig;
-            cv_begin(54, 16, C_BLACK);
-            cv_text(0, 0, &FONT_S, b, sel ? C_HI : C_DIM);
-            cv_blit(x0, TS_NAME_Y);
-        }
-        /* fader (LEVEL) + meter of the output */
-        m = mute ? 0 : meter_px(pk);
-        if (m < ts.meter[c] - 3)
-            m = ts.meter[c] - 3;                     /* falls ~20 dB/s */
-        ts.meter[c] = (uint8_t)(m < 0 ? 0 : m);
-        sig = 1u + lvl + ts.meter[c] * 128u + sel * 65536u + (sel && ui.hot_t && ui.hot_col == 1u) * 131072u +
-              (t->p[P_MUTE] != 0) * 262144u;
-        if (ui.force || sig != ts.fader[c]) {
-            int32_t fy = (int32_t)(TS_H - 2u) - (int32_t)lvl * (TS_H - 4) / 127;
-            ts.fader[c] = sig;
-            cv_begin(12, TS_H, C_BLACK);
-            cv_rect(3, 0, 1, TS_H, C_LINE);
-            if (lvl) {
-                cv_rect(2, fy, 3, TS_H - fy, C_DIM);
-                cv_rect(0, fy - 1, 7, 2, (sig & 131072u) ? C_WHITE : sel ? C_HI : C_GRAY);
-            } else {
-                cv_rect(0, TS_H - 2, 7, 2, C_DIM);
-            }
-            if (ts.meter[c])
-                cv_rect(9, TS_H - ts.meter[c], 3, ts.meter[c], C_AMB);
-            cv_blit(x0, TS_Y);
-        }
-        /* the pattern: one band per step over LEN, a note step as wide as its notes */
-        sig = steps_hash(t) * 31u + len * 7u + sel;
-        if (ui.force || sig != ts.ov[c]) {
-            uint32_t i;
-            ts.ov[c] = sig;
-            cv_begin(34, TS_H, C_BLACK);
-            cv_rect(17, 0, 1, TS_H, C_LINE);
-            for (i = 0; i < len; i++) {
-                const step_t *s = &t->step[i];
-                int32_t r0 = (int32_t)(i * TS_H / len), r1 = (int32_t)((i + 1u) * TS_H / len), h = r1 - r0;
-                if (h > 2)
-                    h--;                             /* a gap between steps when there is room */
-                if (h < 1)
-                    h = 1;
-                if (step_on(s)) {
-                    int32_t w = 2 + 6 * (int32_t)s->n;
-                    cv_rect(17 - w / 2, r0, w, h, (s->flags & SF_ACCENT) && sel ? C_WHITE : sel ? C_HI : C_GRAY);
-                } else if (s->time == ST_TIE) {
-                    cv_rect(16, r0, 3, r1 - r0, C_DIM);
-                }
-            }
-            cv_blit(x0 + 14u, TS_Y);
-        }
-        /* play head: a small arrow right of the pattern (white while recording) */
-        if (song.playing)
-            row = ((t->seq_idx % len) * 2u + 1u) * TS_H / (2u * len);
-        sig = 1u + row + (st == 1u) * 65536u;
-        if (ui.force || sig != ts.mark[c]) {
-            int32_t i;
-            ts.mark[c] = sig;
-            cv_begin(5, TS_H, C_BLACK);
-            if (row != 0xFFFFu)
-                for (i = -2; i <= 2; i++) {
-                    int32_t w = 5 - 2 * (i < 0 ? -i : i);
-                    cv_rect(5 - w, (int32_t)row + i, w, 1, st == 1u ? C_WHITE : C_AMB);
-                }
-            cv_blit(x0 + 49u, TS_Y);
-        }
-    }
-}
-
-#if !FELUCCA_ARRANGER                                   /* (PHEBUS wave 3: HOME is the TRACKS page, ui.home is never set:
-                                                         * the scope and its 1 KB snapshot only in a build without it) */
-/* oscilloscope of the output, triggered on a rising zero crossing */
-static void graph_scope(uint16_t c)
-{
-    static int16_t snap[SCOPE_N];
-    uint32_t w = scope_w, i, trig = 0;
-    int32_t py = 50, x, peak = 1500;
-    for (i = 0; i < SCOPE_N; i++) {
-        snap[i] = scope_buf[(w + i) & (SCOPE_N - 1u)];
-        if (snap[i] > peak)
-            peak = snap[i];
-        else if (-snap[i] > peak)
-            peak = -snap[i];
-    }
-    for (i = 1; i < SCOPE_N - 240u; i++)
-        if (snap[i - 1] < 0 && snap[i] >= 0) {
-            trig = i;
-            break;
-        }
-    cv_line(0, 50, 239, 50, C_LINE);
-    for (x = 0; x < 240; x++) {
-        int32_t y = 50 - snap[trig + (uint32_t)x] * 44 / peak;   /* auto-scaled */
-        if (x)
-            cv_line(x - 1, py, x, y, c);
-        py = y;
-    }
-}
-#endif
 
 /* SLOOP 2.4: a page without a graph (EDIT, VOICE, the DEST pages, GLOBAL, MASTER, SYSTEM...): its values
  * large in the empty space, 2 x 2 as the knobs (KNOB 1 2 / KNOB 3 4), the one turned in white; one value
@@ -707,7 +355,7 @@ static int menu_page(const page_t *pg)
 }
 static int dev_restart(uint32_t id);                    /* (ui_menu.c) */
 /* (review V3, Ben 26 Nov 2026: "plain rows on GLO") each knob a row: its number in a chip, its name, its value printed
- * right-aligned (no bar: the dials under give the rest); COLOUR shows the palette's colours, USB and SERIAL say RESTART
+ * right-aligned (no bar: the dials under give the rest); USB says RESTART
  * while the change waits for the next start */
 static void graph_menu(const track_t *t)
 {
@@ -731,11 +379,7 @@ static void graph_menu(const track_t *t)
         }
         xv = 228 - text_w(&FONT_S, v);
         cv_text(xv, y + 7, &FONT_S, v, vc);
-        if (id == V_COLOR) {                            /* the palette's colours, left of its name */
-            uint32_t q;
-            for (q = 0; q < 5u; q++)
-                cv_rect(xv - 8 - (5 - (int32_t)q) * 12, y + 10, 9, 9, pal[q]);
-        } else if (id >= V_DEV0 && id <= V_DEVN && dev_restart(id)) {
+        if (id >= V_DEV0 && id <= V_DEVN && dev_restart(id)) {
             cv_text(xv - 8 - text_w(&FONT_S, "RESTART"), y + 7, &FONT_S, "RESTART", C_AMB);
         }
         cv_rect(22, y + 25, 206, 1, C_LINE);
@@ -818,53 +462,29 @@ static void draw_graph(void)
     const page_t *pg = cur_page();
     const track_t *t = TSEL;
     uint16_t c = TE_COL[song.sel & 3u];               /* LIVE: the curves in the track's colour */
-    uint32_t sig, top, drum_note = !ui.home && is_drum(t) && !page_for_drum(pg);
+    uint32_t sig, top, drum_note = is_drum(t) && !page_for_drum(pg);
     sig = graph_signature();
     if (!ui.force && sig == ui.graph_sig)
         return;
     ui.graph_sig = sig;
     cv_begin(240, H_GRAPH, C_BLACK);
     cv_oy = G_OY;
-    if (ui.home) {
-#if !FELUCCA_ARRANGER
-        graph_scope(c);
-#endif
-    } else if (drum_note) {                          /* a page the drum track has no use for */
+    if (drum_note) {                          /* a page the drum track has no use for */
         static const char *const L[2] = {"DRUM VOICE", "NOT ON THIS VOICE"};
         cv_text((240 - text_w(&FONT_S, L[0])) / 2, 26, &FONT_S, L[0], C_HI);
         cv_text((240 - text_w(&FONT_S, L[1])) / 2, 52, &FONT_S, L[1], C_DIM);
     } else {
         switch (pg->graph) {
-        case GR_ADSR:
-            graph_adsr(t, c);
-            break;
-        case GR_LFO:
-            graph_lfo(t, c);
-            break;
-        case GR_STEPS:
-            graph_steps(t, c);
-            break;
         case GR_SCALE:
             graph_scale(t, c);
             break;
         case GR_ARP:
             cv_oy = 0;
-            op_arp_scene(t);                         /* the stepping stones (ui_op.c) */
-            break;
-        case GR_FX:
-            cv_oy = 0;
-            op_sound(t, pg);              /* what the knobs do, big (ui_op.c, review 8) */
-            break;
-        case GR_SLCR:
-            graph_slicer(t, c);
+            op_arp_scene(t, 0);                      /* the stepping stones (ui_op.c) */
             break;
         case GR_BROWSE:
             cv_oy = 0;
             graph_browse();
-            break;
-        case GR_SLOTS:
-            cv_oy = 0;
-            graph_slots();
             break;
         case GR_USER:
             cv_oy = 0;
@@ -889,37 +509,27 @@ static void draw_graph(void)
                     graph_mix(pg);
                 } else if (menu_page(pg)) {
                     graph_menu(t);
-                } else if (fam_stage(pg->fam) >= 0) {        /* a sound page: what its knobs do, big (review 8) */
-                    op_sound(t, pg);
                 } else if (is_drum(t)) {
                     graph_big();
-                } else {
-                    op_synth_scene((track_t *)t, opk.ratio, pg->id[0] == P_E0 && t->eng_req % NENGINES == 0u);
+                } else {                                     /* ARP 2: the stones, with its own four on them */
+                    op_names(t);
+                    op_arp_scene(t, 1);
                 }
             }
             break;
         }
     }
-    if (!ui.home && !drum_note && !is_drum(t) && !big_page(pg) && pg->graph != GR_BROWSE && pg->graph != GR_SLOTS &&
+    if (!drum_note && !is_drum(t) && !big_page(pg) && pg->graph != GR_BROWSE && pg->graph != GR_SLOTS &&
         pg->graph != GR_USER && pg->graph != GR_SPATT && pg->graph != GR_UKIT && pg->graph != GR_PROJ) {                      /* over a graph (they keep to the lower rows): the track's sound */
         cv_oy = 0;
         op_names(t);
     }
-    top = !ui.home && !drum_note && (pg->graph == GR_BROWSE || pg->graph == GR_SLOTS || pg->graph == GR_USER || pg->graph == GR_SPATT || pg->graph == GR_UKIT ||
+    top = !drum_note && (pg->graph == GR_BROWSE || pg->graph == GR_SLOTS || pg->graph == GR_USER || pg->graph == GR_SPATT || pg->graph == GR_UKIT ||
                                      pg->graph == GR_PROJ || big_page(pg));   /* these draw from the top */
     cv_oy = 0;
-    if (ui.hot_t && settings.zoom && !(top && big_page(pg) && !drum_note)) {   /* (the big values show it already) */                 /* focus (menu ZOOM): the touched value, large and white */
-        int32_t x;
-        top = 1;
-        cv_rect(0, 0, 150, 50, C_BLACK);
-        cv_text(4, 0, &FONT_S, ui.focus_l, C_GRAY);
-        x = cv_text(4, 16, &FONT_L, ui.focus_v, C_WHITE);
-        cv_text(x + 4, 30, &FONT_S, ui.focus_u, C_DIM);
-    }
     /* graphs keep out of the top G_OY rows: skip them unless something is (or was) there; on the sound chain the
      * bottom rows are the signal path's (draw_foot) */
-    if (!ui.home)
-        cv_h = 131 - Y_GRAPH;                           /* (wave 9: the tab row under it, ui_nav.c) */
+    cv_h = 131 - Y_GRAPH;                           /* (wave 9: the tab row under it, ui_nav.c) */
     cv_blit_from(0, Y_GRAPH, top || ui.graph_top || ui.force ? 0u : G_OY);
     ui.graph_top = (uint8_t)top;
     key_strip_c = ~0u;                                  /* (wave 10: the chord strip over it, again) */
@@ -928,18 +538,17 @@ static void draw_graph(void)
 /* under the graph (wave 9): the tab row every screen has, the categories of the button's group and the page in it (ui_nav.c) */
 static void nav_tabs(uint16_t col, const char *banner, uint32_t *cache);
 /* (wave 10, Ben: black keys "Only live when drawn") the chord modifiers (seq.c CHORD+): drawn in the black-key strip on ARP's
- * KEY pages while a chord mode is on, and live only there (seq.c chord_mods_drawn); held: lit */
-static int key_strip_on(void)
+ * KEY pages while a chord mode is on, and live only there (seq.c chord_mods_drawn); held: lit. Live, not drawn, under a
+ * screensaver or the REC screen over that page (Ben, 29 Nov 2026: the keys keep the page's behaviour under them) */
+static int key_strip_live(void)
 {
-    const page_t *pg = cur_page();
-    return !ui.home && !ui.menu && ui.layer == LY_PLAY && !vis_shown() && !rec_wait && !on_drum_page() && pg->cat == CT_KEY &&
-           !is_drum(TSEL) && TSEL->p[P_CHORD];
+    return !ui.menu && ui.layer == LY_PLAY && !on_drum_page() && cur_page()->cat == CT_KEY && !is_drum(TSEL) &&
+           TSEL->p[P_CHORD];
 }
+static int __attribute__((noinline)) key_strip_on(void) { return key_strip_live() && !vis_shown() && !rec_wait; }
 static void draw_foot(void)
 {
     const page_t *pg = cur_page();
-    if (ui.home)
-        return;
     nav_tabs(pg->scope == SC_GLOBAL ? TE_G4 : TE_COL[(is_drum(TSEL) ? TRK_DRUM : song.sel) & 3u], 0, &ui.foot_sig);
     if (key_strip_on()) {
         static const char *const CM[11] = {"3RD", "7TH", "SUS4", "9TH", "INV", "3RD", "7TH", "SUS4", "9TH", "INV", "3RD"};
@@ -976,7 +585,7 @@ static void draw_columns(void)                         /* the four knobs of the 
             dval_fit(fv[c]);
         }
         op_dials(lab, fvp, opk.ratio, 0, opk.dim, sc == SC_GLOBAL && !drums_page(cur_page()) ? TE_G4 : TE_COL[tr & 3u],
-                 song.sel * 7u + ui.page * 31u + ui.home, &ui.col_sig);
+                 song.sel * 7u + ui.page * 31u, &ui.col_sig);
     }
     {                                                   /* the track bar under them: it follows the track selected here */
         static uint32_t bar;
@@ -988,15 +597,6 @@ static void draw_columns_set(void)
     uint32_t c;
     char val[12];
     const char *unit;
-    if (ui.home) {
-        for (c = 0; c < 4u; c++) {
-            int16_t *vp;
-            const param_desc_t *d = home_param(c, &vp);
-            param_format(d, *vp, val, &unit);
-            draw_column(c, d->label, val, unit, VAL(c), RATIO(d, *vp), param_icon(d, *vp));
-        }
-        return;
-    }
     if (is_drum(TSEL) && !page_for_drum(cur_page())) {   /* "DRUM TRACK" (the graph says so) */
         for (c = 0; c < 4u; c++)
             draw_column(c, "", "", "", C_HI, -1, ICON_AUTO);
@@ -1161,7 +761,7 @@ static void ui_draw(void)
                                                          * the hold's ring: the question it answers stays with its screen;
                                                          * wave 10: nor the layer that asked letting go, so SAVE can be held
                                                          * after EDIT or SEQ) */
-                                 ui.home * 3u + ui.page * 977u + drum_keys * 5u + vis_on * 11u) % 32749u);
+                                 ui.page * 977u + drum_keys * 5u + vis_on * 11u) % 32749u);
         if (!ui.msg_t)
             ;
         else if ((msg_scr & 0x7FFFu) == 0x7FFFu)
@@ -1241,7 +841,7 @@ static void ui_draw(void)
         lcd_fill(0, 0, 240, 240, C_BLACK);
         ui.force = 1;
     }
-    if (!ui.home && cur_page()->scope == SC_TRK) {
+    if (cur_page()->scope == SC_TRK) {
         studio_tracks_draw();
         ui_timers();
         ui.force = 0;
@@ -1262,14 +862,10 @@ static void ui_draw(void)
     }
     if (ui.force)
         draw_frame();
-    felucca_dbg.stage = 3;
     draw_head();
-    felucca_dbg.stage = 4;
     draw_columns();
-    felucca_dbg.stage = 5;
     draw_graph();
     ui_timers();
-    felucca_dbg.stage = 6;
     draw_foot();
     ui.force = 0;
 }

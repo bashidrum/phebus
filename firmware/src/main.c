@@ -28,7 +28,6 @@ FM1_HOT void fm1_timer5_irq(void)
     static uint32_t sub, owed;
     uint32_t t0 = fm1_ticks(), usb_due = sub % 5u == 0u;
     fm1_timer5_ack();
-    felucca_dbg.timer_irqs++;
     fm1_input_tick();
     {   /* milliseconds from the 24 MHz TIMER4 (robust to a late tick) */
         static uint32_t last, acc;
@@ -48,12 +47,10 @@ FM1_HOT void fm1_timer5_irq(void)
     if (++sub == 10u)
         sub = 0;
     if (felucca_dbg.in_audio) {
-        felucca_dbg.nested++;
 #if FELUCCA_UAC
         uac_service();                          /* (every tick: KARMA 3.0 after JIANT FM 0.9.10, the stems' packets) */
 #endif
         t5_nested_ticks += fm1_ticks() - t0;
-        t5_all_ticks += fm1_ticks() - t0;
         return;
     }
     if (owed & 1u)
@@ -66,7 +63,6 @@ FM1_HOT void fm1_timer5_irq(void)
         t5_uart_poll();
 #endif
     owed = 0;
-    t5_all_ticks += fm1_ticks() - t0;
 }
 extern void isr_timer5(void);
 
@@ -166,15 +162,9 @@ static void fm1_main(void)
         memset(&felucca_dbg, 0, sizeof felucca_dbg);
         felucca_dbg.magic = DBG_MAGIC;
     }
-    felucca_dbg.boots++;
     felucca_dbg.max_us = 0;
     felucca_dbg.in_audio = 0;                       /* .noinit: a reset inside the audio ISR left it set, and
                                                        TIMER5 would treat every tick as nested (no USB poll) */
-    felucca_dbg.prev_stage = felucca_dbg.stage;     /* a WDT reset leaves the last breadcrumb here */
-    felucca_dbg.prev_page = felucca_dbg.page;
-    felucca_dbg.prev_home = felucca_dbg.home;
-    felucca_dbg.prev_frames = felucca_dbg.ui_frames;
-    felucca_dbg.prev_rst = fm1_boot.p3_rst;
     fm1_input_init();
     fm1_adc_init();
     panel_init();
@@ -185,15 +175,8 @@ static void fm1_main(void)
     fm1_guard_enable(FM1_GUARD_PC);                     /* (CPU1 boots through mask ROM: the PC limits after it) */
 #endif
     audio_init();
-#if FELUCCA_CDC
-    usb_cdc_on = usb_serial;                            /* menu USB SERIAL (persist_boot read it): before USB starts */
-#endif
 #if FELUCCA_UAC
     usb_stems = (uint8_t)(FELUCCA_UAC_STEMS && usb_stems_set);   /* menu USB AUDIO = STEMS: 6 channels, no console */
-#if FELUCCA_CDC
-    if (usb_stems)
-        usb_cdc_on = 0;
-#endif
 #endif
 #if FELUCCA_UAC
     usb_ring_clear();                                   /* (3.1.5: the ring is in RAM's code space, FM1_RAMBSS) */
@@ -294,23 +277,13 @@ static void fm1_main(void)
             bootguard.pending = 0;
             fm1_enter_uboot();
         }
-#if FELUCCA_CDC
-        cdc_task();
-#endif
-        felucca_dbg.ui_frames++;
-        felucca_dbg.page = ui.page;
-        felucca_dbg.home = ui.home;
-        felucca_dbg.stage = 1;
         ui_input();
-        felucca_dbg.stage = 2;
         ui_leds();
         ui_draw();
-        felucca_dbg.stage = 8;
         autosave_tick();                                /* the working project into flash, when quiet */
 #if FELUCCA_ARRANGER
         sections_flush();                               /* live sections and the settings, when quiet */
 #endif
-        felucca_dbg.stage = 9;
         while (fm1_ms - m < 15u) {                               /* ~60 UI frames/s at most */
             ui_input();
 #if FELUCCA_OTA

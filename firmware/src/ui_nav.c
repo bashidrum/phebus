@@ -96,7 +96,7 @@ static uint32_t nav_cat(uint32_t *k, uint32_t *n)
         *n = VIS_N;
         return CT_SAVER;
     }
-    if (ui.home || cur_page()->scope == SC_TRK)
+    if (cur_page()->scope == SC_TRK)
         return CT_HOME;
     if (on_drum_page()) {
         if (stl_shown())
@@ -195,6 +195,9 @@ static void nav_go(uint32_t c, uint32_t k)
         drum_keys = DK_CHROM;
         if (!drum_pg)
             dpg_go(drum_pg_last, drum_half[drum_pg_last % DPG_TABS]);
+        if (!dpg_snd())                                 /* (29 Nov 2026) the keys play the selected sound: the knobs are its
+                                                         * own (its SRC page), never the kit's (SLICER, the kit FX) */
+            dpg_go(1u, drum_half[1]);
         ui.force = 1;
         return;
     case CT_SAVER: {
@@ -251,7 +254,7 @@ static void nav_go(uint32_t c, uint32_t k)
  * HOME leaves it there */
 static void home_ret_take(void)
 {
-    home_ret = 1u | (ui.home ? 2u : 0u) | (stl_view ? 4u : 0u) | (uint32_t)(drum_keys & 3u) << 3 | (uint32_t)ui.page << 8 |
+    home_ret = 1u | (stl_view ? 4u : 0u) | (uint32_t)(drum_keys & 3u) << 3 | (uint32_t)ui.page << 8 |
                (uint32_t)(ly_lock & 15u) << 16;
 }
 static void home_ret_go(void)
@@ -261,8 +264,7 @@ static void home_ret_go(void)
     vis_on = 0;
     ui.menu = 0;
     ui.page = (uint8_t)(r >> 8);
-    ui.home = (uint8_t)((r >> 1) & 1u);
-    song.seq_mode = !ui.home && cur_page()->fam == FAM_SEQ;
+    song.seq_mode = cur_page()->fam == FAM_SEQ;
     stl_view = (uint8_t)((r >> 2) & 1u);
     drum_keys = (uint8_t)((r >> 3) & 3u);
     ly_lock = (uint8_t)((r >> 16) & 15u);               /* (the layer kept open again: layers_input shows it) */

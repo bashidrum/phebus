@@ -10,20 +10,17 @@ static uint8_t drum_cursor;              /* the drum GRID's step anchor (its pag
 static uint32_t drum_dec_id(void) { return drum_model() == DM_SYN ? DSP_S0 + DS_DECAY : DSP_DEC; }   /* the sound's decay */
 static void trk_short_name(uint32_t c, char *b);
 static void op_header(const char *tag, uint16_t tc, const char *title, uint32_t *cache);   /* ui_op.c */
-static void op_knobs(const char *const lab[4], const char *const val[4], const char *const *unit, const int32_t ratio[4],
-                     uint32_t dim, uint32_t sig, uint32_t *cache);
 static void op_trackbar(uint32_t *cache);
 static void op_dials(const char *const lab[4], const char *const val[4], const int32_t ratio[4], uint32_t locked,
                      uint32_t dim, uint16_t col, uint32_t sig, uint32_t *cache);   /* (ui_drum.c) */
 static const uint16_t *dial_tint;                       /* (ui_drum.c) */
 static void dval_fit(char *b);                          /* (ui_drum.c) */
-static void op_drum_steps(uint32_t bank, uint32_t len);   /* (ui_op.c) */
 static void op_home_body(void);
 static void op_box(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c);
 static uint16_t bk_drawn;                               /* (ui_op.c: the black keys drawn with a job, for the lights) */
 static uint32_t bk_drawn_f;                             /* (.. the frame; wave 13: the STUTTER lane's too, ui_stut.c) */
 static void op_badge(int32_t x, int32_t y, char ch, uint16_t bg);
-static int on_drum_page(void) { return !ui.home && cur_page()->scope == SC_DRUM; }
+static int on_drum_page(void) { return cur_page()->scope == SC_DRUM; }
 static int stl_shown(void);                            /* (ui_stut.c) */
 
 /* ---------------------------------------------------------------- style --- */
@@ -43,7 +40,7 @@ static const uint16_t TE_DIM[4] = {RGB(48, 40, 82), RGB(14, 54, 83), RGB(87, 44,
 #define TE_DRUM TE_COL[3]
 /* Ben's rule (SPEC.md, 20 Nov 2026): a voice's colour means "this acts on that voice". A knob strip is tinted by what
  * each knob acts on: 0..3 a track, 4 neutral (general or global controls). knob_tint[] is set by the screen that draws
- * the strip, just before op_knobs / te_dials. */
+ * the strip, just before op_dials. */
 #define TINT_NEUTRAL 4u
 static const uint16_t *const TE_TINTS[3] = {TE_COL, TE_MID, TE_DIM};
 static uint8_t knob_tint[4] = {0, 1, 2, 3};
@@ -54,8 +51,6 @@ static uint16_t tint_col(uint32_t k, uint32_t shade)    /* shade 0 full, 1 mid, 
     return v < 4u ? TE_TINTS[shade][v] : NEU[shade];
 }
 static void knob_tint_all(uint32_t v) { knob_tint[0] = knob_tint[1] = knob_tint[2] = knob_tint[3] = (uint8_t)v; }
-static void knob_tint_voices(void) { knob_tint[0] = 0, knob_tint[1] = 1, knob_tint[2] = 2, knob_tint[3] = 3; }
-static uint32_t knob_tint_sig(void) { return knob_tint[0] + knob_tint[1] * 5u + knob_tint[2] * 25u + knob_tint[3] * 125u; }
 
 static void te_disc(int32_t cx, int32_t cy, int32_t r, uint16_t c)     /* filled circle */
 {
@@ -83,24 +78,8 @@ static void te_dial(int32_t cx, int32_t cy, int32_t r, int32_t ratio, uint16_t c
         te_disc(cx, cy, 2, C_WHITE);
     }
 }
-static void te_play_icon(int32_t x, int32_t y, int playing)
-{
-    int32_t i;
-    if (playing)
-        for (i = 0; i < 12; i++)
-            cv_rect(x + i, y + i / 2, 1, 14 - i, C_WHITE);   /* a triangle */
-    else
-        cv_rect(x, y + 1, 12, 12, TE_G3);
-}
 static uint32_t studio_hash(uint32_t h, const char *p)
 { while (*p) h = h * 31u + (uint8_t)*p++; return h; }
-static void te_lower(char *d, const char *s, uint32_t n)
-{
-    uint32_t i;
-    for (i = 0; i + 1u < n && s[i]; i++)
-        d[i] = s[i] >= 'A' && s[i] <= 'Z' ? (char)(s[i] + 32) : s[i];
-    d[i] = 0;
-}
 static void te_upper(char *d, const char *s, uint32_t n)   /* (d may be s) */
 {
     uint32_t i;
@@ -145,52 +124,12 @@ static void te_text_c(int32_t cx, int32_t y, const char *s, uint16_t c)   /* cen
     cv_text(cx - text_w(&FONT_S, s) / 2, y, &FONT_S, s, c);
 }
 
-/* the dial strip: KNOB 1..4, label + value under each (a dial with no label: an empty column); a
- * message replaces it */
-static void te_dials(int32_t y0, const char *const lab[4], const char *const val[4], const int32_t ratio[4],
-                     uint32_t sig, uint32_t *cache)
-{
-    uint32_t k;
-    sig = studio_hash(sig + knob_tint_sig() * 7919u, ui.msg_t ? ui.msg : "");
-    for (k = 0; k < 4u; k++) {
-        sig = studio_hash(sig * 7u + (uint32_t)ratio[k] + (ui.hot_t && ui.hot_col == k) * 5003u, lab[k]);
-        sig = studio_hash(sig, val[k]);
-    }
-    if (!ui.force && sig == *cache)
-        return;
-    *cache = sig;
-    cv_begin(240, ui.msg_t ? 240u - (uint32_t)y0 : 40u, C_BLACK);
-    if (ui.msg_t) {                                     /* a message: a white bar */
-        cv_rect(0, 10, 240, 32, C_WHITE);
-        cv_text((240 - text_w(&FONT_S, ui.msg)) / 2, 18, &FONT_S, ui.msg, C_BLACK);
-        cv_blit(0, (uint32_t)y0);
-        return;
-    }
-    for (k = 0; k < 4u; k++) {
-        int32_t cx = 30 + 60 * (int32_t)k;
-        if (!lab[k][0])
-            continue;
-        te_dial(cx, 12, 11, ratio[k], tint_col(k, 0), tint_col(k, 2));
-        if (ui.hot_t && ui.hot_col == k) {              /* turned: the label inverted in the knob's colour (review 16e) */
-            int32_t w = text_w(&FONT_S, lab[k]);
-            cv_rect(cx - w / 2 - 1, 24, w + 1, 16, tint_col(k, 0));
-            te_text_c(cx, 24, lab[k], C_BLACK);
-        } else {
-            te_text_c(cx, 24, lab[k], TE_G3);
-        }
-    }
-    cv_blit(0, (uint32_t)y0);
-    cv_begin(240, 16, C_BLACK);                         /* the values */
-    for (k = 0; k < 4u; k++)
-        te_text_c(30 + 60 * (int32_t)k, 0, val[k], TE_G4);
-    cv_blit(0, (uint32_t)y0 + 40u);
-}
 
 static void studio_open(uint32_t scope)
 {
     uint32_t i;
     for (i = 0; i < NPAGES; i++) if (PAGES[i].scope == scope) {
-        ui.page = (uint8_t)i; ui.home = 0; song.seq_mode = 0; ui.force = 1;
+        ui.page = (uint8_t)i; song.seq_mode = 0; ui.force = 1;
         ui.msg_t = 0; ui.entry_open = 0; return;
     }
 }
@@ -213,53 +152,7 @@ static void rec_toggle(void)
         rec_wait = 1;                   /* stopped: the first note starts it */
 }
 
-/* the loop position of track t: "bar.beat" in its pattern (1.1 .. ) */
-static void loop_pos(const track_t *t, char *b)
-{
-    uint32_t len = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP), s = t->seq_idx % len, k;
-    fmt_int(b, (int32_t)(s / 16u + 1u));
-    k = str_len(b);
-    b[k] = '.';
-    b[k + 1] = (char)('1' + (s % 16u) / 4u);
-    b[k + 2] = 0;
-}
 
-/* the header of the live screens: BPM, transport, the loop position, the beat lights, REC */
-static void te_header(const char *title, uint16_t tc, uint32_t *cache)
-{
-    char b[12];
-    uint32_t beat = clk_beat, k, playing = song.playing;
-    uint32_t sig = studio_hash((uint32_t)song.g[G_BPM] * 7u + playing * 3u + (song.rec != 0) * 1999u +
-                               (playing ? beat * 131u + TSEL->seq_idx * 7919u : 0u) + (uint32_t)song.g[G_CLOCK] * 77u +
-                               (ui.bpm_t != 0) * 104729u + song.solo * 37u, title);
-    sig = sig * 31u + tc;
-    if (!ui.force && sig == *cache)
-        return;
-    *cache = sig;
-    cv_begin(240, 40, C_BLACK);
-    fmt_int(b, song.g[G_BPM]);
-    cv_text(4, 4, &FONT_L, b, ui.bpm_t ? C_WHITE : TE_G4);
-    cv_text(4 + text_w(&FONT_L, b) + 4, 20, &FONT_S, "bpm", TE_G3);
-    te_play_icon(104, 6, (int)playing);
-    if (playing) {                                     /* bar.beat in the selected track's loop */
-        loop_pos(TSEL, b);
-        cv_text(122, 5, &FONT_S, b, C_WHITE);
-    }
-    for (k = 0; k < 4u; k++)                           /* the four beats of the bar */
-        cv_rect(104 + (int32_t)k * 9, 26, 7, 7, playing && beat % 4u == k ? (k || !song.rec ? C_WHITE : TE_RED) : TE_G2);   /* (red: recording only) */
-    if (song.rec) {
-        te_disc(224, 12, 8, TE_RED);
-        cv_text(176, 4, &FONT_S, "rec", TE_RED);
-        if (song.g[G_CLOCK] != 0)                       /* the click is on */
-            cv_text(168, 22, &FONT_S, "click", TE_G3);
-    } else {
-        cv_text(240 - text_w(&FONT_S, title) - 4, 5, &FONT_S, title, tc);
-        if (song.solo)
-            cv_text(236 - text_w(&FONT_S, "solo"), 22, &FONT_S, "solo", C_WHITE);
-    }
-    cv_rect(0, 39, 240, 1, TE_G1);
-    cv_blit(0, 0);
-}
 
 /* --------------------------------------------------------------- TRACKS --- */
 /* swing, MPC style: "62%" */
@@ -349,7 +242,6 @@ static void studio_tracks_draw(void)
 
 /* ---------------------------------------------------------------- DRUMS --- */
 static const char *const LV_NAME[4] = {"norm", "ghost", "soft", "hard"};
-static uint32_t lvl_rank(uint32_t lvl);                 /* (below) ghost 0, soft 1, norm 2, hard 3 */
 /* the level order of the knobs: ghost < soft < norm < hard */
 static const uint8_t LV_UP[4] = {LV_GHOST, LV_SOFT, LV_NORM, LV_HARD};
 static uint16_t lvl_col(uint32_t lvl)                   /* a hit's colour by its level */
@@ -408,7 +300,6 @@ static void pads_tick(void)                             /* once a frame: the hit
 #include "ui_drum.c"               /* (PHEBUS wave 3) the drum screen, the Rytm's way */
 #include "ui_kit.c"                /* (wave 12) changing a drum sound, a whole kit; SAVE > KITS */
 
-static uint32_t lvl_rank(uint32_t lvl) { return lvl == LV_GHOST ? 0u : lvl == LV_SOFT ? 1u : lvl == LV_NORM ? 2u : 3u; }
 
 /* the DRUMS screen (the SC_DRUM page): the STUTTER lane (ui_stut.c, FX's STUT on any voice), a synth track's GRID
  * (ui_grid.c), the drum screen or its MUTE mode (ui_drum.c) */

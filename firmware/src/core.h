@@ -20,8 +20,7 @@ enum { V_POLY, V_MONO, V_LEGATO, V_UNISON };   /* P_VOICE */
  * (engines.c ENGINES[], params.c N_ENGNAME follow this order). (The SLICE engine, never built by default, went with the
  * user sample slots it played: PHEBUS wave 1) */
 #define NENGINES 16
-#define ENGI_GRAIN 8u            /* GRAIN, PHYS, NOISE (SLOOP 2.5, appended after FM6: the stores keep the numbers) */
-#define ENGI_PHYS 10u
+#define ENGI_GRAIN 8u            /* GRAIN (then 10 PHYS, 11 NOISE: SLOOP 2.5, appended after FM6: the stores keep the numbers) */
 #define ENGI_NOISE 11u
 #define ENGI_PRISM 12u           /* PRISM (Plaits' models), appended after them all */
 #define ENGI_ELEM 13u            /* ELEMENTS (Elements' exciters on PHYS's bank: eng_elem.c) */
@@ -99,7 +98,11 @@ enum {                          /* per-track parameters */
 /* an FX slot's TYPE (stored: append-only). CHORUS, REVERB and DELAY are the shared effects (GLO's), a slot of theirs the voice's
  * send to them; the others run in the slot, in series (fx.c xs_run) */
 enum { XT_OFF, XT_CHORUS, XT_PHASER, XT_FLANGER, XT_REVERB, XT_DELAY, XT_DIST, XT_SOFT, XT_HARD, XT_FOLD, XT_FUZZ, XT_CRUSH,
-       XT_EQ, XT_N };
+       XT_EQ, XT_VOWEL, XT_N };
+/* (29 Nov 2026, Ben's pick "Add VOWEL slot, drop SPEECH") a VOWEL slot has four knobs: VOWEL RESO (its TIME, INTENSITY),
+ * MIX (its AMOUNT), RATE. RATE, the fourth, is the INSERT's A, B or C for slot 1, 2 or 3: the drum voice's INSERT only uses them,
+ * a synth voice keeps them free (fx_from_legacy reads an old sound's there, then sets them back) */
+#define P_XS4(k) (P_IA + (k))
 static inline int xt_send(int32_t ty) { return ty == XT_CHORUS || ty == XT_REVERB || ty == XT_DELAY; }
 #define P_COUNT_V8 (P_E7 + 1)            /* parameters before wave 4 (format 8 as wave 3 wrote it, user preset records v1) */
 enum { VF_LP24, VF_LP12, VF_BP, VF_HP, VF_NTYPE };   /* the voice filter's TYPE (P_FTYPE) */
@@ -315,7 +318,6 @@ typedef struct track {
     uint8_t held[16];
     uint8_t nheld;
     uint8_t arp_phys;            /* keys physically held for the arp */
-    uint8_t latched;             /* HOLD: keep notes after release */
     /* arp runtime (clock units: samples x BPM, fx.c BEAT_U) */
     uint32_t arp_pos;            /* stopped: units into the current arp step */
     uint32_t arp_abs;            /* playing: the arp step of the transport grid last played */
@@ -455,8 +457,6 @@ static uint32_t dly_units(uint32_t d)
     return d < NDIV_SHORT ? BEAT_U / DIV_DEN[d] : d == NDIV_SHORT ? BEAT_U * 3u / 4u : d == NDIV_SHORT + 1u ? BEAT_U * 3u / 8u
                                                                                          : BEAT_U * 3u / 2u;   /* 1/4D (2.6) */
 }
-/* length of one step (N_SDIV order) in samples at the song tempo (rounded down) */
-static uint32_t div_samples(uint32_t div) { return div_units(div) / (uint32_t)song.g[G_BPM]; }
 /* length of the delay's TIME (N_DLY order) in samples at the song tempo (rounded down) */
 static uint32_t dly_samples(uint32_t d) { return dly_units(d) / (uint32_t)song.g[G_BPM]; }
 /* SLOOP 2.6, after Felucca 1.5.1: REV THROW / ECHO THROW: while held, every track's send to the reverb / the delay

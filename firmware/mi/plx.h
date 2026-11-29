@@ -5,10 +5,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-enum {
+enum {                           /* (6OP A .. C, SPEECH and PARTICLE are not built: plx_size 0; their numbers are stored, kept) */
     PLX_VA, PLX_VCF, PLX_PD, PLX_FM, PLX_6OP_A, PLX_6OP_B, PLX_6OP_C, PLX_GRAIN, PLX_TERRAIN, PLX_STRMACH,
     PLX_CHIP, PLX_STRING, PLX_MODAL, PLX_NOISE, PLX_SPEECH, PLX_PARTICLE, PLX_BD, PLX_SD, PLX_HH, PLX_COUNT
 };
+#define PLX_GONE_MASK (1u << PLX_6OP_A | 1u << PLX_6OP_B | 1u << PLX_6OP_C | 1u << PLX_SPEECH | 1u << PLX_PARTICLE)
+#define PLX_GONE(k) ((unsigned)(k) < 32u && (PLX_GONE_MASK >> (unsigned)(k) & 1u))
 #define PLX_MAX_BLOCK 24u
 enum { PLX_TRIG_LOW = 0, PLX_TRIG_RISE = 1, PLX_TRIG_UNPATCHED = 2, PLX_TRIG_HIGH = 4 };   /* (Plaits' TriggerState) */
 typedef struct {

@@ -53,13 +53,11 @@ static struct { uint32_t magic, stage, page, home, ui_frames; } felucca_dbg;
 static int16_t scope_buf[SCOPE_N], scope_bufr[SCOPE_N];
 static uint32_t scope_w;
 #include "../firmware/src/panel.c"
+static void flash_chip(char *b) { str_cpy(b, "UC25HQ80", 12); }   /* (felucca.c: the chip read at boot; here the longer name) */
 #include "../firmware/src/ui.c"
 #ifndef REAL_PROJECT                               /* (tests/bank_test.c: project.c itself, on a simulated NOR) */
-static uint32_t saves, loads, erases;
+static uint32_t saves;
 static int project_used(uint32_t i) { return i < 2; }
-static void project_save(uint32_t i) { (void)i; saves++; ui_message("SAVED"); }
-static void project_load(uint32_t i) { (void)i; loads++; }
-static void project_erase(uint32_t i) { (void)i; erases++; ui_message("ERASED"); }
 static uint32_t arrangement_ready(void) { return 3; }
 static void arrangement_apply(uint32_t s) { (void)s; }
 static int32_t chain_due(void) { return -1; }        /* (28 Nov 2026: CHAIN, project.c arranger_scene.c; tests/w15_test.c) */
@@ -106,7 +104,6 @@ static int up_load(uint32_t k) { (void)k; return 0; }
 static int up_load_to(track_t *t, uint32_t k) { (void)t; (void)k; return 0; }
 static uint32_t up_count(void) { return 2; }
 static uint32_t up_nth(uint32_t n) { return n; }
-static uint32_t up_rank(uint32_t s) { return s; }
 static uint32_t up_engine(uint32_t k) { return k ? ENGI_PRISM : ENGI_ACID; }   /* (MY LEAD on track 1, MY PAD on 3) */
 static void up_name(uint32_t k, char *b) { str_cpy(b, k ? "MY PAD" : "MY LEAD", 13); }
 static void up_slot_label(char *b, uint32_t k) { fmt_int(b, (int32_t)k + 1); }
@@ -124,6 +121,23 @@ static void settings_save(void) {}
 #include "../firmware/src/ui_menu.c"
 #include "../firmware/src/ui_input.c"
 #include "../firmware/src/splash.c"
+/* a stage's pages on the synth GRID's tab (TRIG: its two pages and PATTERN) */
+static uint32_t syn_halves(uint32_t tab)
+{
+    uint32_t n = 0;
+    if (!tab)
+        return TH_N;
+    while (n < 8u && stage_page(tab - 1u, n) < NPAGES)
+        n++;
+    return n ? n : 1u;
+}
+/* a family's first page, no button involved */
+static void open_family(uint32_t fam)
+{
+    ui.page = (uint8_t)page_first(fam);
+    ui.fam_last[fam] = ui.page;
+    page_entered();
+}
 static const char *outdir;
 /* (28 Nov 2026) the choosers' big list (ui_big.c): shown, of kind, its chosen name; its foot */
 static int lst_is(uint32_t kind, const char *nm)
@@ -202,6 +216,15 @@ static int sg_fam_in(uint32_t pfam, uint32_t fam)
 static int fails;
 static void check(int ok, const char *what) { printf("ui: %-74s %s\n", what, ok ? "ok" : "FAIL"); fails += !ok; }
 static const char *sub_line(void) { return layer_sub_shown; }
+/* the keys lit now, as the FM-1's lights show them (ui_lights.c ui_leds, led_lv: LL_LIT), key bits (0 = F3) */
+static uint32_t keys_lit_now(void)
+{
+    uint32_t k, m = 0;
+    ui_leds();
+    for (k = 0; k < 27u; k++)
+        m |= (uint32_t)(led_lv[14u + k] == LL_LIT) << k;
+    return m;
+}
 static uint32_t px_count(uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, uint16_t c)   /* pixels of colour c in a box */
 { uint32_t x, y, n = 0; for (y = y0; y < y0 + h; y++) for (x = x0; x < x0 + w; x++) n += swap16(screen[y * 240u + x]) == c; return n; }   /* the layer's sub line as last drawn (ui_layers.c) */
 
@@ -261,7 +284,7 @@ static int chain_goto(uint32_t fam, const char *title)
         return 0;
     for (j = 0; j < 8u && cur_cat() != PAGES[i].cat; j++) { tap(b); }
     for (j = 0; j < 8u && ui.page != i; j++) { tap(B_SCL); }
-    return ui.page == i && !ui.home;
+    return ui.page == i;
 }
 
 static void lane_set_ui(uint32_t s, uint32_t code)   /* a STUTTER lane step lit at a length code */
@@ -286,7 +309,7 @@ static uint32_t st_hash(void)
     uint32_t h = 2166136261u, i, v[26];
     uint8_t kk[27];
     v[0] = (uint32_t)song.octave + 7u, v[1] = song.playing | transport_req << 2, v[2] = fill_held | fill_lat << 1 | fill_arm << 2;
-    v[3] = perf.held, v[4] = perf.lat, v[5] = ui.page | ui.home << 8 | ui.ask << 9 | ui.menu << 12, v[6] = (uint32_t)live_req + 3u;
+    v[3] = perf.held, v[4] = perf.lat, v[5] = ui.page | ui.ask << 9 | ui.menu << 12, v[6] = (uint32_t)live_req + 3u;
     v[7] = (uint32_t)live_sec + 3u, v[8] = sec_stores, v[9] = undo.valid | undo.undone << 1 | undo.trk << 2;
     v[10] = drum_mute | (uint32_t)drum_solo << 16, v[11] = song.solo | mix_pan << 8, v[12] = map_lfo2 | map_fenv << 1;
     v[13] = ly_lock, v[14] = fx_wet, v[15] = (uint32_t)(mac_env[0] + 100) | (uint32_t)(mac_dep[0] + 100) << 8;
@@ -897,8 +920,6 @@ int main(int argc, char **argv)
     }
     panel = PANEL_DEFAULT;
     layers_init();
-    settings.palette = 4;
-    palette_set(4);
     host_tracks_init();
     for (i = 0; i < NPART; i++) { trk_def_sound(&trk[i], i); trk[i].engine = trk[i].eng_req; }   /* (as main.c felucca_init) */
     kit_set((uint32_t)(DRUM_DEFAULT_KIT));
@@ -918,7 +939,6 @@ int main(int argc, char **argv)
               ACID_PRESETS[ACID_INIT].mono && preset_trim(ENGI_ACID, ACID_INIT) == 18 && preset_trim(ENGI_ACID, 0) == 23,
               "INIT ACID: appended last (the others keep their numbers and trims), SAW, no ACC, no DRIVE, mono, level-trimmed");
     }
-    sloop_splash(); ppm("page-splash");
     { static const uint32_t SEED[6] = {0u, 0x1231u, 0x2462u, 0x7733u, 0x51A4u, 0x9C55u}; uint32_t k;   /* the boot: FLOW, PHEBUS black in it */
       boot_vis = 0;
       for (k = 0; k < 6u; k++) { char nm[16]; snprintf(nm, sizeof nm, "boot-%u", (unsigned)k); flow_seed = SEED[k]; boot_frame(60u + k * 9u); ppm(nm); }
@@ -1289,7 +1309,7 @@ int main(int argc, char **argv)
     ppm("layer-punch-on");
     fm1_in.notes = 0; frame(); check(perf.held == 0u, "key up: the mix comes back");
     fm1_in.notes = 1u << 20; frame(); check(perf.held == 1u << PF_STOP, "FX + the black key C#5: TAPE STOP (wave 13)");
-    check(keys_lit() == 1u << 20, "its key lights");
+    check((keys_lit_now() >> 20 & 1u) != 0, "its key lights");
     ppm("layer-punch-black");
     fm1_in.notes = 0; frame(); check(perf.held == 0u, "black key up: the mix comes back");
     encs[panel.enc[EN_K1]] = 1; frame(); check(perf.par[PF_STOP][0] == PFD[PF_STOP].k[0].def + 1, "FX + KNOB 1: the last pad's first knob (TAPE STOP's TIME)");
@@ -1594,7 +1614,7 @@ int main(int argc, char **argv)
     live_req = -1; song.playing = 0;
     go_home(); frames(2);
     tap(B_SAVE); frames(2);
-    check(!ui.home && cur_page()->fam == FAM_SAVE && str_eq(cur_page()->title, "PROJECT"), "SAVE tapped on HOME: PROJECT (the bank: first)");
+    check(cur_page()->fam == FAM_SAVE && str_eq(cur_page()->title, "PROJECT"), "SAVE tapped on HOME: PROJECT (the bank: first)");
     tap(B_SAVE); frames(2);
     check(cur_page()->fam == FAM_SAVE && str_eq(cur_page()->title, "PRESETS"), "SAVE tapped again: PRESETS");
     song.sel = 0; studio_open(SC_DRUM); frames(2);
@@ -2415,61 +2435,64 @@ int main(int argc, char **argv)
         lights_notes = 0;
         trk[0].v[0].active = 1; trk[0].v[0].gate = 1; trk[0].v[0].stage = 1; trk[0].v[0].note = 60;
         frame();
-        check((keys_lit() & (1u << 7)) == 0, "NOTES off: a sounding synth voice lights no key");
+        check((keys_lit_now() & (1u << 7)) == 0, "NOTES off: a sounding synth voice lights no key");
         chain_goto(FAM_GLO, "LIGHTS"); frame();
         encs[panel.enc[EN_K4]] = 1; frame();
         check(lights_notes == 1u, "GLO > DEVICE > LIGHTS: NOTES (KNOB 4) right: ON");
         ui.force = 1; frame(); ppm("page-menu-notes");
         go_home(); frame();
-        check((keys_lit() & (1u << 7)) != 0, "NOTES on: a sounding synth voice lights key 7 (C4)");
+        check((keys_lit_now() & (1u << 7)) != 0, "NOTES on: a sounding synth voice lights key 7 (C4)");
         {   /* a short note (a sequencer 1/16) that starts and ends between two frames still lights its key */
             int32_t o[CTL * 2];
             uint32_t n = 0, f;
             trk[0].v[0].active = 0; trk[0].v[0].gate = 0;
             frame(); frame();
-            check((keys_lit() >> 9 & 1u) == 0, "NOTES on: D4 not lit before it plays");
+            check((keys_lit_now() >> 9 & 1u) == 0, "NOTES on: D4 not lit before it plays");
             trk_note_on(&trk[0], 62, 100);
             mix_block(o, CTL);
             trk_note_off(&trk[0], 62);
             for (f = 0; f < 20; f++) mix_block(o, CTL);
             frame();
-            check((keys_lit() >> 9 & 1u) != 0, "NOTES on: a note over before the frame still lights its key (D4)");
-            for (f = 0; f < 10; f++) { frame(); n += keys_lit() >> 9 & 1u; }
-            check(n >= 4u && n <= 7u && (keys_lit() >> 9 & 1u) == 0, "NOTES on: ... for about 6 frames, then off");
+            check((keys_lit_now() >> 9 & 1u) != 0, "NOTES on: a note over before the frame still lights its key (D4)");
+            for (f = 0; f < 10; f++) { frame(); n += keys_lit_now() >> 9 & 1u; }
+            check(n >= 4u && n <= 7u && (keys_lit_now() >> 9 & 1u) == 0, "NOTES on: ... for about 6 frames, then off");
             song.sel = 1; frame(); song.sel = 0; frame();
             trk[0].v[0].active = 1; trk[0].v[0].gate = 1; trk[0].v[0].stage = 1; trk[0].v[0].note = 60;
         }
-        {   /* every screen and layer: lit where the keys are notes, a glow under the tiles */
-            static const struct { uint32_t ly; int lit; const char *name; } L[] = {
-                {LY_SEQ, 1, "SEQ roll"}, {LY_FX, 0, "FX punch"}, {LY_GLO, 1, "GLO mix (wave 13: the parts heard: the hat key C4)"}};
-            uint32_t k, ok = 1, ly0 = ui.layer;
-            char what[96];
+        {   /* a layer held (ui_lights.c: "A hold always wins: its hints, nothing else"): the sounding C4's key shows what it
+             * does under the hold, NOTES on or off; EDIT and ARP held (their PRESETS pair and -/+ only): no key lit or glowing */
+            static const struct { uint32_t b; const char *name; } L[] = {{B_SEQ, "SEQ (roll)"}, {B_FX, "FX (PERFORM)"},
+                                                                          {B_GLO, "GLO (the mixer)"}};
+            uint32_t k, ok, on, off, j;
+            char what[120];
             for (k = 0; k < sizeof L / sizeof L[0]; k++) {
-                ui.layer = (uint8_t)L[k].ly;
-                if (L[k].lit)
-                    ok = (keys_lit() >> 7 & 1u) != 0;
-                else
-                    ok = (keys_notes_dim() >> 7 & 1u) != 0 && (keys_lit() >> 7 & 1u) == 0;
-                snprintf(what, sizeof what, "NOTES on, %s layer: the sounding C4 %s", L[k].name, L[k].lit ? "lit" : "glows under the tiles");
+                press(L[k].b); frames(F_SHOW);
+                on = keys_lit_now() >> 7 & 1u;
+                lights_notes = 0; off = keys_lit_now() >> 7 & 1u; lights_notes = 1;
+                ok = on == off && on == (uint32_t)combo_live(hold_ctx(), 14u + 7u);
+                let_go(L[k].b); frames(2);
+                snprintf(what, sizeof what, "NOTES on, %s held: the sounding C4 shows the hold's hint only, as with NOTES off", L[k].name);
                 check(ok, what);
             }
-            ui.layer = LY_EDIT;
-            check(keys_lit() == 0u && keys_notes_dim() == 0u, "NOTES on, EDIT held (wave 10: MASTER's pair only): no key lit or glowing");
-            ui.layer = LY_ARP;
-            check(keys_lit() == 0u && keys_notes_dim() == 0u, "NOTES on, ARP held (wave 10: -/+ and MASTER only): no key lit");
-            lights_notes = 0;
-            ui.layer = LY_SEQ;
-            check((keys_lit() >> 7 & 1u) == 0, "NOTES off, SEQ: as before (no note lights)");
-            lights_notes = 1;
-            ui.layer = (uint8_t)ly0;
+            for (k = 0; k < 2u; k++) {
+                uint32_t b = k ? B_ARP : B_EDIT;
+                press(b); frames(F_SHOW);
+                ui_leds();
+                for (ok = 1, j = 0; j < 27u; j++)
+                    ok &= led_lv[14u + j] <= LL_BG;
+                let_go(b); frames(2);
+                check(ok, k ? "NOTES on, ARP held (-/+ and PRESETS only): no key lit or glowing"
+                            : "NOTES on, EDIT held (PRESETS' pair and OCT- only): no key lit or glowing");
+            }
+            go_home(); frame();
         }
         song.octave = -1;
         frame();
-        check((keys_lit() & (1u << 19)) != 0 && (keys_lit() & (1u << 7)) == 0, "NOTES on: the octave moves the lit key");
+        check((keys_lit_now() & (1u << 19)) != 0 && (keys_lit_now() & (1u << 7)) == 0, "NOTES on: the octave moves the lit key");
         song.octave = 0;
         trk[0].v[0].gate = 0; trk[0].v[0].stage = 3;
         frame();
-        check((keys_lit() & (1u << 7)) == 0, "NOTES on: the release turns the key off");
+        check((keys_lit_now() & (1u << 7)) == 0, "NOTES on: the release turns the key off");
         trk[0].v[0].active = 0;
         check((lights_word() >> 8 & 1u) == 1u, "NOTES: saved with the light settings");
         chain_goto(FAM_GLO, "AUDIO"); ui.force = 1; frame(); ppm("menu-usb");
@@ -2477,15 +2500,12 @@ int main(int argc, char **argv)
         encs[panel.enc[EN_K2]] = 1; frame();
         check(usb_full == 1u && (lights_word() >> 11 & 1u) == 1u, "DEVICE > AUDIO: USB (KNOB 2) -> FULL, saved with the settings");
         tap(B_OCTDN); frames(20);
-        check(usb_full == 0u && !ui.home && cur_cat() == CT_DEVICE, "DEVICE > AUDIO: OCT- steps USB back to MASTER, the page stays (U5: never HOME)");
-        check(usb_serial == 0u && !(lights_word() >> 16 & 1u), "DEVICE > AUDIO: SERIAL OFF by default (2.3 settings read so)");
-        encs[panel.enc[EN_K3]] = 1; frame();
-        check(usb_serial == 1u && (lights_word() >> 16 & 1u), "DEVICE > AUDIO: SERIAL (KNOB 3) -> ON, saved with the settings");
-        ui.force = 1; frame(); ppm("menu-serial");
-        lights_from_word(lights_word());
-        check(usb_serial == 1u, "DEVICE > AUDIO: SERIAL read back");
-        tap(B_OCTDN); frames(20);
-        check(usb_serial == 0u && cur_cat() == CT_DEVICE, "DEVICE > AUDIO: OCT- steps SERIAL back to OFF");
+        check(usb_full == 0u && cur_cat() == CT_DEVICE, "DEVICE > AUDIO: OCT- steps USB back to MASTER, the page stays (U5: never HOME)");
+        {   /* the serial console is gone: a settings word saved with USB SERIAL ON (bit 16) loads, the bit ignored */
+            uint32_t w = lights_word();
+            lights_from_word(w | 1u << 16);
+            check(lights_word() == w && !(w >> 16 & 1u), "DEVICE > AUDIO: no SERIAL; a word saved with it ON loads the same, the bit ignored");
+        }
         go_home(); frame();
         chain_goto(FAM_GLO, "LIGHTS"); frame();
         encs[panel.enc[EN_K4]] = -1; frame();
@@ -2580,7 +2600,7 @@ int main(int argc, char **argv)
         encs[panel.enc[EN_K4]] = 1; frame();
         check(lights_notes == 1u, "DEVICE > LIGHTS: KNOB 4 sets NOTES");
         tap(B_OCTDN); frames(20); tap(B_OCTDN); frames(20);
-        check(!ui.home && cur_cat() == CT_DEVICE, "U5: OCT- on DEVICE never goes HOME (it steps the knob turned)");
+        check(cur_cat() == CT_DEVICE, "U5: OCT- on DEVICE never goes HOME (it steps the knob turned)");
         chain_goto(FAM_GLO, "TOOLS"); frame();
         encs[panel.enc[EN_K2]] = -1; frame();
         check(ui.menu == 0, "DEVICE > TOOLS: ABOUT left: nothing");
@@ -2662,7 +2682,7 @@ int main(int argc, char **argv)
         song.playing = 0; song.sel = 0; go_home(); ui.force = 1; frame();
         bpm = song.g[G_BPM];
         SEL(-1); SEL(1);
-        check(song.g[G_BPM] == bpm && !vis_on && ui.home + (cur_page()->scope == SC_TRK), "SELECT on HOME: nothing (no type there; never the tempo)");
+        check(song.g[G_BPM] == bpm && !vis_on && cur_page()->scope == SC_TRK, "SELECT on HOME: nothing (no type there; never the tempo)");
         tap(B_HOME);
         check(vis_shown() && vis_style < VIS_N, "HOME on HOME (wave 9): its next category, the screensaver (one of the five, at random: 23 Nov)");
         { uint8_t s0 = vis_style; tap(B_SCL); check(vis_shown() && vis_style == (s0 + 1u) % VIS_N, "screensaver, SEL (PAGE): the next one"); }
@@ -2777,7 +2797,7 @@ int main(int argc, char **argv)
         memset(pad_lit, 0, sizeof pad_lit);
         key(key_of_white(2)); frame();
         check(dt_has(2, 0) && drum_cursor == 2 && pad_lit[0], "grid: white key 3 sets step 3 of the sound (heard), the cursor on it");
-        check((keys_lit() >> key_of_white(2)) & 1u, "grid: its key lit");
+        check((keys_lit_now() >> key_of_white(2)) & 1u, "grid: its key lit");
         key(key_of_white(2));
         check(!dt_mask(2), "grid: the key again clears it");
         key(3);                                                     /* (G#3: 28 Nov 2026, the page tile 2, drawn) */
@@ -3675,7 +3695,7 @@ int main(int argc, char **argv)
             for (k = 0; k < NPAGES; k++)
                 if (PAGES[k].graph == GR_BROWSE)
                     ui.page = (uint8_t)k;
-            ui.home = 0; ui.force = 1; frames(3);
+            ui.force = 1; frames(3);
             ppm(NM[t]);
         }
         go_home(); frames(2);
@@ -3780,6 +3800,7 @@ int main(int argc, char **argv)
             {0, ENGI_JUNO, 11, FAM_FX, "FX 1", "fx1-dist", 6}, {0, ENGI_JUNO, 11, FAM_FX, "FX 2", "fx2-phaser", 15},
             {0, ENGI_JUNO, 11, FAM_FX, "FX 3", "fx3-eq", 7}, {0, ENGI_JUNO, 11, FAM_MOD, "LFO 2", "lfo2", 3},
             {0, ENGI_JUNO, 11, FAM_MOD, "MATRIX", "matrix", 0},
+            {0, ENGI_JUNO, 11, FAM_FX, "FX 2", "fx2-vowel", 15},   /* (29 Nov 2026) the VOWEL slot: VOWEL RESO MIX RATE */
             {0, ENGI_ACID, 0, FAM_OSC, "OSC", "osc-acid", 15}, {0, ENGI_ACID, 0, FAM_FLT, "FILT", "filt-acid", 15},
             {2, ENGI_PRISM, 58, FAM_OSC, "OSC", "osc-va", 7}, {2, ENGI_PRISM, 0, FAM_OSC, "OSC", "osc-fold", 7},
             {1, ENGI_ELEM, 3, FAM_OSC, "OSC", "osc-elem", 7},
@@ -3804,6 +3825,7 @@ int main(int argc, char **argv)
                 xs_type_set(t->p, 0, XT_DIST); xs_type_set(t->p, 1, XT_PHASER); xs_type_set(t->p, 2, XT_EQ);   /* (wave 8: inserts) */
                 t->p[P_DLY] = 50; t->p[P_REV] = 70; t->p[P_CHOR] = 30;   /* (the SENDS page at work) */
                 t->p[P_X3TIME] = 90; t->p[P_X3INT] = 40;
+                if (!strcmp(SP[c].shot, "fx2-vowel")) xs_type_set(t->p, 1, XT_VOWEL);
                 mx_set(SP[c].trk, MS_LFO2, MD_M2, 40); mx_set(SP[c].trk, MS_VEL, MD_LVL, 30);
                 mx_set(SP[c].trk, MS_AENV, MD_RES, -24); t->p[P_ED_FLT] = 50; t->p[P_LD_PIT] = 6;
                 mx_row = MS_FENV; mx_col = MD_CUT;
@@ -4356,7 +4378,7 @@ int main(int argc, char **argv)
                         tap(BTNS[b]); frames(1);
                         nav_cat(&k2, &n2);
                         for (step = 0; step < n2; step++) {
-                            if (!ui.home && !ui.menu && !on_drum_page()) seen[ui.page] = 1;
+                            if (!ui.menu && !on_drum_page()) seen[ui.page] = 1;
                             if (on_drum_page() && is_drum(TSEL) && drum_pg == DPG_FX) seen[dbus_page(dpg_half())] = 1;
                             tap(B_SCL); frames(1);
                         }
@@ -4388,20 +4410,20 @@ int main(int argc, char **argv)
                         for (step = 0; step < n2; step++) {
                             const page_t *pg;
                             uint32_t id, kind = sel_target(&pg, &id), ln = drum_lane, ty = vtype_of(TSEL), ps = stl_sel();
-                            uint32_t where = ui.page * 131u + ui.home * 3u + syn_tab * 7u + syn_pg * 11u + drum_pg * 977u +
+                            uint32_t where = ui.page * 131u + syn_tab * 7u + syn_pg * 11u + drum_pg * 977u +
                                              dpg_half() * 31u + syn_half[0] * 5u + ui.menu * 17u + 0u + vis_on * 19u +
                                              vis_style * 23u + (uint32_t)on_drum_page() * 29u;
                             int16_t bpm = song.g[G_BPM];
                             memcpy(tk, trk, sizeof tk); memcpy(gk, song.g, sizeof gk);
                             encs[panel.enc[EN_SELECT]] = 1; frames(2);
-                            okn &= where == ui.page * 131u + ui.home * 3u + syn_tab * 7u + syn_pg * 11u + drum_pg * 977u +
+                            okn &= where == ui.page * 131u + syn_tab * 7u + syn_pg * 11u + drum_pg * 977u +
                                             dpg_half() * 31u + syn_half[0] * 5u + ui.menu * 17u + 0u + vis_on * 19u +
                                             vis_style * 23u + (uint32_t)on_drum_page() * 29u && song.g[G_BPM] == bpm;
                             if (kind == SK_NONE) {
                                 uint32_t q, same = !memcmp(gk, song.g, sizeof gk);
                                 for (q = 0; q < NTRK; q++) same &= !memcmp(tk[q].p, trk[q].p, sizeof trk[q].p);
                                 okt &= same && drum_lane == ln;
-                                if (!same) printf("ui:   SELECT changed something on %s\n", ui.home ? "HOME" : PAGES[ui.page].title);
+                                if (!same) printf("ui:   SELECT changed something on %s\n", PAGES[ui.page].title);
                                 nnone++;
                             } else if (kind == SK_PAD) {           /* (the STUTTER lane: the pad, round) */
                                 okd &= stl_sel() == (ps + 1u) % STL_NE && drum_lane == ln;
@@ -4426,8 +4448,8 @@ int main(int argc, char **argv)
             }
             snprintf(what, sizeof what, "SELECT, on every page of every group (%u typed, %u without): no page, tab, half or tempo change", ntype, nnone);
             check(okn, what);
-            check(okt && ntype == 16u, "SELECT: turns the type where the page has one (OSC TYPE, FILT TYPE, FX 1-3 TYPE, LFO WAVE, SLICER; "
-                  "the drum kit's INSERT TYPE and SLICER mode, review 26 Nov U2, the SLICER again under ARP's CHROMATIC), nothing elsewhere");
+            check(okt && ntype == 15u, "SELECT: turns the type where the page has one (OSC TYPE, FILT TYPE, FX 1-3 TYPE, LFO WAVE, SLICER; "
+                  "the drum kit's INSERT TYPE and SLICER mode, review 26 Nov U2; ARP's CHROMATIC on the sound's own page), nothing elsewhere");
             check(okd, "SELECT on the drum screen (every tab): the next of the 16 sounds");
             go_home(); track_select(0); host_preset(&trk[0], ENGI_ACID, 0); frames(2);
         }
@@ -6217,7 +6239,7 @@ int main(int argc, char **argv)
         static const uint8_t TL[10] = {LY_FX, LY_PLAY, LY_ENV, LY_LFO, LY_EDIT, LY_GLO, LY_SAVE, LY_ARP, LY_SEQ, LY_PLAY};
         static const uint16_t TMS[3] = {100, 300, 380};
         uint32_t b, q, okt = 1, okh = 1, okl = 1, okk = 1, okm = 1;
-        #define T_SIG() (ui.page * 131u + ui.home * 7u + (uint32_t)on_drum_page() * 3u + cur_cat() * 1009u + vis_on * 5u)
+        #define T_SIG() (ui.page * 131u + (uint32_t)on_drum_page() * 3u + cur_cat() * 1009u + vis_on * 5u)
         #define T_HOLD(bt, ms) do { press(bt); frames(((ms) + 15u) / 16u - 1u); release(bt); } while (0)
         #define T_SEEN(l) (ui.layer == (l) || (map_lyr == (l) && map_vis))
         check(HOLD_MS == 400u, "times: one threshold, HOLD_MS 0.4 s (the tap, the hold screen and kept open)");
@@ -6356,7 +6378,7 @@ int main(int argc, char **argv)
         tap(B_HOME); frames(3);
         ok = vis_shown();
         tap(B_HOME); frames(3);
-        check(ok && !vis_shown() && ui.page == pg && !ui.home, "HOME run: FILT, HOME twice: the screensaver; HOME again: back on FILT");
+        check(ok && !vis_shown() && ui.page == pg, "HOME run: FILT, HOME twice: the screensaver; HOME again: back on FILT");
         /* Ben's case: PERFORM kept open on HOME, HOME twice: the screensaver; HOME: PERFORM kept open again, the keys pads */
         su_home(); frames(20);
         press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
@@ -6394,10 +6416,12 @@ int main(int argc, char **argv)
     }
     {   /* (Ben, 26 Nov 2026, first install: DX BANK, KS GUITAR, KS HARP, SPEECH, ROBOT WORDS, PARTICLES, DROPLETS silent) a
          * voice's PRESETS list holds only the PLAITS sounds whose model fits its arena: every one on voice 3 (the full arena);
-         * on the device build (PHEBUS_ARENA_T12) voices 1 and 2 leave out the nine of 6-OP A B C, STRING, SPEECH, PARTICLE */
+         * on the device build (PHEBUS_ARENA_T12) voices 1 and 2 leave out the two of STRING. (29 Nov 2026) The seven of 6-OP A B C,
+         * SPEECH and PARTICLE (no longer built) on no voice */
         uint32_t ti, n, ok = 1, prism[3] = {0, 0, 0}, all = 0, i;
         for (i = 0; i < NBANK; i++)
-            all += BANK[i].e == ENGI_PRISM && bank_pi[i] != 0xFF;
+            all += BANK[i].e == ENGI_PRISM && bank_pi[i] != 0xFF &&
+                   !prism_gone((uint32_t)ENGINES[ENGI_PRISM]->presets[bank_pi[i]].e[0]);
         for (ti = 0; ti < 3u; ti++)
             for (n = 0; n < pl_total(&trk[ti]); n++) {
                 uint32_t x = pl_entry(&trk[ti], n), m;
@@ -6405,39 +6429,46 @@ int main(int argc, char **argv)
                     continue;
                 prism[ti]++;
                 m = (uint32_t)ENGINES[ENGI_PRISM]->presets[bank_pi[x]].e[0];
-                ok &= m < PRM_PLX || plx_stride(m - PRM_PLX) <= eng_arena_size(&trk[ti]);
+                ok &= m < PRM_PLX || (!prism_gone(m) && plx_stride(m - PRM_PLX) <= eng_arena_size(&trk[ti]));
             }
         ok &= prism[2] == all;
         if (ARENA_T12 < ARENA_FULL)
-            ok &= prism[0] == all - 9u && prism[1] == all - 9u;
+            ok &= prism[0] == all - 2u && prism[1] == all - 2u;
         else
             ok &= prism[0] == all && prism[1] == all;
         printf("  PLAITS sounds listed: voice 1 %u, voice 2 %u, voice 3 %u of %u (arena %u of %u)\n", prism[0], prism[1], prism[2],
                all, (unsigned)ARENA_T12, (unsigned)ARENA_FULL);
-        check(ok, "PRESETS: a voice lists only the PLAITS sounds its arena plays (device: voices 1, 2 without 6-OP, STRING, SPEECH, PARTICLE)");
+        check(ok, "PRESETS: a voice lists only the PLAITS sounds its arena plays (device: voices 1, 2 without STRING; none 6-OP, SPEECH, PARTICLE)");
     }
     {   /* (Ben, 26 Nov 2026, 19:40, picker "Only after 0.4 s held") a tap on a step key (adds or removes a step) changes that key's
          * light only, in every DISCO; the other steps' hints light once the step is held HOLD_MS, or at once with a knob turned */
         static void (*const SU[2])(void) = {su_grid, su_dscreen};
         static const char *const NM[2] = {"GRID", "drum screen"};
         uint32_t v, d, c, f, k = key_of_white(1), ok, okh, okk, chg;
+        uint64_t tiles;
         uint8_t before[41];
         char what[120];
         for (v = 0; v < 2u; v++) {
             ok = okh = okk = 1, chg = 0;
             for (d = 0; d < DISCO_N; d++) {
                 disco = (uint8_t)d; SU[v](); frames(3);
+                if (v == 1u) {                              /* (the drum screen's steps, four bars: TRIG, whatever page the fuzz
+                                                             * left) */
+                    TDRUM->p[P_SLEN] = 64; dpg_go(0u, 0u); frames(3);
+                }
+                tiles = 0;                                  /* (29 Nov 2026) the page tiles (black keys 1 to 4) keep their light
+                                                             * through a tap too: no exception */
                 memcpy(before, led_lv, sizeof before);
                 fm1_in.notes |= 1u << k;                    /* a tap: three frames (48 ms) */
                 for (f = 0; f < 3u; f++) {
                     frame();
                     for (c = 0; c <= 40u; c++)
-                        ok &= c == 14u + k || led_lv[c] == before[c];
+                        ok &= c == 14u + k || ((tiles >> c) & 1u) || led_lv[c] == before[c];
                     ok &= led_ctx != HC_STEP;
                 }
                 fm1_in.notes &= ~(1u << k); frames(2);
                 for (c = 0; c <= 40u; c++)
-                    ok &= c == 14u + k || led_lv[c] == before[c];
+                    ok &= c == 14u + k || ((tiles >> c) & 1u) || led_lv[c] == before[c];
                 chg += led_lv[14u + k] != before[14u + k];  /* (the step set: its key lit) */
                 fm1_in.notes |= 1u << k; frames(2); fm1_in.notes &= ~(1u << k); frames(2);   /* (and cleared again) */
                 fm1_in.notes |= 1u << k;                    /* held: no hints until HOLD_MS, then the hints */
@@ -6457,7 +6488,7 @@ int main(int argc, char **argv)
                 okk &= led_ctx == HC_STEP;
                 fm1_in.notes &= ~(1u << k); frames(3);
             }
-            snprintf(what, sizeof what, "0.4 s: %s, a step key tapped: that key's light alone changes (QUIET, NORMAL, SHOW)", NM[v]);
+            snprintf(what, sizeof what, "0.4 s: %s, a step key tapped: that key's light alone changes, the page tiles too (QUIET, NORMAL, SHOW)", NM[v]);
             check(ok && chg == DISCO_N, what);
             snprintf(what, sizeof what, "0.4 s: %s, a step key held: the other steps' hints from HOLD_MS, not before", NM[v]);
             check(okh, what);
@@ -6467,7 +6498,7 @@ int main(int argc, char **argv)
         disco = DISCO_NORMAL; song.sel = 0; go_home(); frames(4);
     }
     {   /* (Ben, 26 Nov 2026, 19:40, picker "SELECT skips them on voices 1 and 2") SELECT's Type walk passes over the Types a voice's
-         * arena cannot hold (PLAITS' 6-OP A B C, STRING, SPEECH, PARTICLE on the device's voices 1 and 2: the same fit test as the
+         * arena cannot hold (PLAITS' STRING on the device's voices 1 and 2: the same fit test as the
          * PRESETS list); voice 3 walks them all. A Type already held that does not fit stays (NOT ON THIS VOICE) */
         uint32_t tr, ty, i, n[NPART], nfit[NPART], ok = 1, big = NVTYPE;
         char what[140];
@@ -6511,7 +6542,7 @@ int main(int argc, char **argv)
             ok &= vtype_fits(TSEL, vtype_of(TSEL)) && vtype_of(TSEL) > big;
             vtype_set(TSEL, 2u); frames(2);               /* (PLAITS, a model that fits) */
             before = (uint32_t)TSEL->p[P_E0];
-            midi_cc_set(TSEL, P_E0, (uint32_t)((PRM_PLX + 4u) * 127u / (PRM_COUNT - 1u)));   /* (a CC asking for 6-OP A) */
+            midi_cc_set(TSEL, P_E0, (uint32_t)((PRM_PLX + 4u) * 127u / (PRM_COUNT - 1u)));   /* (a CC asking for 6-OP A, not built) */
             ok &= (uint32_t)TSEL->p[P_E0] == before;
             midi_cc_set(TSEL, P_E0, 0u);
             ok &= TSEL->p[P_E0] == 0;
@@ -6547,12 +6578,13 @@ int main(int argc, char **argv)
         #define MINQ(c, n, v) (midi_in_q[mi_w++ % MQ] = ((v) ? 0x09u | (0x90u | (c)) << 8 : 0x08u | (0x80u | (c)) << 8) | \
                                (uint32_t)(n) << 16 | (uint32_t)(v) << 24)
         uint32_t ok, pg, i, f, h0, h1, k, sum0, sum1, im;
+        int32_t c0;
         char what[160];
         song.sel = 0; ly_lock = LY_PLAY; transport_req = 2; frames(4);
         /* the timer: from the last knob or panel button; the keys, MIDI and the transport do not count */
         su_filt(); frames(4); pg = ui.page;
         frames(F_IDLE - 30u); ok = !vis_on;
-        frames(30); ok &= SV_ON() && ui.page == pg && !ui.home && !vis_name_t;
+        frames(30); ok &= SV_ON() && ui.page == pg && !vis_name_t;
         check(ok, "saver: FILT untouched 30 s: the screensaver over it, FILT kept under it, no name shown");
         tap(B_HOME); frames(3);
         su_filt(); frames(4); transport_req = 1; frames(2);
@@ -6683,13 +6715,14 @@ int main(int argc, char **argv)
         /* the drums' CHROMATIC: the selected sound at the keys' pitches under it, CHROMATIC after */
         su_dscreen(); tap(B_ARP); frames(3);
         ok = drum_keys == DK_CHROM;
+        c0 = drum_chr_oct;
         frames(F_IDLE);
         ok &= SV_ON();
         fm1_in.notes = 1u << 9; frames(3);
         ok &= kb_kind[9] == KS_DRUM;
         fm1_in.notes = 0; frames(3);
         tap(B_OCTUP); frames(3);
-        ok &= !vis_on && drum_keys == DK_CHROM && on_drum_page() && song.octave == 0 && drum_chr_oct == 0;
+        ok &= !vis_on && drum_keys == DK_CHROM && on_drum_page() && song.octave == 0 && drum_chr_oct == c0;
         check(ok, "saver: the drums' CHROMATIC plays under it; OCT+ wakes it to CHROMATIC (no octave change)");
         drum_keys = DK_PLAY; song.sel = 0; go_home(); frames(3);
         /* the drums on HOME: hand play */
@@ -6741,11 +6774,11 @@ int main(int argc, char **argv)
             ok = ui.saver_off == 0;
             for (i = 0; i < NPAGES && !str_eq(PAGES[i].title, "SCREEN"); i++)
                 ;
-            ok &= i < NPAGES && PAGES[i].id[2] == V_SAVER;
-            d = page_desc(&PAGES[i % NPAGES], 2, &vp);
+            ok &= i < NPAGES && PAGES[i].id[0] == V_SAVER;
+            d = page_desc(&PAGES[i % NPAGES], 0, &vp);
             ok &= d && str_eq(d->label, "SAVER") && *vp == 1;
             dev_edit(V_SAVER, -1);
-            d = page_desc(&PAGES[i % NPAGES], 2, &vp);
+            d = page_desc(&PAGES[i % NPAGES], 0, &vp);
             ok &= ui.saver_off == 1 && *vp == 0;
             w = lights_word(); ui.saver_off = 0; lights_from_word(w);
             ok &= ui.saver_off == 1 && ((w >> 3) & 1u);
@@ -6753,7 +6786,12 @@ int main(int argc, char **argv)
             ok &= ui.saver_off == 0;
             dev_edit(V_SAVER, 1);
             ok &= ui.saver_off == 0;
-            check(ok, "saver: GLO > DEVICE > SCREEN, KNOB 3 SAVER: 30S by default, OFF; kept in the settings' word, an older word 30S");
+            ok &= chain_goto(FAM_GLO, "SCREEN");           /* (29 Nov 2026) on the page: KNOB 1 turns it */
+            encs[panel.enc[EN_K1]] = -1; frames(2);
+            ok &= ui.saver_off == 1;
+            encs[panel.enc[EN_K1]] = 1; frames(2);
+            ok &= ui.saver_off == 0;
+            check(ok, "saver: GLO > DEVICE > SCREEN, KNOB 1 SAVER (its one setting): 30S by default, OFF; kept in the settings' word, an older word 30S");
         }
         #undef GUARD
         #undef MINQ

@@ -31,12 +31,6 @@
 static const char *const PF_HEAD[4] = {"REPEAT", "TIME", "FILTER", "COLOUR"};
 static const char *const PF_BK_LAB[11] = {"1", "2", "3", "KIK", "TOP", "S+C", "H+S", "REV", "STP", "DN", "UP"};
 static const char *const VOW_NAME[5] = {"U", "O", "A", "E", "I"};
-static const char *pf_label(uint32_t p)                 /* a pad's short name (the lane's repeat: its length) */
-{
-    if (p == PF_LSTUT)
-        return LST_NAME[clamp(perf.par[PF_LSTUT][0], 0, (int32_t)LST_N - 1)];
-    return PFD[p % PF_NPAD].pad;
-}
 static uint16_t pf_col(uint32_t p)                      /* a pad's family colour: a mute its voice's, an effect white */
 {
     if (p >= PF_MV1 && p <= PF_MV3)
@@ -119,14 +113,6 @@ static void perf_knob(uint32_t k, int32_t s)
         perf.knv[p] = perf.par[q][k];
         perf.kn[p] = (uint8_t)(k + 1u);
     }
-}
-static uint32_t perf_keys_lit(uint32_t blink)           /* the keys: held and recorded pads lit, latched ones blink */
-{
-    uint32_t m = 0, on = perf.held | perf.lane | (blink ? perf.lat : 0u), p;
-    for (p = 0; p < PF_NKEY; p++)
-        if ((on >> p) & 1u)
-            m |= 1u << punch_key_of_fx(p);
-    return m;
 }
 static uint32_t perf_shown_sig(void)
 {

@@ -369,7 +369,7 @@ static void t_lists(void)
             snprintf(b, sizeof b, "list: %s shows the big list", C[k].what);
             check(ok, b);
         }
-        /* not a list: a number (BPM), a two-way setting (ZOOM), the MIDI channel numbers */
+        /* not a list: a number (BPM), a two-way setting (SAVER), the MIDI channel numbers */
         fresh();
         nav_go(CT_GLOBAL, 0); frames(40);
         turn(EN_K1, 1);
@@ -378,9 +378,9 @@ static void t_lists(void)
         turn(EN_K1, 1);
         ok &= !lst_on();
         nav_go(CT_DEVICE, 0); frames(40);
-        turn(EN_K2, 1);
+        turn(EN_K3, 1);
         ok &= !lst_on();
-        check(ok, "list: none for a number (BPM), a MIDI channel (CH1) or a setting of two (ZOOM)");
+        check(ok, "list: none for a number (BPM), a MIDI channel (CH1) or a setting of two (SAVER)");
         go_home(); frames(2);
     }
 }
@@ -426,8 +426,6 @@ int main(int argc, char **argv)
     bank_resolve();
     panel = PANEL_DEFAULT;
     layers_init();
-    settings.palette = 4;
-    palette_set(4);
     power_cycle();
     go_home();
     frames(4);

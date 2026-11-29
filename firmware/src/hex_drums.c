@@ -131,12 +131,6 @@ static void hex_on_snd_x(hex_v_t *v, const hex_snd_t *d, uint32_t note, uint32_t
     hex_par(v->d, &p);
     lx_trigger(&v->lx, &p, v->note, vel ? vel : 1u);
 }
-static void hex_on_snd(hex_v_t *v, const hex_snd_t *d, uint32_t note, uint32_t vel) { hex_on_snd_x(v, d, note, vel, 0); }
-static void hex_on(hex_v_t *v, const hex_snd_t *kit, uint32_t note, uint32_t vel)
-{
-    int32_t semi;
-    hex_on_snd(v, &kit[ds_lane(note, &semi) % HEX_LANES], note, vel);
-}
 
 /* n samples of a voice into out[] (the drums' scale: +-32767 at full) with its parameters p (hex_par, and drums.c's LFO);
  * 0 when it has rung out */
@@ -152,12 +146,6 @@ static int hex_render_p(hex_v_t *v, int32_t *out, uint32_t n, const lx_par_t *p)
             out[i + j] = b[j];
     }
     return alive;
-}
-static int hex_render(hex_v_t *v, int32_t *out, uint32_t n)
-{
-    lx_par_t p;
-    hex_par(v->d, &p);
-    return hex_render_p(v, out, n, &p);
 }
 
 /* ---- the kits: {MODEL, WAVE, COARSE, FINE, ATK, DEC, SLOPE, LEVEL, PAMT, PDEC, RATIO, FM, CLICK, CLVL, CTONE,

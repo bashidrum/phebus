@@ -33,7 +33,7 @@ static uint8_t vis_last;                            /* the picture shown last: t
 static uint16_t vp[4][4];                           /* this picture's colours of each voice: dark, body, bright, hot */
 
 /* shown: over HOME's TRACKS screen (as ever) or, VIS_OVER, over the page it was opened on (seq.c vis_on) */
-static int vis_shown(void) { return vis_on && !ui.menu && ((vis_on & VIS_OVER) || (!ui.home && cur_page()->scope == SC_TRK)); }
+static int vis_shown(void) { return vis_on && !ui.menu && ((vis_on & VIS_OVER) || cur_page()->scope == SC_TRK); }
 /* (Ben, 26 Nov 2026, 19:40: "faded up and on automatically after 30s of inactivity of anything apart from the keyboard /
  * performance") the automatic one: SAVER_IDLE_MS after the last knob, OCT or panel button (ui_input.c saver_tick); it fades up
  * from black over SAVER_FADE_MS (vis_paint) */
@@ -777,21 +777,6 @@ static void vis_draw(void)
     vis_paint();
     if (vis_name_t)
         vis_name_t--;
-}
-/* SELECT on the screensaver: the next / previous one (round) */
-static void vis_select(int32_t s)                       /* SELECT on a screensaver: the next, the one before; before FLOW: HOME */
-{
-    int32_t v = (int32_t)vis_style + (s > 0 ? 1 : -1);
-    if (v < 0) {
-        vis_on = 0;
-        ui.force = 1;
-        return;
-    }
-    vis_style = (uint8_t)(v < (int32_t)VIS_N ? v : (int32_t)VIS_N - 1);
-    vis_last = vis_style;
-    vis_name_t = VIS_CAPTION;
-    ui.force = 1;
-    settings_later = 1;                                 /* (kept with the settings, once stopped) */
 }
 
 /* ---- HOME's band (PHEBUS, Ben 21 Nov 2026: "I don't like how the tape reel looks"; picker "A strip of the flowing

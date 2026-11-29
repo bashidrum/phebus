@@ -56,9 +56,6 @@ static void str_cpy(char *d, const char *s, unsigned max) __attribute__((noinlin
 #ifndef FELUCCA_ID
 #define FELUCCA_ID "FM-1_926"    /* package identity, KARMA's own (build.py: the .fwsc marker string) */
 #endif
-#ifndef FELUCCA_CDC
-#define FELUCCA_CDC 1            /* USB CDC-ACM serial console */
-#endif
 #ifndef FELUCCA_UAC                      /* (before usb.c: it defaults to 0) */
 #define FELUCCA_UAC 1            /* USB audio input: the master output, 16-bit stereo 44.1 kHz (usb.c, after Felucca 1.0) */
 #endif
@@ -91,10 +88,26 @@ static void str_cpy(char *d, const char *s, unsigned max) __attribute__((noinlin
 #if FELUCCA_OTA && !FELUCCA_FLASH
 #error "FELUCCA_OTA needs FELUCCA_FLASH"
 #endif
+#if !FELUCCA_FLASH
+static void flash_chip(char *b) { str_cpy(b, "NONE", 12); }
+#endif
 #if FELUCCA_FLASH
 #define FL_QUIET() audio_dma_silence()     /* (audio.c: the DMA halves silent while the flash is written) */
 #include "fm1_flash.h"
 static uint8_t flash_ok;                 /* JEDEC id matched at boot (persist_boot) */
+static void flash_chip(char *b)          /* GLO > DEVICE > TOOLS > ABOUT: the flash chip read at boot, by name, else its id */
+{
+    const char *n = fl_chip_name();
+    if (n[0] != 'U' || n[1] != 'N')
+        str_cpy(b, n, 12);
+    else {
+        static const char H[] = "0123456789ABCDEF";
+        uint32_t i;
+        for (i = 0; i < 6u; i++)
+            b[i] = H[(fl_id_seen >> (20u - 4u * i)) & 15u];
+        b[6] = 0;
+    }
+}
 static int st_read(uint32_t off, void *dst, uint32_t n)   /* 256-byte IRQ-off windows: audio keeps up */
 {
     uint8_t *d = dst;
@@ -210,9 +223,6 @@ static void ota_commit(const uint8_t *parm)
 #endif
 #if FELUCCA_OTA
 #include "editor.c"          /* the backup page's SysEx (needs the OTA SysEx plumbing) */
-#endif
-#if FELUCCA_CDC
-#include "console.c"
 #endif
 #if FELUCCA_OTA
 #include "recovery.c"        /* early, polled USB updater; no synth or settings */

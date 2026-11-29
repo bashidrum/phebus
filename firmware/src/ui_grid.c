@@ -53,15 +53,6 @@ static void op_names_str(const track_t *t, char *b);   /* (ui_op.c) */
 static void nav_tabs(uint16_t col, const char *banner, uint32_t *cache);
 static int sel_turn(int32_t s);                         /* (ui_sel.c) */   /* (ui_nav.c: the group's categories, the page) */
 
-static uint32_t syn_halves(uint32_t tab)               /* TRIG: its two pages and PATTERN; a stage: its pages */
-{
-    uint32_t n = 0;
-    if (!tab)
-        return TH_N;
-    while (n < 8u && stage_page(tab - 1u, n) < NPAGES)
-        n++;
-    return n ? n : 1u;
-}
 static uint32_t syn_hcur(void)                          /* TRIG's page; a sound tab: its page's place in its stage */
 {
     uint32_t k;
@@ -445,7 +436,7 @@ static void sg_follow(void)
  * keys mute, play (PHEBUS wave 3) */
 /* (Ben, 26 Nov 2026, "Keep them as steps on drums") the drum voice's MIX pages (the one white MIX screen, review U1): the
  * white keys stay the drum steps they were when MIX was the drum screen's; a synth voice's MIX: its keys play, unchanged */
-static int drum_mix_keys(void) { return !ui.home && song.sel == TRK_DRUM && cur_page()->cat == CT_MIX; }
+static int drum_mix_keys(void) { return song.sel == TRK_DRUM && cur_page()->cat == CT_MIX; }
 static int grid_keys_on(void)
 {
     return (on_drum_page() || drum_mix_keys()) && (song.sel != TRK_DRUM || drum_keys == DK_PLAY) && !ui.menu;
@@ -509,26 +500,6 @@ static void grid_key(uint32_t k, uint32_t down)
 
 /* ------------------------------------------------------------ locks --- */
 /* (the drum sounds' locks, PHEBUS wave 3: the drum screen's pages, ui_drum.c drum_lock_turn) */
-/* a page whose knobs can lock on the selected track: shown, a track's page, with a lockable parameter */
-static int sg_lock_page_ok(const page_t *pg)
-{
-    uint32_t s;
-    if (!page_shown(pg) || (pg->scope != SC_TRACK && pg->scope != SC_ENGINE) || (is_drum(TSEL) && !page_for_drum(pg)))
-        return 0;
-    for (s = 0; s < 4u; s++) {
-        uint32_t id = pg_id(pg, s);
-        if (id < P_COUNT && p_lockable(id) && lock_desc(TSEL, id)->max > lock_desc(TSEL, id)->min &&
-            !(is_drum(TSEL) && id > P_E0 && id <= P_E7))
-            return 1;
-    }
-    return 0;
-}
-/* the lock page's name ("FILTER 2"): the page's title, an engine page its engine's */
-static const char *sg_lock_title(void)
-{
-    const page_t *pg = &PAGES[sg_lpage % NPAGES];
-    return pg->scope == SC_ENGINE ? ENGINES[TSEL->eng_req % NENGINES]->page_title[pg->id[0] != P_E0] : pg->title;
-}
 /* the steps held (bits of page pg) can all take a lock of id: the new ones fit in the free slots. Else none is made
  * (never a half: the first steps locked, the rest not) and the screen says why */
 static int locks_fit(const track_t *t, uint32_t pg, uint32_t held, uint32_t id)
@@ -1131,27 +1102,6 @@ static void sg_synth_input(uint32_t pressed)
             }
         }
     }
-}
-
-/* the keys' lights on the GRID: the steps set on the page shown (drums: of the sound KNOB 1 picks), the playhead
- * blinking, the keys held */
-static uint32_t grid_keys_lit(uint32_t blink)
-{
-    const track_t *t = TSEL;
-    uint32_t i, m = 0, len = trk_len(t), b0 = sg_page() * 16u;
-    if (stl_shown())
-        return stl_keys_lit(blink);                     /* (PHEBUS) the STUTTER lane's (ui_stut.c) */
-    for (i = 0; i < 16u; i++) {
-        uint32_t idx = b0 + i, on;
-        if (idx >= len)
-            continue;
-        on = (uint32_t)sg_on(t, idx);
-        if (song.playing && idx == t->seq_idx)
-            on = !on || blink;
-        if (on || ((sg_held >> i) & 1u))
-            m |= 1u << key_of_white(i);
-    }
-    return m;
 }
 
 /* ---------------------------------------------------------- drawing --- */

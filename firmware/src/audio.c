@@ -22,18 +22,14 @@ static void audio_dma_silence(void)
 }
 
 /* diagnostics, kept across resets and UBOOT entry: read with `fm1t memr` */
-#define DBG_MAGIC 0x44424731u                       /* "DBG1" */
+#define DBG_MAGIC 0x44424732u                       /* "DBG2" (the layout without the breadcrumbs) */
 struct felucca_dbg {
-    uint32_t magic, halves, max_us, nested;
+    uint32_t magic, halves, max_us;
     volatile uint32_t in_audio;           /* TIMER5 reads it to decide what may nest in the render */
-    uint32_t late, timer_irqs, ui_frames;
-    uint32_t last_us, cpu_q8, boots;
-    uint32_t stage, page, home;           /* where the main loop is (breadcrumbs) */
-    uint32_t prev_stage, prev_page, prev_home, prev_rst, prev_frames;   /* as found at boot */
+    uint32_t late, last_us, cpu_q8;
 } felucca_dbg __attribute__((section(".noinit")));
 static volatile uint32_t audio_halves, audio_max_us;
 static volatile uint32_t t5_nested_ticks;              /* TIMER4 ticks TIMER5 spent nested in this ISR (main.c) */
-static uint32_t t5_all_ticks;                          /* (3.1.5) TIMER4 ticks spent in TIMER5, all of it (editor ED_STAT) */
 #define SCOPE_N 512u
 /* (PHEBUS wave 3) the mix at full level, every other sample: how many since one was louder than -60 dB (project.c
  * out_silent: the stop autosave waits for SCOPE_N of them). It was KARMA's scope, two 512-sample buffers (2 KB of RAM)
@@ -63,8 +59,6 @@ static void audio_block(int32_t *out, uint32_t n)       /* mix (fx.c), then Q15 
     }
 }
 
-static uint32_t audio_lost;                     /* halves rendered twice in a row: one was lost (a late render) */
-static uint8_t audio_last_half = 0xFF;
 /* overload: shed_voice (voice.c) */
 static volatile uint8_t shed_req;
 static uint8_t shed_over;                      /* bit k: the half k halves ago was over 85 % */
@@ -86,9 +80,6 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
                                                          * render stays pending and this ISR runs again for the other
                                                          * half at once; acked after the render, every late half lost the
                                                          * next one (its stale audio played again, USB packets short) */
-        if (half == audio_last_half)
-            audio_lost++;
-        audio_last_half = (uint8_t)half;
         if (shed_req) {
             shed_voice(shed_req > 1u);                  /* (3.1.3) 1 = light (effects, quiet tails), 2 = notes too */
             shed_req = 0;

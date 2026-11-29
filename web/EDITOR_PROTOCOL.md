@@ -2,11 +2,12 @@
 
 The firmware side is `firmware/src/editor.c`; the page is `web/editor.html` (the backup page, served at
 `webapp/editor/`). An older web editor edited sounds, steps, tracks, presets, samples and kits over this
-protocol; those commands (2..24, 26..33, 37..42, 68..76) are cut. Their numbers stay reserved and the
+protocol; those commands (2..24, 26..33, 37..42, 68..76) are cut, as are the developer reads of the load, the
+last crash and the mix block's profile (90, 93, 94). Their numbers stay reserved and the
 device does not answer them, so an old editor finds no editing and changes nothing.
 
 What is left: the device's identity (`INFO`), `PING`, the backup and restore of its data (`BK_LIST`,
-`BK_GET`, `BK_PUT`) and the read-only load figures used by `tools/karma_*.py`.
+`BK_GET`, `BK_PUT`) and, in the measuring build only, the stage times its host scripts in `tools/` read.
 
 ## Framing
 
@@ -33,11 +34,8 @@ Requests it does not know get no reply. Every data byte is 7 bit.
 | 34 BK_LIST | — | rc (0 ok, 4 no flash), count, then per object: id, length u35, CRC-32 u35 (zlib). Takes a snapshot of the working project and the settings for GET |
 | 35 BK_GET | id, offset u35, count (2 × 7 bit, 1..256) | id, rc (0 ok, 1 arguments, 4 flash (object 11 is read from flash), 5 the snapshot is gone: LIST again), offset u35, count, pack7 data |
 | 36 BK_PUT | op 0 begin: id 0..16, length u35, CRC-32 u35 · op 1 data: id, offset u35, pack7 (≤ 256 bytes, in order) · op 2 commit: id · op 3 abort: id | op, id, rc: 0 ok, 1 arguments, 2 not a valid object (CRC, magic, sizes, ranges), 3 stop the sequencer first, 4 flash, 5 no begin for this object (or more than 15 s ago) |
-| 90 STAT | — | the load and the USB, u35 numbers (`tools/karma_stat.py`) |
 | 91 PCOST | — | KARMA_PCOST builds only: per DSP stage its time (us) and calls, then cleared (`tools/karma_pcost.py`) |
 | 92 PVAR | [variant] | KARMA_PCOST builds only: which variant of a stage runs |
-| 93 CRASH | — | the last crash's record (kept over resets until power-off), every word as u35 |
-| 94 PROF | — | where the mix block's time goes: the blocks, then each part's summed and worst time since the last read (`tools/karma_prof.py`) |
 
 ## Backup objects
 

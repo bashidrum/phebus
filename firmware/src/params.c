@@ -37,9 +37,13 @@ static const char *const N_IRATE[] = {"689", "919", "1.1k", "1.4k", "1.8k", "2.2
 /* (PHEBUS wave 5) the FX slots' types (core.h XT_*; stored, append-only): on the TYPE knob (five letters) and in the slot's
  * box (fx-A, large) */
 static const char *const N_XTYPE[] = {"OFF", W_CHORUS, W_PHASER, W_FLANGE, W_REVERB, "DELAY", "DIST", "SOFT", "HARD", "FOLD",
-                                      "FUZZ", "CRUSH", "EQ"};
+                                      "FUZZ", "CRUSH", "EQ", W_VOWEL};
 static const char *const N_XBIG[] = {"OFF", W_CHORUS, W_PHASER, W_FLANGE, W_REVERB, "DELAY", "DIST", "SOFT", "HARD", "FOLD",
-                                     "FUZZ", "CRUSH", "EQ"};
+                                     "FUZZ", "CRUSH", "EQ", W_VOWEL};
+/* (29 Nov 2026) the VOWEL slot's VOWEL knob (0..127 split evenly: each vowel and the way between two, as PERFORM's VOWEL shows
+ * it) and its RATE, the sweep's span (OFF: still) */
+static const char *const N_VOWEL[] = {"U", "U-O", "O", "O-A", "A", "A-E", "E", "E-I", "I", 0};
+static const char *const N_VRATE[] = {"OFF", "1/4", "1/2", "1/1", "2/1", "4/1", 0};
 _Static_assert(sizeof N_XTYPE / sizeof N_XTYPE[0] == XT_N && sizeof N_XBIG / sizeof N_XBIG[0] == XT_N, "a name an FX type");
 /* the mod matrix's rows and columns (core.h MS_*, MD_*): short in the grid, long on the knobs */
 static const char *const N_MSRC[] = {W_LFO1, W_LFO2, "AENV", "FENV", "PENV", "VEL", "KEY"};
@@ -205,7 +209,9 @@ static const param_desc_t XS_DESC[XT_N][3] = {
     [XT_FUZZ] = {PU("TONE", F_CUTOFF, 96, 0, 0), PU("DRIVE", F_PCT, 64, 0, 0), PU("MIX", F_PCT, 127, 0, 0)},
     [XT_CRUSH] = {PU("RATE", F_INT, 96, N_IRATE, "Hz"), PU("BITS", F_INT, 64, N_IBITS, 0), PU("MIX", F_PCT, 127, 0, 0)},
     [XT_EQ] = {PU("LOW", F_EQDB, 64, 0, 0), PU("MID", F_EQDB, 64, 0, 0), PU("HIGH", F_EQDB, 64, 0, 0)},
+    [XT_VOWEL] = {PU(W_VOWEL, F_INT, 64, N_VOWEL, 0), PU("RESO", F_PCT, 76, 0, 0), PU("MIX", F_PCT, 127, 0, 0)},
 };
+static const param_desc_t XS_VRATE = PU("RATE", F_INT, 0, N_VRATE, 0);   /* (VOWEL's fourth knob, P_XS4: OFF to start) */
 #undef PU
 /* the voice's send to a shared effect of an old slot type (CHORUS, REVERB, DELAY: the stores' numbers): P_CHOR, P_REV, P_DLY */
 static uint32_t xs_send_id(int32_t ty) { return ty == XT_CHORUS ? P_CHOR : ty == XT_REVERB ? P_REV : P_DLY; }
@@ -320,6 +326,8 @@ static const param_desc_t *track_desc(const track_t *t, uint32_t id)
         int32_t ty = t->p[P_X1TYPE + (id - P_X1TYPE) / 4u * 4u];
         return &XS_DESC[ty > 0 && ty < XT_N ? ty : 0][(id - P_X1TYPE) % 4u - 1u];
     }
+    if (id >= P_IA && id <= P_IC && !is_drum(t))      /* (29 Nov 2026) a synth voice's: VOWEL's RATE on slot 1, 2, 3 */
+        return t->p[P_XS(id - P_IA, 0)] == XT_VOWEL ? &XS_VRATE : ins_desc(0, 0);
     if (id >= P_IA && id <= P_IC)                     /* the INSERT's values as its TYPE names them */
         return ins_desc(t->p[P_ITYPE], id - P_IA);
     if (t->p[P_ESYNC] && (id == P_ATK || id == P_DEC || id == P_REL || id == P_FATK || id == P_FDEC || id == P_FREL))
@@ -568,12 +576,13 @@ enum { V_TYPE = 0xF0, V_M1, V_M2, V_M3, V_M4, V_M5,
         * matrix page's SOURCE DEST AMOUNT and its fourth knob (CLEAR, or on an assignable column TARGET) */
        V_XA, V_XB, V_XC, V_L2SYNC, V_L2TRIG, V_MSRC, V_MDST, V_MAMT, V_MK4 };
 #define V_LEARN 0xEEu          /* (wave 9) GLO > MIDI 3: MIDI LEARN on / off (it was GLO + F#3); 0xFF is an empty knob */
+#define V_XD 0xEFu             /* (29 Nov 2026) an FX slot's KNOB 4: a VOWEL slot's RATE (its KNOB 3 MIX as any slot's: pg_id), else none */
 _Static_assert(P_COUNT < V_LEARN && G_COUNT < V_LEARN, "V_LEARN above every parameter");
 /* (review U5, Ben 26 Nov 2026: "Redraw in the GLO frame") GLO > DEVICE's settings as knobs of normal GLO pages: the FM-1's own
  * settings (kept with the settings, not a project: ui_menu.c dev_desc, dev_edit); and (MIDI 3) LEARN's CLEAR beside LEARN */
-enum { V_COLOR = 0xD0, V_ZOOM, V_DISCO, V_LIGHTS, V_KEYS, V_NOTES, V_LOWCUT, V_USB, V_SERIAL, V_CALIB, V_ABOUT, V_LCLEAR,
+enum { V_COLOR_GONE = 0xD0, V_ZOOM_GONE, V_DISCO, V_LIGHTS, V_KEYS, V_NOTES, V_LOWCUT, V_USB, V_SERIAL_GONE, V_CALIB, V_ABOUT, V_LCLEAR,
        V_SAVER };              /* (Ben, 26 Nov 2026) SCREEN > SAVER: the screensaver after 30 s untouched, or OFF */
-#define V_DEV0 V_COLOR
+#define V_DEV0 V_COLOR_GONE
 #define V_DEVN V_SAVER
 _Static_assert(P_COUNT < V_DEV0 && G_COUNT < V_DEV0 && V_DEVN < 0xE8u, "the DEVICE ids above every parameter, below 0xE8");
 _Static_assert(P_COUNT <= V_TYPE, "the virtual knob ids above every parameter");
@@ -599,9 +608,9 @@ static const page_t PAGES[] = {
      * 22 Nov 2026: "FX = whole mix only"; "each voice's fx sends should be on their own edit page") the slots are this voice's
      * inserts only; SENDS: how much of this voice goes to the shared delay, reverb and chorus (whose settings are the FX
      * button's pages, never a voice's); then the SLICER, the voice's own */
-    {"FX 1", FAM_FX, SC_TRACK, GR_XSLOT, {V_XA, V_XB, V_XC, 0xFF}, P_X1TYPE, CT_INS},
-    {"FX 2", FAM_FX, SC_TRACK, GR_XSLOT, {V_XA, V_XB, V_XC, 0xFF}, P_X2TYPE, CT_INS},
-    {"FX 3", FAM_FX, SC_TRACK, GR_XSLOT, {V_XA, V_XB, V_XC, 0xFF}, P_X3TYPE, CT_INS},
+    {"FX 1", FAM_FX, SC_TRACK, GR_XSLOT, {V_XA, V_XB, V_XC, V_XD}, P_X1TYPE, CT_INS},
+    {"FX 2", FAM_FX, SC_TRACK, GR_XSLOT, {V_XA, V_XB, V_XC, V_XD}, P_X2TYPE, CT_INS},
+    {"FX 3", FAM_FX, SC_TRACK, GR_XSLOT, {V_XA, V_XB, V_XC, V_XD}, P_X3TYPE, CT_INS},
     {"SENDS", FAM_FX, SC_TRACK, GR_SENDS, {P_DLY, P_REV, P_CHOR, 0xFF}, SEL_NONE, CT_SENDS},
     {"SLICER", FAM_FX, SC_TRACK, GR_SLCR, {P_SLPAT, P_SLRATE, P_SLDEPTH, 0xFF}, P_SLCR, CT_SLICER},   /* drum track too (its FX tab) */
     /* MOD: the LFO (RATE WAVE PHASE FADE; SYNC TRIG POL, and ENV SYNC), the second LFO, then the matrix (mock-synth-mod-A:
@@ -659,9 +668,10 @@ static const page_t PAGES[] = {
     {"PROJECT", FAM_SAVE, SC_GLOBAL, GR_PROJ, {0xFF, 0xFF, 0xFF, 0xFF}, SEL_NONE, CT_PROJ},
     /* (review U5) GLO > DEVICE: the FM-1's settings, four GLO pages (they were the old menu's sections; last, so no
      * page before moves its index) */
-    {"SCREEN", FAM_GLO, SC_GLOBAL, GR_NONE, {V_COLOR, V_ZOOM, V_SAVER, 0xFF}, SEL_NONE, CT_DEVICE},
+    {"SCREEN", FAM_GLO, SC_GLOBAL, GR_NONE, {V_SAVER, 0xFF, 0xFF, 0xFF}, SEL_NONE, CT_DEVICE},   /* (29 Nov 2026: SAVER alone,
+                                                         * on KNOB 1) */
     {"LIGHTS", FAM_GLO, SC_GLOBAL, GR_NONE, {V_DISCO, V_LIGHTS, V_KEYS, V_NOTES}, SEL_NONE, CT_DEVICE},
-    {"AUDIO", FAM_GLO, SC_GLOBAL, GR_NONE, {V_LOWCUT, V_USB, V_SERIAL, 0xFF}, SEL_NONE, CT_DEVICE},
+    {"AUDIO", FAM_GLO, SC_GLOBAL, GR_NONE, {V_LOWCUT, V_USB, 0xFF, 0xFF}, SEL_NONE, CT_DEVICE},
     {"TOOLS", FAM_GLO, SC_GLOBAL, GR_NONE, {V_CALIB, V_ABOUT, 0xFF, 0xFF}, SEL_NONE, CT_DEVICE},
 };
 #define NPAGES (sizeof(PAGES) / sizeof(PAGES[0]))
@@ -766,12 +776,14 @@ static uint32_t pg_id(const page_t *pg, uint32_t k)
         uint32_t m = is_drum(TSEL) ? 0xFFu : vtype_macro(TSEL, id - V_M1);
         return m < 8u ? P_E0 + m : 0xFFu;
     }
-    if (id >= V_XA && id <= V_XC) {                   /* (wave 5) an FX slot's knob, its own (wave 8: every type an insert,
+    if ((id >= V_XA && id <= V_XC) || id == V_XD) {   /* (wave 5) an FX slot's knob, its own (wave 8: every type an insert,
                                                        * no shared setting on a voice's page); OFF: none */
         int32_t ty = TSEL->p[pg->sel];
         if (is_drum(TSEL) || ty <= XT_OFF || ty >= XT_N || xt_send(ty))
             return 0xFFu;
-        return P_XS(pg_slot(pg), id - V_XA + 1u);
+        if (ty == XT_VOWEL && id == V_XD)             /* (29 Nov 2026) VOWEL RESO MIX RATE: its fourth knob */
+            return P_XS4(pg_slot(pg));
+        return id == V_XD ? 0xFFu : P_XS(pg_slot(pg), id - V_XA + 1u);
     }
     if (id == V_MAMT) {                               /* (wave 5) a fixed cell's AMOUNT is its parameter (it locks) */
         int32_t a = mx_alias((uint32_t)mx_row % MS_N, (uint32_t)mx_col % MD_N);
@@ -809,10 +821,8 @@ static const param_desc_t *page_desc(const page_t *pg, uint32_t slot, int16_t **
         return 0;
     }
     if (pg->scope == SC_TRACK && !is_drum(TSEL) && id >= V_XA && id <= V_MK4) {   /* (wave 5) the slots, LFO 2, the matrix */
-        static param_desc_t vd[4];
         static int16_t vv[4];
         uint32_t ti = song.sel % NPART;
-        param_desc_t *d = &vd[slot & 3u];
         if (id <= V_XC) {                             /* (an OFF slot's knobs: none) */
             *valp = 0;
             return 0;

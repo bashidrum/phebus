@@ -25,9 +25,6 @@ static const vtype_t VTYPES[] = {
     VT_PL(PRM_FOLD, "FOLD", "FOLD", "SHAPE", "FOLD", "SKEW"),
     VT_PL(VT_PLX(2), "PHDIS", "PHASE D", "FREQ", "AMOUNT", "ASYM"),
     VT_PL(VT_PLX(3), "FM", "2-OP FM", "RATIO", "INDEX", "FDBK"),
-    VT_PL(VT_PLX(4), "6OP A", "6-OP A", "PATCH", "LEVEL", "ENV"),
-    VT_PL(VT_PLX(5), "6OP B", "6-OP B", "PATCH", "LEVEL", "ENV"),
-    VT_PL(VT_PLX(6), "6OP C", "6-OP C", "PATCH", "LEVEL", "ENV"),
     VT_PL(PRM_WAVE, "WAVE", "WAVETABLE", "BANK", "ROW", "COLUMN"),
     VT_PL(VT_PLX(8), "TERRN", "TERRAIN", "TERRN", "SIZE", "OFFSET"),
     VT_PL(PRM_HARM, "HARM", "ADDITIVE", "BUMPS", "CENTRE", "WIDTH"),
@@ -44,14 +41,13 @@ static const vtype_t VTYPES[] = {
     VT_EL(EM_BLOW, "BLOW", "BLOWN"),
     {ENGI_ELEM, EM_OMIN, "OMIN", "OMINOUS", {1, 2, 3, 6, 7}, {0, 0, 0, 0, 0}},
     VT_PL(VT_PLX(13), "NOISE", "NOISE", "FILTER", "CLOCK", "RESO"),
-    VT_PL(VT_PLX(14), "SPECH", "SPEECH", "MODE", "FORMNT", "WORD"),
-    VT_PL(VT_PLX(15), "PARTC", "PARTICLE", "RANDOM", "DENSTY", "FILTER"),
     VT_PL(VT_PLX(16), "KICK", "KICK", "PUNCH", "TONE", "DECAY"),
     VT_PL(VT_PLX(17), "SNARE", "SNARE", "NOISE", "TONE", "DECAY"),
     VT_PL(VT_PLX(18), "HIHAT", "HI-HAT", "METAL", "TONE", "DECAY"),
 };
 #define NVTYPE ((uint32_t)NELEM(VTYPES))
-_Static_assert(NELEM(VTYPES) == 2u + PRM_COUNT + EM_COUNT, "a Type a model: ACID, JUNO, every PLAITS and ELEMENTS model");
+_Static_assert(NELEM(VTYPES) == 2u + PRM_COUNT - 5u + EM_COUNT,
+               "a Type a model: ACID, JUNO, every PLAITS model built (not 6OP A B C, SPECH, PARTC) and every ELEMENTS model");
 #undef VT_PL
 #undef VT_EL
 /* the Type a track plays (the engine it asked for, its MODEL), NVTYPE: none (the drum track, an engine gone) */
@@ -66,11 +62,12 @@ static uint32_t vtype_find(uint32_t e, uint32_t md)   /* (wave 5) .. of engine e
 static uint32_t vtype_of(const track_t *t) { return vtype_find(t->eng_req % NENGINES, (uint32_t)t->p[P_E0]); }
 /* (Ben, 26 Nov 2026, first install, and 19:40 picker "SELECT skips them on voices 1 and 2") PLAITS' MODEL m plays on track t:
  * its state fits the track's engine arena. On the device voices 1 and 2 have the smaller one (engines.c PHEBUS_ARENA_T12), so
- * 6-OP A B C, STRING, SPEECH and PARTICLE play on voice 3 only; on the host every arena is whole. The one fit test: the
- * PRESETS list (ui.c bank_ok), SELECT's Type walk (vtype_fits), MIDI's MODEL (seq.c midi_cc_set), NOT ON THIS VOICE */
+ * STRING plays on voice 3 only; on the host every arena is whole. A model no longer built (6-OP A B C, SPEECH, PARTICLE)
+ * fits nowhere. The one fit test: the PRESETS list (ui.c bank_ok), SELECT's Type walk (vtype_fits), MIDI's MODEL (seq.c
+ * midi_cc_set), NOT ON THIS VOICE */
 static int prism_fits(const track_t *t, uint32_t m)
 {
-    return m < PRM_PLX || m >= PRM_COUNT || plx_stride(m - PRM_PLX) <= eng_arena_size(t);
+    return m < PRM_PLX || m >= PRM_COUNT || (!prism_gone(m) && plx_stride(m - PRM_PLX) <= eng_arena_size(t));
 }
 /* Type ty plays on track t (only PLAITS' biggest models may not) */
 static int vtype_fits(const track_t *t, uint32_t ty)
@@ -93,11 +90,6 @@ static const char *vtype_label(const track_t *t, uint32_t i)
         if (VTYPES[ty].m[k] == i)
             return VTYPES[ty].lab[k];
     return 0;
-}
-/* the Type's MODEL is the knob TYPE (P_E0 of a PLAITS or ELEMENTS voice): never a macro, never its own knob */
-static int vtype_is_model(const track_t *t, uint32_t id)
-{
-    return id == P_E0 && (t->eng_req % NENGINES == ENGI_PRISM || t->eng_req % NENGINES == ENGI_ELEM);
 }
 
 /* (PHEBUS wave 4) the TIME index (params.c F_TIME, 0..127) nearest ms10 tenths of a millisecond */

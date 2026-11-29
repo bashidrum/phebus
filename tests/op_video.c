@@ -60,8 +60,6 @@ int main(int argc, char **argv)
     bank_resolve();
     panel = PANEL_DEFAULT;
     layers_init();
-    settings.palette = 4;
-    palette_set(4);
     host_tracks_init();
     for (i = 0; i < NPART; i++) { set_engine_of(&trk[i], TRK_DEF[i][0]); apply_preset_to(&trk[i], TRK_DEF[i][1]); trk[i].engine = trk[i].eng_req; }
     for (k = 0; k < ENGINES[0]->npresets; k++)
@@ -86,7 +84,7 @@ int main(int argc, char **argv)
     for (i = 0; i < NTRK; i++)
         trk[i].seq_active = 1;
     song.batt_raw = 620;                             /* (a full battery in the header) */
-    printf("kit %s, sound %s, %u frames a clip\n", DRUM_KIT_NAMES[drum_kit()], ENGINES[0]->presets[trk[0].preset].name, (unsigned)nf);
+    printf("kit %s, sound %s, %u frames a clip\n", DRUM_KIT_NAMES[clamp(TDRUM->p[P_E0], 0, DRUM_KITS - 1)], ENGINES[0]->presets[trk[0].preset].name, (unsigned)nf);
     song.sel = 0; go_home();
     clip(dir, "home", nf);
     song.sel = TRK_DRUM; studio_open(SC_DRUM); drum_keys = DK_PLAY; drum_lane = 0; drum_cursor = 0;

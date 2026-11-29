@@ -679,14 +679,6 @@ static void rec_begin(void)
     rec_go = 1;
 }
 
-static int track_empty(const track_t *t)
-{
-    uint32_t k;
-    for (k = 0; k < NSTEP; k++)
-        if (is_drum(t) ? dt_mask(k) != 0u : t->step[k].time == ST_NOTE && t->step[k].n)
-            return 0;
-    return 1;
-}
 /* -------------------------------------------------- parameter locks --- */
 /* A lock (track_t.lock, SLOOP 2.4): on its step the track's p[param] takes its value; the parameter goes back
  * to what it was at the next step without a lock on it (Elektron style: notes still ringing follow, the
@@ -1632,7 +1624,6 @@ static void audition_req(uint32_t lanes, uint32_t step)
     fm1_irq_on();
 }
 static void audition_lane(uint32_t lane) { audition_req(1u << (lane & 15u), NSTEP); }
-static void audition_step(uint32_t i) { audition_req(dt_mask(i % NSTEP), i % NSTEP); }   /* every sound of a drum step */
 /* the UI asks to hear a synth step (the GRID: a step set, its NOTE turned; REVIEW.md 1, 21 Nov 2026): its notes on
  * track aud_syn_trk, played here and let go AUD_SYN_BLOCKS blocks (~150 ms) later. Only the voices: nothing recorded,
  * nothing to the arp or MIDI out. A new one ends the one before */
@@ -1743,6 +1734,22 @@ static void keyboard_block(void)
             key_up(k);
         kb_prev ^= 1u << k;                           /* (key_down sees the keys down before it) */
     }
+}
+
+/* (29 Nov 2026) GLO > MIDI moved track ti off channel ch with its keys held: their notes end on ch, where they went out (the
+ * key let go then sends its note-off on the new channel: nothing left hanging on the other gear) */
+static void keys_midi_end(uint32_t ti, uint32_t ch)
+{
+    uint32_t k, i, n;
+    const uint8_t *nt;
+    fm1_irq_off();
+    for (k = 0; k < 27u; k++) {
+        nt = kb_nt[k];
+        n = kb_trk[k] != ti ? 0u : kb_kind[k] == KS_NOTE ? kb_n[k] : kb_kind[k] == KS_DRUM;
+        for (i = 0; i < n; i++)
+            midi_out_note(ch, kb_kind[k] == KS_DRUM ? (uint32_t)LANE_NOTE[nt[0] & 15u] : nt[i], 0);
+    }
+    fm1_irq_on();
 }
 
 /* LIVE: one record arm at most, on the selected track; selecting another track moves it there

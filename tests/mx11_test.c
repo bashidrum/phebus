@@ -13,7 +13,6 @@
 #include "hostsim.c"
 #undef main
 #define PROJ_HOST 1
-static uint32_t trk_def_engine(uint32_t i) { return i < NPART ? ENGI_JUNO : 0u; }
 #include "../firmware/src/project.c"
 #ifndef MD_NFIX
 #define MD_NFIX 11u

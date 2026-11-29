@@ -180,7 +180,7 @@ int main(void)
         }
         bad += check("the songs' objects are released", st_save(OBJ_FM6BANK + 1u, p1, 10) == -1 && st_load(OBJ_FM6BANK + 2u, g, 10) < 0);
     }
-    {   /* 2.6: SAVE > PROJECT > ERASE (project.c project_erase), as the editor's restore of an empty slot: an object
+    {   /* 2.6: SAVE > PROJECT > ERASE, as the editor's restore of an empty slot: an object
          * of no bytes; a load reads 0 bytes (proj_fetch: no project), the next save works as ever */
         static uint8_t a2[3840], got3[3840];
         memset(a2, 'P', sizeof a2);

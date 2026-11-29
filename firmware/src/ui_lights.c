@@ -32,7 +32,7 @@ _Static_assert(HC_LY0 == HC_LY(0) && HC_STEP == HC_STEPS, "HC_LY, HC_STEPS (ui_l
 static uint32_t black_keys(void);
 /* (28 Nov 2026) the page tiles of the GRID, the drum screen and the STUTTER lane: black keys 1 to 4, as many as the
  * pattern (the lane) has bars, as key bits (0: not drawn) */
-static uint32_t page_n(void) { return kb_grid && stl_shown() ? stl_pages() : sg_pages_live() ? sg_npages(TSEL) : 0u; }
+static uint32_t page_n(void) { return kb_grid && stl_shown() ? stl_pages() : sg_pages_lit() ? sg_npages(TSEL) : 0u; }
 static uint32_t page_keys(void)
 {
     uint32_t j, m = 0, n = page_n();
@@ -42,10 +42,10 @@ static uint32_t page_keys(void)
 }
 /* (Ben: black keys "Only live when drawn") the black keys with no job here: the GRID, the drum voice's sounds (not CHROMATIC),
  * a chord mode where the modifiers are not drawn */
-static int key_strip_on(void);
+static int key_strip_live(void);
 static uint32_t keys_dead(void)
 {
-    return kb_grid || (is_drum(TSEL) && drum_keys != DK_CHROM) || (TSEL->p[P_CHORD] && !key_strip_on() && !is_drum(TSEL))
+    return kb_grid || (is_drum(TSEL) && drum_keys != DK_CHROM) || (TSEL->p[P_CHORD] && !key_strip_live() && !is_drum(TSEL))
                ? black_keys() & ~page_keys() : 0u;
 }
 static uint32_t hold_ctx(void)
@@ -103,8 +103,6 @@ static void knob_touched(int32_t phys)
     if (kb_grid && (sg_held || (stl_held && stl_shown())))
         ui.step_vis |= 1u;
 }
-/* the keys play sounds here (no steps, no STEP REC): the drums' ghost / hard, a key's erase */
-static int keys_are_notes(void) { return !kb_grid && !sr_on && !ui.menu; }
 /* control c (0..13 a button B_*, 14..40 key c - 14) does something together with hold h, now */
 static int combo_live(uint32_t h, uint32_t c)
 {
@@ -336,7 +334,7 @@ static void ui_leds(void)
         } else {
             keys = fm1_in.notes & ~dead;
             ll_keys(keys, LL_LIT, LK_STATE);
-            if (key_strip_on())                         /* the chord modifiers, drawn: live */
+            if (key_strip_live())                       /* the chord modifiers, live (drawn, or under a screensaver) */
                 ll_keys(bk, LL_GLOW, LK_HINT);
             if (is_drum(TSEL) || lnotes)                /* the drum hits; NOTES: the synths' notes too */
                 ll_keys(keys_sounding(TSEL) & ~keys & ~dead, LL_LIT, LK_MOTION);

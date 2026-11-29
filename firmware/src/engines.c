@@ -22,8 +22,8 @@ static inline int32_t soft_knee(int32_t y, int32_t k)   /* linear up to k, then 
 /* SLOOP for the FM-1 OS (2026-10-19, Ariel's call): the bass track plays ACID or JUNO, track 2 ELEMENTS, track 3
  * PLAITS; the other engines are gone. Their numbers stay (projects, user presets and the editor keep them) and
  * hold ENG_GONE, which no track can choose (eng_allowed) */
-#include "eng_phys.c"           /* PHYS's bank and models, for ELEMENTS (from Felucca 1.0: DaisySP, Rings: MIT) */
-#include "eng_elem.c"           /* ELEMENTS: Elements' exciters (Emilie Gillet, MIT) on PHYS's bank */
+#include "eng_phys.c"           /* the modal bank ELEMENTS plays (DaisySP: MIT) */
+#include "eng_elem.c"           /* ELEMENTS: Elements' exciters (Emilie Gillet, MIT) on that bank */
 #include "eng_acid.c"           /* ACID: X0X's TB-303 (Charles Vestal, GPL-3.0; Open303, MIT) */
 #include "eng_juno.c"           /* JUNO: FM-106's Juno-106 voice (PatttF, GPL-3.0; after ultramaster KR-106) */
 #include "eng_prism.c"          /* PRISM: models of Plaits (Emilie Gillet, MIT), fixed point: prism_dsp.c */
@@ -49,7 +49,7 @@ static const engine_t ENG_GONE = {
 
 /* each part's arena. (PHEBUS wave 4; Ben, 22 Nov 2026: "Make the perfect version. Then we'll compromise": every oscillator
  * Type on every track) every part plays any engine, one at a time, so each part's arena is as big as the biggest engine's
- * state (Plaits' PARTICLE, STRING and SPEECH models, ~16 KB each, one voice; the rest fit several voices in it, prism_poly).
+ * state (Plaits' STRING model, ~16 KB, one voice; the rest fit several voices in it, prism_poly).
  * A part's engines take turns in its arena (voice.c engine_block: the old one fades out first), as before. PHEBUS_ARENA_T12:
  * the bytes of tracks 1 and 2's arenas, the full size unless a build asks for less (the device build, when the pool cannot
  * hold three full ones: tools/build.py; a Plaits model that then does not fit one voice in a part's arena is silent there,
