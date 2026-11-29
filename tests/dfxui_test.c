@@ -272,6 +272,7 @@ static void kit_type_on_select(void)
     check(ok, "U2: the INSERT empty: its knobs (MIX too) change nothing and lock nothing (as a synth's empty slot)");
     encs[panel.enc[EN_SELECT]] = 1; frames(2);
     check(TDRUM->p[P_ITYPE] == 1 && drum_pg == DPG_FX && dpg_half() == 0u, "U2: SELECT on the kit INSERT: its TYPE (OFF -> SOFT), the page stays");
+    while (lst_on()) frame();                           /* (28 Nov 2026: SELECT's big list first, 1.5 s) */
     ui.msg_t = 0; ui.force = 1; frame(); ppm("u2-kit-insert-soft");
     check(px_count(4, 96, 70, 30, TE_DIM[3]) > 600u && px_count(92, 96, 140, 33, TE_DRUM) > 30u,
           "U3: the kit INS: its tile (a synth FX slot's, teal) and its curve beside it");

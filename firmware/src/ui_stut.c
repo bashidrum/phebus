@@ -16,6 +16,8 @@
  *                    KNOB 2 the lane ON / OFF (its moves kept); KNOB 3 PADS: how many moves of 31 (turned, they are all
  *                    cleared at once: SAVE + OCT- brings them back); KNOB 4 its length, 1..64 steps, looping by itself under the tracks
  *   OCT- / OCT+      the page of steps before / after (stl_page_set)
+ *   hold SEQ + OCT-  the pads cleared, as KNOB 3 (Ben, 28 Nov 2026: "Hold SEQ + OCT- clears the pads on STUT"; ui_input.c);
+ *                    SEQ + OCT+ nothing here
  *   black keys 1..4  the page, bar 1 to 4, as on the GRID (Ben, 28 Nov 2026: "Black keys 1-4 pick the page; it stays put"),
  *                    drawn as the drum screen's 1 to 4 tiles; the other black keys have no job here (Ben, 28 Nov 2026:
  *                    "Remove it, SELECT does that job")
@@ -100,7 +102,15 @@ static void stl_pads_clear(void)
         stl.ev[i].fx = 0;
     for (i = 0; i < 8u; i++)
         stl.on[i] = 0;
-    did_say("PADS", " CLEARED");
+    did_say("PADS", " CLEARED", OV_MIX);
+}
+/* KNOB 3 turned, or hold SEQ + OCT- (28 Nov 2026): the pads cleared, or said there are none */
+static void stl_pads_clear_ask(void)
+{
+    if (!pev_count() && !ste_lit_any())
+        ui_message("NO PADS IN THE LANE");
+    else
+        stl_pads_clear();
 }
 /* the page of steps shown (OCT- / OCT+ here; a page picked any other way: the same) */
 static void stl_page_set(uint32_t pg)
@@ -180,6 +190,7 @@ static void stl_key(uint32_t k, uint32_t down)
     if (!down) {
         if (!(stl_held & b))
             return;
+        step_keep_tick();                               /* (held HOLD_MS: kept, Ben 28 Nov 2026) */
         stl_held &= (uint16_t)~b;
         stl_fresh &= (uint16_t)~b;
         if ((stl_pend & b) && s < stl.len)
@@ -194,6 +205,7 @@ static void stl_key(uint32_t k, uint32_t down)
         stl_sess = (undo_sess += 4u) | 3u;
     stl_mark();
     stl_held |= (uint16_t)b;
+    ui.step_kt[w] = (uint8_t)(fm1_ms >> 2);
     if (ste_has(i, s))
         stl_pend |= (uint16_t)b;
     else if (stl_full_say(ste_on(i, s)))
@@ -229,7 +241,7 @@ static void stl_input(uint32_t pressed)
         stl_fresh = 0;
         stl_pend &= (uint16_t)~stl_held;                /* (a lit step stays when let go) */
         if (n)
-            ui_say(ste_short(i), " ERASED");
+            work_say(ste_short(i), " ERASED", OV_MIX);
         else
             ui_say(ste_short(i), " NOT ON THIS STEP");
         ui.force = 1;
@@ -294,10 +306,7 @@ static void stl_input(uint32_t pressed)
         } else if (k == 1u) {
             stl.act = (uint8_t)(s > 0);
         } else if (k == 2u) {                           /* PADS: turned, every move cleared at once (SAVE + OCT-: back) */
-            if (!pev_count() && !ste_lit_any())
-                ui_message("NO PADS IN THE LANE");
-            else
-                stl_pads_clear();
+            stl_pads_clear_ask();
         } else if (k == 3u) {
             if (!again)
                 stl_sess = (undo_sess += 4u) | 3u;

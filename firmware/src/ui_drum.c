@@ -36,9 +36,6 @@ static const char *nav_map_hint;
 static const char *hdr_mchip;                          /* (ui_op.c) */
 static void map_chip(uint32_t l);
 static void dmap_dials(uint32_t *cache);                /* (ui_kit.c) */
-static int dsnd_list_on(void);                          /* (review 26 Nov, O2: ui_kit.c, the six-row sound list) */
-static uint32_t dsnd_list_sig(void);
-static void dsnd_list(void);
 static void dpic_filter(uint32_t l);                    /* (review 26 Nov, U3: ui_synth.c, the synth pages' drawings in teal) */
 static void dpic_lfo(uint32_t l);
 static void dpic_sends(uint32_t l);
@@ -139,9 +136,6 @@ static int32_t lk_val(uint32_t id, uint32_t v)           /* a lock's byte as the
  * sends are the slot's too) */
 static void slot_edited(uint32_t l);                    /* (ui_kit.c) */
 static void snd_browse(int32_t s);
-static int brw_draw(void);
-static uint8_t brw_t;
-static char brw_l1[28];
 static void drum_param_set(uint32_t id, int32_t v);
 static void drum_param_turn(uint32_t id, int32_t s, uint32_t role)
 {
@@ -269,10 +263,10 @@ static void drum_held_oct(uint32_t up)
     if (one && n) {
         const param_desc_t *d = dsp_desc(drum_model(), lane_snd(l), dk_touch);
         str_cpy(b, d ? d->label : "", 8);
-        ui_say("LOCK OFF: ", b);
+        work_say("LOCK OFF: ", b, 3u);
     } else {
         fmt_int(b, (int32_t)n);
-        ui_say(b, n == 1u ? " LOCK OFF" : " LOCKS OFF");
+        work_say(b, n == 1u ? " LOCK OFF" : " LOCKS OFF", 3u);
     }
     dk_touch = 0xFF;                                    /* (OCT- again: every lock) */
 }
@@ -416,7 +410,6 @@ static void op_dials(const char *const lab[4], const char *const val[4], const i
     if (dial_tint)
         col = (uint16_t)(dial_tint[0] ^ dial_tint[1] * 3u ^ dial_tint[2] * 5u ^ dial_tint[3] * 7u);
     sig = studio_hash(sig + locked * 97u + dim * 7u + col * 131u + dial_mark * 40503u, ui.msg_t ? ui.msg : "");
-    sig = studio_hash(sig * 3u + (brw_t != 0u), brw_t ? brw_l1 : "");   /* (wave 12: the PRESETS readout) */
     for (k = 0; k < 4u; k++) {
         sig = studio_hash(sig * 7u + (uint32_t)ratio[k] + (ui.hot_t && ui.hot_col == k) * 5003u, lab[k]);
         sig = studio_hash(sig, val[k]);
@@ -429,10 +422,6 @@ static void op_dials(const char *const lab[4], const char *const val[4], const i
     if (ui.msg_t) {                                     /* a message: a white bar */
         cv_rect(0, 14, 240, 32, C_WHITE);
         cv_text((240 - text_w(&FONT_S, ui.msg)) / 2, 22, &FONT_S, ui.msg, C_BLACK);
-        cv_blit(0, dials_y);
-        return;
-    }
-    if (brw_draw()) {                                   /* (wave 12) PRESETS turning: what it browses, here on every screen */
         cv_blit(0, dials_y);
         return;
     }
@@ -583,14 +572,14 @@ static uint32_t snd_pic_sig(const dslot_t *sl)
 
 /* (28 Nov 2026) the page tiles drawn, black keys 1 to 4 live (ui_grid.c sg_page_pick): the GRID's steps on the keys (not the
  * STUTTER lane, STEP REC, SEQ > A-D's patterns); on the drum screen also not CHROMATIC or MUTE, the FX tab's kit pages, the
- * sound list, or with a step held (the line they share then says the step's locks) */
+ * sound list (gone: the big list covers the screen), or with a step held (the line they share then says the step's locks) */
 static int sg_pages_live(void)
 {
     if (!kb_grid || stl_shown() || sr_on || !on_drum_page())
         return 0;
     if (song.sel != TRK_DRUM)
         return syn_tab || syn_hcur() != TH_AD || sg_held;
-    return drum_keys == DK_PLAY && (drum_pg || dpg_half() != TH_AD) && !dpg_bus() && !sg_held && !dsnd_list_on();
+    return drum_keys == DK_PLAY && (drum_pg || dpg_half() != TH_AD) && !dpg_bus() && !sg_held;
 }
 static void drum_page_tiles(void)                      /* (band 2, its first line's right end: four tiles, 20 x 12) */
 {
@@ -610,7 +599,7 @@ static void drum_main_draw(void)
     static uint32_t head, sa, sb, sc, foot, bar;
     uint32_t l = drum_lane & 15u, len = trk_len(TDRUM), bank = sg_page(), model = drum_model(), i, sig;
     int32_t first = sg_held ? sg_first() : -1;
-    int chrom = drum_keys == DK_CHROM, lst;
+    int chrom = drum_keys == DK_CHROM;
     char sub[28], info[32];
     if (map_lyr && map_vis) {                           /* (wave 12) HOLD LFO: the header says LFO with MASTER's chip */
         map_chip(map_lyr);
@@ -620,14 +609,7 @@ static void drum_main_draw(void)
         op_header("DRUM", TE_DRUM, dpg_kit() ? "KIT" : "", &head);   /* (the title place is SELECT's chip: the slot; the
                                                          * kit's pages: KIT, no chip, SELECT does nothing) */
     }
-    lst = dsnd_list_on();
     sg_pages_mark();
-    if (lst && (ui.force || dsnd_list_sig() != sa)) {   /* (O2) PRESETS turning: the list over the body, as a synth's PRESETS */
-        sa = dsnd_list_sig(), sb = sa + 1u;
-        cv_begin(240, 109, C_BLACK);
-        dsnd_list();
-        cv_blit(0, SG_BODY_Y);
-    }
     /* the name, what is held, the map */
     if (first >= 0) {
         uint32_t n = 0, w;
@@ -656,7 +638,7 @@ static void drum_main_draw(void)
     }
     sig = studio_hash(drum_map_sig() * 31u + l, sub) + ((drum_mute >> l) & 1u) * 7u + ((drum_solo >> l) & 1u) * 11u +
           (uint32_t)dpg_kit() * 977u;
-    if (!lst && (ui.force || sig != sa)) {
+    if (ui.force || sig != sa) {
         sa = sig;
         cv_begin(240, 54, C_BLACK);
         {
@@ -726,7 +708,7 @@ static void drum_main_draw(void)
           dpg_half() * 7919u + pkit.s[l].send * 131u + pkit.s[l].rsv * 337u + kfx_count() * 17u + dpic_sig(l) +
           (!drum_pg ? patt_tiles_sig() * 40503u : 0u) +
           (sg_pages_live() ? 7u + (song.playing ? TDRUM->seq_idx % len / 16u + 1u : 0u) * 65599u : 0u);   /* (the page tiles) */
-    if (!lst && (ui.force || sig != sb)) {
+    if (ui.force || sig != sb) {
         sb = sig;
         cv_begin(240, 55, C_BLACK);
         if (chrom) {                                    /* the 27 keys: white 15 px, black over them; the sound's own pitch

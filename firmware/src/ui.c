@@ -55,8 +55,10 @@ static struct {
     uint8_t entry_open;          /* SEQ: keys held since the first press of this entry */
     uint8_t hot_col, hot_t;      /* column whose knob was just turned (drawn white) */
     uint8_t menu;                /* 0 off, 1 list, 2 about (HOME held) */
-    uint8_t menu_sel;
-    uint32_t menu_sig, home_t0;  /* HOME press time (btn_hold) */
+    uint8_t menu_sig;            /* (ABOUT drawn: 2) */
+    uint16_t ov_t;               /* (Ben, 28 Nov 2026, 23:03) the big overlay's start (ms | 1, low 16 bits; 0 none: ui_big.c).
+                                  * (Was menu_sel, unused, and menu_sig's spare bytes) */
+    uint32_t home_t0;            /* HOME press time (btn_hold) */
     uint8_t force;               /* full redraw pending */
     uint8_t msg_t;               /* transient message frames */
     uint8_t bpm_t;               /* frames the BPM stays highlighted after a SELECT turn */
@@ -68,8 +70,8 @@ static struct {
                                   * (ui_lights.c step_vis_tick; this byte was spare) */
     uint8_t ask, ask_arg;        /* (wave 8, Ben 22 Nov 2026: "One rule everywhere") a destructive or GO action asked for and
                                   * waiting: ASK_* and its argument. The one confirm: hold SAVE until the ring fills (ui_input.c, wave 10) */
-    uint8_t confirm;             /* 1 = "clear the sequence?" (REC held on SEQ / ARP), 2 = "clear track n?" (TRACKS) */
-    uint8_t confirm_trk;         /* the track the dialog clears */
+    uint8_t ov_k, ov_on;         /* the overlay's colour and way back (OV_*); bit 7: it is on the screen, bit 6: to be drawn, bits 0-5: where work_say's a ends (ui_big.c). (Were
+                                  * confirm, confirm_trk: the old clear dialogs', never set) */
     uint8_t uslot;               /* SAVE > USER: the selected user preset slot */
     /* layers (ui_layers.c): a function button held, the keys and knobs do something else */
     uint8_t layer;               /* the layer drawn (LY_*), LY_PLAY = none */
@@ -82,8 +84,8 @@ static struct {
     uint32_t hold_t0;            /* (ms) */
     uint8_t saver_off;           /* GLO > DEVICE > SCREEN > SAVER: 1 OFF, 0 30 S (the default; kept in the settings' word,
                                   * bit 3). (Was hold_trk, unused) */
-    uint32_t tap_ms[4];          /* tap tempo: the last taps */
-    uint8_t tap_n;
+    uint8_t step_kt[16];         /* (Ben, 28 Nov 2026: "A hold of 0.4 s+ keeps the step") each step key's press, ms / 4 (low 8
+                                  * bits; ui_lights.c step_keep_tick). (Was tap_ms, tap_n: tap tempo's, unused) */
     char msg[30];                /* (wave 10: 29 letters, the screen's width: "HOLD SAVE TO " and 16 more) */
     uint32_t enc_t[NE];
     /* drawn-state cache */
@@ -161,6 +163,7 @@ static void ui_say(const char *a, const char *b)
 {
     uint32_t n;
     msg_scr = 0x7FFFu;                                  /* (taken at the next frame: after what made the message) */
+    ui.ov_t = 0;                                        /* (another message: the big overlay goes, work_say's own too) */
     str_cpy(ui.msg, a, sizeof ui.msg);
     n = str_len(ui.msg);
     str_cpy(ui.msg + n, b, sizeof ui.msg - n);
@@ -168,6 +171,28 @@ static void ui_say(const char *a, const char *b)
 }
 
 static void ui_message(const char *s) { ui_say(s, ""); }
+
+/* (Ben, 28 Nov 2026, 23:03: "would be great if when you did clear a pattern or a voice that it came up in large text that filled
+ * the whole screen, rather than small text within the display, it can be a pop up overlay"; picker "Anything that changes or
+ * erases your work", "1.2 s, any touch dismisses it") WHAT CHANGES YOUR WORK SAYS SO FULL SCREEN: work_say is ui_say plus the
+ * big overlay (ui_big.c): its words as big as they fit, in k's colour: a voice's (0 to 3), the
+ * whole mix white (OV_MIX: the PERFORM pads too), red only what is gone for good (OV_RED); the way back under them
+ * (OV_UNDO, OV_REDO). The bar keeps the message as ever; hints (ui_message) stay small. Never over the screensaver (the bar
+ * shows there, as before), a hold's ring or ABOUT; the chooser's list, shown, wins */
+enum { OV_MIX = 4u, OV_RED = 5u };
+#define OV_UNDO 0x40u
+#define OV_REDO 0x80u
+#define OV_MS 1200u
+#define OV_SEL() (song.sel & 3u)                        /* the selected voice's colour (the drums: teal) */
+enum { LK_PRESET = 1u, LK_BRW, LK_SEL, LK_USER, LK_GLO };   /* (ui_big.c) the choosers' big list: which */
+static void lst_show(uint32_t kind);
+static void __attribute__((noinline)) work_say(const char *a, const char *b, uint32_t k)   /* (ui_big.c big_draw: where it may not show, it goes) */
+{
+    ui_say(a, b);
+    ui.ov_t = (uint16_t)(fm1_ms | 1u);
+    ui.ov_k = (uint8_t)k;
+    ui.ov_on = (uint8_t)((ui.ov_on & 0x80u) | 0x40u | (str_len(a) & 0x3Fu));   /* (to be drawn; where a ends) */
+}
 
 static void page_entered(void)
 {
@@ -403,9 +428,9 @@ static int undo_swap(int redo)
  * way: the thing done (15 letters at most), then ". UNDO: SAVE -" (29 in all: VOICE 1 CLEARED. UNDO: SAVE -). One undo: the
  * next thing done replaces it. The undo says what came back (VOICE 1 BACK), the redo what was done again (VOICE 1 REDONE) */
 static const char *const UNDO_WHO[7] = {"VOICE 1", "VOICE 2", "VOICE 3", "DRUMS", "PADS", "MAPPING", "KIT"};
-static void did_say(const char *who, const char *what)   /* who + what: 15 letters at most */
+static void did_say(const char *who, const char *what, uint32_t k)   /* who + what: 15 letters at most; k its colour (OV_*) */
 {
-    ui_say(who, what);
+    work_say(who, what, k | OV_UNDO);
     str_cpy(ui.msg + str_len(ui.msg), ". UNDO: SAVE -", sizeof ui.msg - str_len(ui.msg));
     msg_scr |= 0x8000u;                               /* (it stays when EDIT, SEQ or SAVE is let go: read it after) */
 }
@@ -415,7 +440,10 @@ static void undo_say(int redo, int ok)                /* SAVE + OCT- (redo: OCT+
     if (!ok)
         ui_message(redo ? "NOTHING TO REDO" : "NOTHING TO UNDO");
     else
-        ui_say(UNDO_WHO[u == UNDO_KIT ? 6u : u > NTRK ? 5u : u], redo ? " REDONE" : " BACK");
+    {
+        uint32_t w = u == UNDO_KIT ? 6u : u > NTRK ? 5u : u;
+        work_say(UNDO_WHO[w], redo ? " REDONE" : " BACK", (w == 6u ? 3u : w < 4u ? w : OV_MIX) | (redo ? OV_UNDO : OV_REDO));
+    }
     msg_scr |= 0x8000u;
 }
 /* a synth voice's sound as it is, into the undo just marked for it (RESET VOICE, INIT, a preset loaded: undo_sound_swap) */
@@ -927,13 +955,13 @@ static void pc_poll(void)
         } else if (preset_go_to(&trk[i], n)) {
             continue;
         }
-        str_cpy(b, "VOICE 1 PROG ", sizeof b);         /* (voices in words: VOICE 1, review 21, V2) */
-        b[6] = (char)('1' + i);
-        fmt_int(b + 13, (int32_t)n);
-        ui_message(b);
+        str_cpy(b, " PROG ", sizeof b);                /* (voices in words: VOICE 1, review 21, V2) */
+        fmt_int(b + 6, (int32_t)n);
+        work_say(UNDO_WHO[i], b, i);
         ui.force = 1;
     }
 }
+static void preset_turn(int32_t s);                  /* (ui_big.c: PRESETS turned s on a synth voice, the big list) */
 static void preset_go(uint32_t n)                    /* load list index n into the selected track */
 {
     uint32_t k, e = preset_at(n, &k);

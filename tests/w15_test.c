@@ -536,7 +536,7 @@ static void t_atonce(void)
     for (k = 0; k < NPAGES && strcmp(PAGES[k].title, "USER"); k++)
         ;
     page_go(k); frames(40);
-    did_say("U01", " LOADED"); shot("user-loaded");               /* (the stub has no presets: the words as up_ui says them) */
+    did_say("U01", " LOADED", OV_SEL()); shot("user-loaded");               /* (the stub has no presets: the words as up_ui says them) */
     song.sel = TRK_DRUM; go_home(); frames(4);
     dt_set(0, 0, 100);
     press(B_EDIT); frames(2); octdn(); shot("drums-cleared"); release(B_EDIT); frames(2);

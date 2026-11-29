@@ -62,6 +62,7 @@ static uint32_t home_ret;                       /* (Ben, 26 Nov 2026) where leav
  * Felucca): panel_enc returns 0 and leaves their detents for the next pass */
 static uint32_t enc_hold;
 static void knob_touched(int32_t phys);                /* (ui_lights.c: a knob turned; phys: the panel's own, not MIDI's) */
+static void big_touch(uint32_t role);                  /* (ui_big.c: the big overlay goes; the turn does its job) */
 static int32_t panel_enc(uint32_t role)
 {
     int32_t s, phys;
@@ -77,6 +78,7 @@ static int32_t panel_enc(uint32_t role)
     if (s) {
         ui_input_ms = fm1_ms, home_ret = 0;        /* a knob turning is not idle either: autosave waits */
         knob_touched(phys);
+        big_touch(role);
     }
     return s;
 }

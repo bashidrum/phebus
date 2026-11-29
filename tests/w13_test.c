@@ -4,7 +4,7 @@
  *   C1  (Ben, 14:19: "It didn't solo anything either way") a pattern of kick, snare and hat with voice 1 playing a bass line:
  *       hold GLO, OCT+ held + the snare's key: the render is exactly the snare alone (sample for sample against a render of
  *       the snare's trigs alone, nothing else playing); tap the kick, the hat and F#3 (voice 1): the same; the drum hits
- *       counted are the snare's only. The same with GLO kept open (held 0.9 s and let go, as the simulator's double-click)
+ *       counted are the snare's only. The same with GLO kept open (held 0.4 s and let go, as the simulator's double-click)
  *   the mixer's screen: the line says TAP A KEY: MUTE and [-] CLEAR [+] SOLO; a muted sound's tile yellow, a soloed one ice
  *       blue, the sounds a solo silences dark; the four voices on F#3 .. C#4 drawn in their colours, the other black keys not
  *       drawn and dark; SEL the pans; OCT- clears
@@ -84,7 +84,7 @@ static void ref_snare(int kind)
             release(B_GLO); frames(3);
         } else {
             song.sel = TRK_DRUM; go_home(); frames(3);
-            press(B_GLO); frames(LONG_MS / 16u + 4u); release(B_GLO); frames(2);
+            press(B_GLO); frames(HOLD_MS / 16u + 4u); release(B_GLO); frames(2);
             press(B_OCTUP); key(PUNCH_BLACK[4]); release(B_OCTUP);
             tap(B_GLO); frames(2);
         }
@@ -137,13 +137,13 @@ static void mixer_audio(void)
     ref_snare(1);
     check(WEXITSTATUS(st) == 0 && hits_a[0] == 1u << 2 && w13_same(),
           "C1: GLO + the kick's key, the hat's, F#3 (voice 1): the snare alone, sample for sample (voice 1 selected: the same map)");
-    /* the simulator's way: GLO kept open (held 0.9 s untouched, let go; the page's double-click holds it down: the same) */
+    /* the simulator's way: GLO kept open (held 0.4 s untouched, let go; the page's double-click holds it down: the same) */
     p = fork();
     if (!p) {
         hits_a[0] = 0;
         w13_setup();
         song.sel = TRK_DRUM; go_home(); frames(3);
-        press(B_GLO); frames(LONG_MS / 16u + 4u); release(B_GLO); frames(2);
+        press(B_GLO); frames(HOLD_MS / 16u + 4u); release(B_GLO); frames(2);
         if (ly_lock != LY_GLO) _exit(2);
         press(B_OCTUP); key(key_of_mixlane(2)); release(B_OCTUP);
         tap(B_GLO); frames(2);
@@ -153,7 +153,7 @@ static void mixer_audio(void)
     waitpid(p, &st, 0);
     ref_snare(2);
     check(WEXITSTATUS(st) == 0 && hits_a[0] == 1u << 2 && w13_same(),
-          "C1: the mixer kept open (GLO 0.9 s and let go), OCT+ + the snare's key: the snare alone");
+          "C1: the mixer kept open (GLO 0.4 s and let go), OCT+ + the snare's key: the snare alone");
     /* before wave 13 (the bug, for the record): a drum solo left the voices playing; now a voice solo silences the drums too */
     p = fork();
     if (!p) {

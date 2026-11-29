@@ -31,6 +31,7 @@ static uint8_t sg_alt;                                  /* a synth step held: 0 
 static uint8_t sg_lpage = 0xFF;                         /* a step held + ENV / LFO / FX / EDIT: the page that locks */
 static uint8_t sg_trk;                                  /* the track the steps held are on (from the first key down) */
 static void stl_key(uint32_t k, uint32_t down);         /* (ui_stut.c) */
+static void step_keep_tick(void);                       /* (ui_lights.c: a lit step held HOLD_MS stays) */
 static int stl_shown(void);                            /* (ui_stut.c) */
 /* (PHEBUS wave 4) the synth GRID's tabs, TRIG OSC FILT ENV FX MOD: the drawing and the knobs' values are ui_synth.c's */
 static const char *const SYN_TAB[6] = {"TRIG", "OSC", "FILT", "ENV", "FX", "MOD"};
@@ -360,7 +361,7 @@ static uint32_t sg_held_erase(void)
     sg_pend &= (uint16_t)~sg_held;                     /* (let go: nothing more) */
     fmt_int(b, (int32_t)n);
     if (n)
-        ui_say(n == 1u ? "STEP ERASED" : b, n == 1u ? "" : " STEPS ERASED");
+        work_say(n == 1u ? "STEP" : b, n == 1u ? " ERASED" : " STEPS ERASED", OV_SEL());
     else
         ui_message("NOTHING ON THE STEP");
     return n;
@@ -413,7 +414,7 @@ static void sg_page_add(track_t *t)
     sg_cur_set(dst + sg_cur() % 16u);
     ui.force = 1;
     fmt_int(b, (int32_t)(dst + 16u));
-    ui_say(b, lost ? " STEPS, LOCKS FULL" : " STEPS");
+    work_say(b, lost ? " STEPS, LOCKS FULL" : " STEPS", OV_SEL());
 }
 /* a page picked by hand (a black key, OCT- / OCT+): it stays in view, unless it is the one the playhead is on (playing): then
  * the view follows the playhead again */
@@ -474,6 +475,7 @@ static void grid_key(uint32_t k, uint32_t down)
         uint32_t b = 1u << w;
         if (!(sg_held & b))
             return;
+        step_keep_tick();                               /* (held HOLD_MS: kept, Ben 28 Nov 2026) */
         sg_held &= (uint16_t)~b;
         if (!sg_held && syn_tab && !is_drum(t))         /* (wave 10) the last step let go: the lock view ends, back to TRIG */
             syn_go(0u, syn_half[0] < TH_PATT ? syn_half[0] : 0u);
@@ -497,6 +499,7 @@ static void grid_key(uint32_t k, uint32_t down)
         sg_sess = (undo_sess += 4u) | 3u;               /* (the step set by this press, and every edit of the hold) */
     }
     sg_held |= (uint16_t)(1u << w);
+    ui.step_kt[w] = (uint8_t)(fm1_ms >> 2);
     if (sg_on(t, idx))
         sg_pend |= (uint16_t)(1u << w);                 /* (cleared on release, if untouched) */
     else
@@ -829,11 +832,15 @@ static void sg_held_oct(uint32_t up)
         static const char *const MSG[4] = {"COND: NORMAL", "COND: FILL ONLY", "COND: NO FILL", "COND: CHANCE"};
         ui_message(MSG[v % 4u]);
     } else if (sg_lpage < NPAGES) {
-        ui_message(n ? "PAGE LOCKS CLEARED" : "NO LOCK ON THIS PAGE");
-    } else if (is_drum(t)) {
-        ui_message(n ? "LOCKS, NUDGE, COND, RETRIG CLEARED" : "NOTHING TO CLEAR");
+        if (n)
+            work_say("PAGE LOCKS", " CLEARED", OV_SEL());
+        else
+            ui_message("NO LOCK ON THIS PAGE");
+    } else if (n) {
+        work_say(is_drum(t) ? "STEP EXTRAS" : "LOCKS, NUDGE, COND", " CLEARED", OV_SEL());   /* (the drums' four did not fit
+                                                         * the bar: STEP EXTRAS, as TRIG EXTRAS FULL says them) */
     } else {
-        ui_message(n ? "LOCKS, NUDGE, COND CLEARED" : "NO LOCK, NUDGE OR COND");
+        ui_message(is_drum(t) ? "NOTHING TO CLEAR" : "NO LOCK, NUDGE OR COND");
     }
 }
 /* ------------------------------------------------------- STEP REC --- */
@@ -958,7 +965,7 @@ static void sr_event(uint32_t note, uint32_t on)
 static void sr_input(uint32_t pressed)
 {
     track_t *t = TSEL;
-    uint32_t k, len = trk_len(t), total, cur;
+    uint32_t k, len = trk_len(t);
     int32_t s;
     if (pressed & (1u << panel.btn[B_OCTDN] | 1u << panel.btn[B_OCTUP])) {   /* (wave 10) -/+: the step before / after (the
                                                          * octave: a double tap, ui_input.c pm_input) */
@@ -975,8 +982,8 @@ static void sr_input(uint32_t pressed)
             sr_note(t);
         sr_rest(t);
     }
-    if ((s = panel_enc(EN_PRESET)) != 0 && (cur = preset_pos(&total), total))   /* the sound, as on HOME */
-        preset_go((uint32_t)(((int32_t)cur + s % (int32_t)total + (int32_t)total) % (int32_t)total));
+    if ((s = panel_enc(EN_PRESET)) != 0)                /* the sound, as on HOME */
+        preset_turn(s);
     (void)panel_enc(EN_SELECT);                         /* (wave 9: SELECT is the type; the cursor is KNOB 2's) */
     for (k = 0; k < 4u; k++) {
         if ((s = panel_enc(EN_K1 + k)) == 0)
@@ -1037,10 +1044,10 @@ static void syn_held_oct(uint32_t up)
     }
     if (one && n) {
         str_cpy(b, lock_desc(t, syn_touch)->label, 8);
-        ui_say("LOCK OFF: ", b);
+        work_say("LOCK OFF: ", b, OV_SEL());
     } else {
         fmt_int(b, (int32_t)n);
-        ui_say(b, n == 1u ? " LOCK OFF" : " LOCKS OFF");
+        work_say(b, n == 1u ? " LOCK OFF" : " LOCKS OFF", OV_SEL());
     }
     syn_touch = 0xFF;                                   /* (OCT- again: every lock) */
 }
@@ -1050,7 +1057,7 @@ static void syn_held_oct(uint32_t up)
  * (TRIG: the step's own values) */
 static void sg_synth_input(uint32_t pressed)
 {
-    uint32_t k, total, cur;
+    uint32_t k;
     int32_t s;
     if (sr_on) {                                        /* STEP REC: its own controls */
         sr_input(pressed);
@@ -1075,8 +1082,8 @@ static void sg_synth_input(uint32_t pressed)
     }
     if (!on_drum_page())
         return;
-    if ((s = panel_enc(EN_PRESET)) != 0 && !sg_held && (cur = preset_pos(&total), total))   /* the sound, as on HOME */
-        preset_go((uint32_t)(((int32_t)cur + s % (int32_t)total + (int32_t)total) % (int32_t)total));
+    if ((s = panel_enc(EN_PRESET)) != 0 && !sg_held)   /* the sound, as on HOME */
+        preset_turn(s);
     if (sg_held)
         (void)panel_enc(EN_ALGO);
     if ((s = panel_enc(EN_SELECT)) != 0)                /* (wave 9) the type of the tab's page (a step held: locked) */

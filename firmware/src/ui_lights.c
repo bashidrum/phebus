@@ -57,7 +57,7 @@ static uint32_t hold_ctx(void)
         return HC_ASK;
     if (ly_held_now != LY_PLAY && (ui.layer != LY_PLAY || map_vis))
         return HC_LY0 + ly_held_now;                    /* (Ben, 26 Nov 2026: a tap flashes nothing. The hints light with the
-                                                         * hold screen: from SHOW_MS, or at once when a knob or key is used) */
+                                                         * hold screen: from HOLD_MS, or at once when a knob or key is used) */
     if (kb_grid && (sg_held || (stl_held && stl_shown())) && (ui.step_vis & 1u))   /* (wave 14: a STUTTER lane step too) */
         return HC_STEP;                                 /* (Ben, 26 Nov 2026: "Only after 0.4 s held": step_vis_tick) */
     if ((b & ob) && !(b & pb))
@@ -70,10 +70,11 @@ static uint32_t hold_ctx(void)
 }
 /* (Ben, 26 Nov 2026, first install: "when adding steps into the sequencer, ALL the white keys flash up white"; picker "Only
  * after 0.4 s held") a step key held (the GRID's, the drum screen's, the STUTTER lane's): a tap that adds or removes a step
- * changes that key's light only, in every DISCO; the other steps' hints (HC_STEP) light once it has been held SHOW_MS, or at
+ * changes that key's light only, in every DISCO; the other steps' hints (HC_STEP) light once it has been held HOLD_MS, or at
  * once when a knob turns while it is held, as a layer button's hints do. ui.step_vis: bit 1 held since ui.step_t0, bit 0 lit */
 static void step_vis_tick(void)
 {
+    step_keep_tick();
     if (!(kb_grid && (sg_held || (stl_held && stl_shown())))) {
         ui.step_vis = 0;
         return;
@@ -81,9 +82,19 @@ static void step_vis_tick(void)
     if (!(ui.step_vis & 2u)) {
         ui.step_vis |= 2u;
         ui.step_t0 = (uint16_t)fm1_ms;
-    } else if ((uint16_t)((uint16_t)fm1_ms - ui.step_t0) >= SHOW_MS) {
+    } else if ((uint16_t)((uint16_t)fm1_ms - ui.step_t0) >= HOLD_MS) {
         ui.step_vis |= 1u;                              /* (checked every frame: the 16-bit clock never wraps unseen) */
     }
+}
+/* (Ben, 28 Nov 2026, picker "A hold of 0.4 s+ keeps the step") a lit step held HOLD_MS or more and let go untouched stays; only a
+ * quick tap removes it (the GRID, the drum screen, the STUTTER lane). Each key's press time is ui.step_kt (ms / 4): checked every
+ * frame (its 1 s of 8 bits never wraps unseen) and as a key comes up (ui_grid.c grid_key, ui_stut.c stl_key) */
+static void step_keep_tick(void)
+{
+    uint32_t w, now = fm1_ms >> 2;
+    for (w = 0; w < 16u; w++)
+        if ((uint8_t)(now - ui.step_kt[w]) >= HOLD_MS / 4u)
+            sg_pend &= (uint16_t)~(1u << w), stl_pend &= (uint16_t)~(1u << w);
 }
 static void knob_touched(int32_t phys)
 {
@@ -133,12 +144,12 @@ static int combo_live(uint32_t h, uint32_t c)
         return c >= 14u && punch_fx_of_key(k) >= 0 && punch_fx_of_key(k) < (int32_t)PF_NPAD;
     case HC_LY0 + LY_SEQ:                               /* the rhythm: PLAY the fill, -/+ clear / double (PLAY held: the fill's
                                                          * latch), the white keys roll (drums: retrig), A B C D BAR; on the
-                                                         * STUTTER lane -/+ dark: its length is its own KNOB 4, and the clear
-                                                         * never reaches a voice from the lane (EDIT + OCT- does, named) */
+                                                         * STUTTER lane - clears the lane's pads (28 Nov 2026), never a voice
+                                                         * (EDIT + OCT- does, named), + dark: its length is its own KNOB 4 */
         if (c == B_PLAY)
             return 1;
         if (c == B_OCTDN)
-            return pd ? fill_lat != 0u : !stl_shown();
+            return pd ? fill_lat != 0u : 1;
         if (c == B_OCTUP)
             return pd ? !fill_lat : !stl_shown();
         if (c < 14u)

@@ -321,7 +321,7 @@ static void up_ui(uint32_t op, uint32_t k)     /* 0 load, 1 erase, 2 save */
     }
     if (op == 0u) {                                     /* (28 Nov 2026: at once; SAVE + OCT- brings the sound before back) */
         up_load(k);                                     /* (its undo: marked by the knob, ui_input.c) */
-        did_say(l, " LOADED");
+        did_say(l, " LOADED", OV_SEL());
         return;
     }
     if (song.playing || transport_req) {               /* a flash erase stops the audio ~50 ms */
@@ -330,11 +330,11 @@ static void up_ui(uint32_t op, uint32_t k)     /* 0 load, 1 erase, 2 save */
     }
     rc = op == 1u ? up_put(k, 0) : up_store(k, 0);
     if (rc == 3)
-        ui_message(op == 1u ? "ERASED (RAM)" : "SAVED (RAM)");
+        work_say(op == 1u ? "ERASED" : "SAVED", " (RAM)", op == 1u ? OV_RED : OV_SEL());
     else if (rc)
         ui_message(op == 1u ? "ERASE ERROR" : "SAVE ERROR");
     else
-        ui_say(op == 1u ? "ERASED " : "SAVED ", l);
+        work_say(op == 1u ? "ERASED " : "SAVED ", l, op == 1u ? OV_RED : OV_SEL());
     ui.force = 1;
 }
 #endif

@@ -56,35 +56,19 @@ static struct {
     uint32_t sess;
     uint8_t gen;
 } brw;
-static uint8_t brw_t;                                   /* frames the readout stays */
-static char brw_l1[28], brw_l2[24], brw_r2[20];         /* the readout: KIT 808 / SOUND 808 SNARE; group and place; locks */
-static uint16_t brw_col;
+static void brw_locks(uint32_t kept, uint32_t dropped)  /* the locks a machine change kept or dropped: said */
+{
+    char b[20];
+    if (!dropped && !kept)
+        return;
+    fmt_int(b, (int32_t)(dropped ? dropped : kept));
+    str_cpy(b + str_len(b), dropped ? (dropped == 1u ? " LOCK OFF" : " LOCKS OFF") : kept == 1u ? " LOCK MOVED" : " LOCKS MOVED", 13);
+    ui_message(b);
+}
 static int brw_live(uint32_t kind)
 {
     return brw.kind == kind && undo.valid && !undo.undone && undo.trk == UNDO_KIT && undo.sess == brw.sess &&
            brw.gen == pkit_gen && (kind != 1u || brw.lane == (drum_lane & 15u));
-}
-static void brw_locks(uint32_t kept, uint32_t dropped)
-{
-    brw_r2[0] = 0;
-    if (dropped) {
-        fmt_int(brw_r2, (int32_t)dropped);
-        str_cpy(brw_r2 + str_len(brw_r2), dropped == 1u ? " LOCK OFF" : " LOCKS OFF", 11);
-    } else if (kept) {
-        fmt_int(brw_r2, (int32_t)kept);
-        str_cpy(brw_r2 + str_len(brw_r2), kept == 1u ? " LOCK MOVED" : " LOCKS MOVED", 13);
-    }
-}
-static void brw_place(const char *grp, uint32_t i, uint32_t n)
-{
-    char b[8];
-    str_cpy(brw_l2, grp, sizeof brw_l2);
-    str_cpy(brw_l2 + str_len(brw_l2), " ", 2);
-    fmt_int(b, (int32_t)i);
-    str_cpy(brw_l2 + str_len(brw_l2), b, 6);
-    str_cpy(brw_l2 + str_len(brw_l2), "/", 2);
-    fmt_int(b, (int32_t)n);
-    str_cpy(brw_l2 + str_len(brw_l2), b, 6);
 }
 static uint32_t brw_step(int32_t s, uint32_t ring)      /* the place s detents on, round */
 {
@@ -99,6 +83,20 @@ static uint32_t brw_entry(uint32_t v)                   /* the ring's place v: a
     if ((int32_t)v == brw.anchor + 1)
         return BRW_ORIGIN;
     return (int32_t)v <= brw.anchor ? v : v - 1u;
+}
+/* (the big list's foot, ui_big.c) where a drum sound's browse is: its group and the place in it (SNARE 9 / 41); 0 where it
+ * started, when that is no entry of the list, and for the kits (their place in the whole list: 4 / 37) */
+static int brw_place(char *b)
+{
+    uint32_t e = brw_entry(brw.pos), i, n;
+    if (brw.kind != 1u || (e == BRW_ORIGIN && !brw.in))
+        return 0;
+    snd_group(brw.lane & 15u, e == BRW_ORIGIN ? brw.start : e, b, 16, &i, &n);
+    str_cpy(b + str_len(b), " ", 2);
+    fmt_int(b + str_len(b), (int32_t)i);
+    str_cpy(b + str_len(b), " / ", 4);
+    fmt_int(b + str_len(b), (int32_t)n);
+    return 1;
 }
 static void brw_begin(uint32_t kind, int32_t p, int32_t anchor, uint32_t n)
 {
@@ -137,22 +135,8 @@ static void snd_browse(int32_t s)
     }
     slot_take(L, &d, kit_undo_lk(), o->s[L].mach & 1u, o->s[L].snd, &kept, &dropped);
     brw.gen = pkit_gen;
-    str_cpy(brw_l1, "SOUND ", sizeof brw_l1);
-    slot_name(&pkit.s[L], brw_l1 + 6, sizeof brw_l1 - 6u);
-    if (e == BRW_ORIGIN && !brw.in) {
-        str_cpy(brw_l2, "AS IT WAS", sizeof brw_l2);
-    } else {
-        char g[12];
-        uint32_t i, sz;
-        snd_group(L, e == BRW_ORIGIN ? brw.start : e, g, sizeof g, &i, &sz);
-        brw_place(g, i, sz);
-    }
     brw_locks(kept, dropped);
-    brw_col = TE_DRUM;
-    brw_t = 90;
-    if (brw_r2[0])                                      /* (O2: the list shows the sound; the locks a machine change kept or
-                                                         * dropped, said) */
-        ui_message(brw_r2);
+    lst_show(LK_BRW);                                   /* (28 Nov 2026: the big list, the sounds around it) */
     if (!song.playing)
         audition_lane(L);                               /* (heard once a detent, stopped; playing, the pattern plays it) */
     ui.force = 1;
@@ -184,34 +168,12 @@ static void kit_take(uint32_t e)
     brw.gen = pkit_gen;
     brw_locks(kept, dropped);
 }
-static void kit_readout(uint32_t e)
-{
-    str_cpy(brw_l1, "KIT ", sizeof brw_l1);
-    if (e == BRW_ORIGIN && brw.in)
-        e = brw.start;
-    if (e == BRW_ORIGIN) {
-        str_cpy(brw_l1 + 4, "CUSTOM", sizeof brw_l1 - 4u);
-        str_cpy(brw_l2, "AS IT WAS", sizeof brw_l2);
-    } else {
-        uint32_t src = kit_src(e), i, first = e, last = e;
-        kit_name_of(src, brw_l1 + 4, sizeof brw_l1 - 4u);
-        while (first && str_eq(kit_group(kit_src(first - 1u)), kit_group(src)))
-            first--;
-        while (last + 1u < brw.n && str_eq(kit_group(kit_src(last + 1u)), kit_group(src)))
-            last++;
-        i = e - first + 1u;
-        brw_place(kit_group(src), i, last - first + 1u);
-    }
-    brw_col = TE_DRUM;
-    brw_t = 90;
-    ui.force = 1;
-}
 /* a whole kit loaded over a changed one: said, with the way back (28 Nov 2026: at once, no question) */
 static void kit_said(uint32_t src)
 {
     char b[16];
     kit_name_of(src, b, sizeof b);
-    did_say(str_len(b) <= 8u ? b : "KIT", " LOADED");
+    did_say(str_len(b) <= 8u ? b : "KIT", " LOADED", 3u);
 }
 /* PRESETS where it loads whole kits: the kit s detents on, at once. Over a changed kit (CUSTOM) the first kit loaded says so
  * with the way back (808 LOADED. UNDO: SAVE -): turning back to CUSTOM, or SAVE + OCT-, brings the changed kit back */
@@ -225,9 +187,8 @@ static void kit_browse(int32_t s)
     ring = brw.in ? brw.n : brw.n + 1u;
     brw.pos = (uint16_t)brw_step(s, ring);
     e = brw_entry(brw.pos);
-    brw_r2[0] = 0;
-    kit_readout(e);
     kit_take(e);
+    lst_show(LK_BRW);                                   /* (28 Nov 2026: the big list, the kits around it) */
     if (!brw.in && !brw.asked && e != BRW_ORIGIN) {     /* (over a changed kit: the first one says so) */
         brw.asked = 1;
         kit_said(kit_src(e));
@@ -240,7 +201,6 @@ static int kit_pc(uint32_t n)
         return 1;
     brw_begin(2u, kit_changed() ? -1 : kit_pos(pkit.base), kit_pos(pkit.base), kit_src_n());
     brw.pos = (uint16_t)(brw.in || (int32_t)n <= brw.anchor ? n : n + 1u);
-    kit_readout(n);
     kit_take(n);
     return 0;
 }
@@ -293,14 +253,14 @@ static void ukit_do(uint32_t op, uint32_t n)            /* done (asked where it 
         pkit.base = k.base;
         pkit_gen++;
         fm1_irq_on();
-        str_cpy(b, "KIT SAVED: MY KIT ", sizeof b), b[18] = (char)('1' + n), b[19] = 0;
-        ui_message(b);
+        str_cpy(b, " MY KIT ", sizeof b), b[8] = (char)('1' + n), b[9] = 0;
+        work_say("KIT SAVED:", b, 3u);
     } else if (op == UKOP_ERASE) {
         if (ukit_put(n, 0)) {
             ui_message("NOT ERASED: FLASH");
             return;
         }
-        ui_say("ERASED ", nm);
+        work_say("ERASED ", nm, OV_RED);
     } else {
         uint32_t src = ukit_state(n) == UK_STORED ? DSRC_USER + n : DRUM_SYN + n;
         int32_t e;
@@ -363,8 +323,6 @@ static void graph_ukit(void)                            /* the six user kits, wh
 /* ---- each frame (ui_input): the readout's time; what a project's load had to say */
 static void kit_ui_tick(void)
 {
-    if (brw_t)
-        brw_t--;
     if ((disco == DISCO_QUIET) != scr_dim) {            /* (wave 12, Ben: "QUIET also dims the screen") */
         scr_set_dim(disco == DISCO_QUIET);
         ui.force = 1;
@@ -378,51 +336,6 @@ static void kit_ui_tick(void)
         pkit_old_kept = 0;
     }
 }
-/* (review 26 Nov, O2, Ben's picker "Six-row list on drums too") PRESETS turning on the drum screen: the slot's sounds as the
- * synth voices' PRESETS list, six rows, the one taken fourth with a dot (same kind first: the list's own order, ukit.c), its
- * machine (HEX, CLS, MY) grey, its name; the one taken teal. Over the drum screen's body while the knob turns and a moment
- * after; where it started, when that is no entry of the list (an edited sound): AS IT WAS */
-static int dsnd_list_on(void) { return brw_t && brw_live(1u) && !ui.msg_t; }
-static uint32_t dsnd_list_sig(void) { return (uint32_t)brw.pos * 2654435761u + brw.lane * 977u + brw.n + 7u; }
-static void dsnd_list(void)
-{
-    uint32_t L = brw.lane & 15u, ring = brw.in ? brw.n : brw.n + 1u;
-    int32_t row;
-    for (row = -3; row <= 2; row++) {
-        int32_t y = 4 + (row + 3) * 17;
-        uint32_t v = (uint32_t)(((int32_t)brw.pos + row) % (int32_t)ring + (int32_t)ring) % ring, e = brw_entry(v);
-        char nm[28];
-        const char *tag = "";
-        int sel = row == 0;
-        if (e == BRW_ORIGIN && !brw.in) {
-            str_cpy(nm, "AS IT WAS", sizeof nm);
-        } else {
-            uint32_t src, kind;
-            if (e == BRW_ORIGIN)
-                e = brw.start;
-            snd_at(L, e, &src, &kind);
-            tag = src == DSRC_INIT ? (kind ? "CLS" : "HEX") : src < DRUM_SAMPLED ? "HEX" : src < DRUM_USR ? "CLS" : "MY";
-            snd_name_at(L, e, nm, sizeof nm);
-        }
-        if (sel)
-            cv_rect(4, y + 6, 3, 3, C_WHITE);
-        cv_text(14, y, &FONT_S, tag, sel ? C_GRAY : C_DIM);
-        cv_text(54, y, &FONT_S, nm, sel ? TE_DRUM : C_GRAY);
-    }
-}
-/* the readout in the dials' band (ui_drum.c op_dials): KIT 808 / SOUND 808 SNARE large, the group and place, the locks (a
- * sound's: the list says it, O2; the dials stay) */
-static int brw_draw(void)
-{
-    if (!brw_t || ui.msg_t || dsnd_list_on())
-        return 0;
-    cv_text_tall_n(4, 6, brw_l1, brw_col, str_len(brw_l1) > 26u ? 7 : 8);
-    cv_text(4, 40, &FONT_S, brw_l2, TE_G4);
-    if (brw_r2[0])
-        cv_text(236 - text_w(&FONT_S, brw_r2), 40, &FONT_S, brw_r2, C_WHITE);
-    return 1;
-}
-
 /* ---- (wave 12, Ben 23 Nov 13:35: "Hold LFO maps on drums too") HOLD LFO ON A DRUM SOUND PAGE (SRC FLTR AMP LFO): the page stays,
  * its dials are the slot's LFO onto each knob, bipolar (its DEPTH); a turn makes that knob the LFO's DEST (one a sound: a new
  * one replaces the last, and says so: LFO > DECAY (WAS CUTOFF)); back to 0: off. OCT-: off (SAVE + OCT- brings it back). The
@@ -497,7 +410,7 @@ static void dmap_remove(void)
     pkit.s[L].lfo.dep = 0;
     slot_edited(L);
     fm1_irq_on();
-    ui_message("LFO: MAPPING OFF");
+    work_say("LFO:", " MAPPING OFF", 3u);
 }
 static void dmap_dials(uint32_t *cache)                  /* the four dials while mapping (ui_map.c map_dials, the drums' pages) */
 {

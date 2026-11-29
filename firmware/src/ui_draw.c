@@ -353,33 +353,10 @@ static uint32_t graph_signature(void)
     }
     return h;
 }
-/* preset browser: the list by kind (ui.c BANK), the current one in white */
-static void graph_browse(void)
-{
-    uint32_t total, cur, e, k;
-    int32_t row;
-    cur = preset_pos(&total);
-    if (!total)
-        return;
-    for (row = -2; row <= 3; row++) {                    /* (review V5: six rows, none cut by the tab row) */
-        int32_t y = 4 + (row + 2) * 17;
-        char tag[5], nm[13];
-        int sel = row == 0;
-        uint32_t n = (cur + total * 4u + (uint32_t)row) % total;
-        e = preset_at(n, &k);
-        if (e == NENGINES) {                             /* user preset: "U07" and its name */
-            up_slot_label(tag, k);
-            up_name(k, nm);
-        } else {                                         /* its kind: BASS, KEYS, PAD... */
-            str_cpy(tag, preset_kind(n), sizeof tag);
-            str_cpy(nm, ENGINES[e]->presets[k].name, sizeof nm);
-        }
-        if (sel)
-            cv_rect(4, y + 6, 3, 3, C_WHITE);
-        cv_text(14, y, &FONT_S, tag, sel ? C_GRAY : C_DIM);
-        cv_text(54, y, &FONT_S, nm, sel ? C_WHITE : C_GRAY);
-    }
-}
+/* preset browser (SAVE > PRESETS): the choosers' list (ui_big.c), here in the page's body: the sound large between two rules,
+ * one above and one below (28 Nov 2026, Ben: "Big list that stays"; the six-row list it replaces) */
+static void lst_draw(uint32_t kind, int32_t cy, uint32_t rows, uint32_t top);
+static void graph_browse(void) { lst_draw(LK_PRESET, 54, 1u, 2u); }
 
 /* user preset slots around the selected one: "U07  NAME" / EMPTY, the selected one in white */
 static void graph_user(void)
@@ -1135,6 +1112,8 @@ static void draw_columns_set(void)
 }
 
 
+#include "ui_big.c"                                     /* (28 Nov 2026) the big overlay, the choosers' big list */
+
 /* the UI's timers, once a frame whatever the screen (a message, the BPM highlight, an armed GO, the
  * white value of the knob just turned) */
 static void ui_timers(void)
@@ -1197,7 +1176,12 @@ static void ui_draw(void)
     if (er_flash) {                                     /* a key + OCT- took something out (wave 10) */
         er_flash = 0;
         if (!ui.msg_t)
-            ui_message("ERASED");
+            work_say("ERASED", "", OV_SEL());
+    }
+    if (big_draw()) {                                   /* (28 Nov 2026) what changed your work, full screen; a chooser's list */
+        ui_timers();
+        ui.force = 0;
+        return;
     }
     if (vis_over_lock()) {                              /* (Ben, 26 Nov 2026) the screensaver over a layer kept open (PERFORM's
                                                          * pads live under it): the picture only; REC's screen as ever */

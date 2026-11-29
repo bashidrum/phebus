@@ -99,6 +99,7 @@ static int sel_turn(int32_t s)
     ui.force = 1;
     if (kind == SK_PAD) {
         stl_sel_turn(s);
+        lst_show(LK_SEL);                               /* (28 Nov 2026: the big list, SELECT's names) */
         return 1;
     }
     if (kind == SK_SOUND) {                             /* the drum screen: the next / previous of the 16 sounds, in key order
@@ -115,6 +116,7 @@ static int sel_turn(int32_t s)
                 audition_lane((uint32_t)l);             /* (heard, stopped: as SEL + key did) */
             dk_touch = 0xFF;
         }
+        lst_show(LK_SEL);
         return 1;
     }
     if (held) {                                         /* a step held: the type locked on it (where it can be) */
@@ -137,6 +139,7 @@ static int sel_turn(int32_t s)
         if (pg->scope != SC_GLOBAL)
             ml_knob(TSEL, id);
     }
+    lst_show(LK_SEL);
     return 1;
 }
 

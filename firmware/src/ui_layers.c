@@ -6,7 +6,7 @@
  *   FX    PERFORM: the keys are pads; knobs: the last pad's; OCT+ latch, OCT- latches off; PRESETS: FX MIX (ui_perf.c)
  *   SEQ   RHYTHM: the white keys ROLL (drums: RETRIG); black keys F#3..C#4 play pattern A..D, D#4 the fill bar (drawn
  *         in the strip); PLAY: FILL while held, OCT+ with it latches; knobs: RATE SHIFT GATE STEPS (review U6; STEPS in bars); OCT-
- *         clears the voice's steps (at once; SAVE + OCT- undoes it), OCT+ doubles; PRESETS: SWING
+ *         clears the voice's steps (at once; SAVE + OCT- undoes it; on FX's STUT the lane's pads), OCT+ doubles; PRESETS: SWING
  *   ARP   NOTES: OCT- / OCT+ transpose the voice's pattern a semitone; PRESETS: TRANSP (KEY 2's TRANS)
  *   GLO   the MIXER (wave 13: one map): the white keys the 16 drum sounds, F#3 .. C#4 the voices; a tap mutes, OCT+ held with
  *         a key solos, OCT- clears; SEL the pans; PRESETS: TEMPO
@@ -30,19 +30,17 @@ static void map_chip(uint32_t l)                        /* (wave 11) mapping: PR
         hdr_mchip = m.chip, hdr_mcol = m.col, hdr_mratio = (m.v - m.lo) * 1000 / (m.hi - m.lo);
 }
 /* (wave 8, Ben 22 Nov 2026: "keep them few and consistent") THE TIMES, all of them, in one place (GUIDE.md section 2):
- *   TAP_MS         a press let go before this, nothing else touched (no knob, key, SEL or other button): a tap (a
- *                  button's pages), always, whatever the screen began to show
- *   SHOW_MS        an untouched press shows its layer (or hold to map's MAP view) after this; a knob, a key or SEL used
- *                  while it is held shows it at once. The same as TAP_MS: a press at Ben's normal speed never flashes it
- *   LONG_MS        the long press: a layer button let go after it, untouched, stays open (well past TAP_MS: a slow press
- *                  never stays open by accident)
+ *   HOLD_MS        the one threshold of a press (Ben, 28 Nov 2026: "They need to agree obviously, but the feel of the button
+ *                  should be a little quicker, but not so quick that it interferes with the tap behaviour"; 400 ms, Android's
+ *                  long press). A layer button let go before it, nothing else touched (no knob, key, SEL or other button): a
+ *                  tap (a button's pages). Held to it untouched: its layer (or hold to map's MAP view) shows AND it is kept
+ *                  open: let go, it stays (LOCK). A knob, a key, PRESETS, SEL or another button used while it is held shows
+ *                  it at once and makes it momentary: it goes on release. The screen never says "held" before it is
  *   HOLD_CLEAR_MS  the ring of the confirm: SAVE held this long with a question showing
  * (Ben, 26 Nov 2026, first install: "I have to give a short, sharp and decisive press, as opposed to my normal single press
  * speed". Until then a press shown after 140 ms was no tap, so a normal press of 150 to 400 ms opened the hold screen.)
  * No action waits for a second press: nothing is reached by pressing twice quickly */
-#define TAP_MS 400u                                     /* a press shorter than this, untouched: a tap */
-#define SHOW_MS 400u                                    /* an untouched press shows its layer after this */
-#define LONG_MS 900u                                    /* the long press (a layer stays open) */
+#define HOLD_MS 400u                                    /* under it, untouched: a tap; from it: the layer shows, kept open */
 static uint8_t mix_pan;                                 /* (PHEBUS) the mixer's knobs are the pans (wave 13: its second page, SEL
                                                          * held GLO; wave 10 had a G#3 PAN key), until it closes */
 
@@ -164,11 +162,11 @@ static void seq_double(void)
     fm1_irq_on();
     sync_reload = 1;
     if (lost) {
-        ui_message("DOUBLED: SOME LOCKS LEFT OUT");
+        work_say("DOUBLED:", " SOME LOCKS LEFT OUT", OV_SEL());
         return;
     }
     fmt_int(b, (int32_t)len * 2);
-    ui_say("CLONED: STEPS ", b);
+    work_say("CLONED: STEPS ", b, OV_SEL());
 }
 static void pattern_transpose(track_t *t, int32_t d)    /* every note a semitone up / down (synth parts) */
 {
@@ -199,8 +197,10 @@ static void patt_pick(int32_t w)
         fm1_irq_on();
         ui_say("NEXT: ", b);
     } else {
+        char p[12] = "PATTERN A";
+        p[8] = b[0];
         section_load((uint32_t)w);
-        ui_say("LOADED ", b);
+        work_say(p, " LOADED", OV_MIX);
     }
     ui.force = 1;
 }
@@ -213,8 +213,10 @@ static void patt_store(uint32_t w)
     if ((arrangement_ready() >> (w & 3u)) & 1u) {
         ask_set(ASK_STORE, w & 3u, Q_STORE);
     } else {
+        char p[12] = "PATTERN A";
+        p[8] = b[0];
         section_store(w & 3u);
-        ui_say("SAVED ", b);
+        work_say(p, " STORED", OV_MIX);
     }
 }
 /* (wave 10, the black-key strip: Ben, "Only live when drawn") the 11 black keys, F#3 .. F#5, by their key numbers */
@@ -385,7 +387,9 @@ static void layer_pm(uint32_t l, const char **m, const char **p)
     case LY_SEQ:
         if (fm1_in.buttons & (1u << panel.btn[B_PLAY]))
             *m = "UNLATCH", *p = "LATCH";
-        else if (!stl_shown())                          /* (the STUTTER lane: both dark, ui_lights.c) */
+        else if (stl_shown())                           /* (the STUTTER lane: - clears its pads, + dark, ui_lights.c) */
+            *m = W_CLEAR;
+        else
             *m = W_CLEAR, *p = "DOUBLE";
         break;
     case LY_ARP:
@@ -714,7 +718,9 @@ static void hold_screen_draw(void)
     static uint32_t cache;
     uint32_t span = HOLD_CLEAR_MS, el = fm1_ms - ui.hold_t0, i;
     uint16_t rc = ask_keeps ? C_WHITE : TE_RED;
-    int32_t ratio = el >= span ? 1000 : (int32_t)(el * 1000u / span);
+    int32_t ratio = el >= span ? 999 : (int32_t)(el * 1000u / span);   /* (28 Nov 2026: the ring closes only as it is done:
+                                                         * holds_input acts at HOLD_CLEAR_MS and this screen goes; fm1_ms can
+                                                         * pass it between the two in one frame) */
     char sub[12], ln[32];
     uint32_t sig;
     ask_sub(sub);
@@ -742,7 +748,7 @@ static void hold_screen_draw(void)
         int32_t a, rr, end = ratio * 1024 / 1000;
         for (a = 0; a < 1024; a += 2) {
             int32_t co = SINE[((uint32_t)a + 768u) & 1023u], si = SINE[(uint32_t)a & 1023u];   /* from 12 o'clock */
-            uint16_t c = a <= end ? rc : TE_G2;
+            uint16_t c = a < end ? rc : TE_G2;   /* (the last dot only once done: never drawn) */
             for (rr = 30; rr <= 36; rr++)
                 cv_pset(120 + ((si * rr) >> 15), 40 + ((co * rr) >> 15), c);
         }

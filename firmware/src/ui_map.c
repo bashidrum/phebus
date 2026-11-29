@@ -17,7 +17,7 @@
  *   pair only, as wave 10 built them. With a step held: the step's (a page button there opens that page's locks): no map */
 static uint8_t map_lfo2, map_fenv;                      /* the LFO / envelope last shown (the page seen): 0 LFO 1 / AMP */
 static uint8_t map_lyr;                                 /* LY_LFO or LY_ENV while mapping (ui_input.c), else 0 */
-static uint8_t map_vis;                                 /* the MAP view shows (a hold, not a tap: a knob, SEL, or SHOW_MS) */
+static uint8_t map_vis;                                 /* the MAP view shows (a hold, not a tap: a knob, SEL, or HOLD_MS) */
 static const char *nav_map_hint;                        /* (ui_nav.c nav_tabs) the banner is a MAP one: outlined, then "SEL" and
                                                          * this (what SEL flips to) */
 static uint32_t map_src_of(uint32_t lyr) { return lyr == LY_LFO ? (map_lfo2 ? MS_LFO2 : MS_LFO1) : (map_fenv ? MS_FENV : MS_AENV); }
@@ -147,8 +147,8 @@ static void map_remove(void)
     n = mx_map_clear(song.sel % NPART, s, ids, 4);
     fm1_irq_on();
     str_cpy(b, map_src_name(s), sizeof b);
-    str_cpy(b + str_len(b), n == 1u ? ": 1 MAPPING OFF" : ": MAPPINGS OFF", 16);
-    ui_message(b);
+    str_cpy(b + str_len(b), ":", 2);
+    work_say(b, n == 1u ? " 1 MAPPING OFF" : " MAPPINGS OFF", OV_SEL());
 }
 
 /* ---- drawing */

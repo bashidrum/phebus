@@ -334,7 +334,7 @@ static void edit_param_pg(const page_t *pg, uint32_t slot, int32_t steps)   /* (
             fm1_irq_off();
             mx_set(ti, r, c, 0);
             fm1_irq_on();
-            ui_message("CELL CLEARED");
+            work_say("CELL", " CLEARED", OV_SEL());
         }
         return;
     }
@@ -343,10 +343,8 @@ static void edit_param_pg(const page_t *pg, uint32_t slot, int32_t steps)   /* (
         return;
     }
     if (pg->graph == GR_BROWSE) {                         /* KNOB 1: one preset, KNOB 2: the next / previous engine */
-        if (slot == 0u && !is_drum(TSEL)) {               /* (the drums never have this page: KITS, ui.c page_fix) */
-            uint32_t total, cur = preset_pos(&total);
-            if (total)
-                preset_go((uint32_t)(((int32_t)cur + steps % (int32_t)total + (int32_t)total) % (int32_t)total));
+        if (slot == 0u) {                                 /* (the drums never have this page: KITS, ui.c page_fix) */
+            preset_turn(steps);
         } else if (slot == 1u && !is_drum(TSEL)) {
         {                                                 /* (the track's engines only: ACID <-> JUNO) */
             uint32_t e = TSEL->eng_req, j;
@@ -359,6 +357,7 @@ static void edit_param_pg(const page_t *pg, uint32_t slot, int32_t steps)   /* (
                 snd_undo(TSEL, NK_BROWSE);                /* (28 Nov 2026: an engine's sound, as a preset: undone) */
                 select_engine(e);
             }
+            lst_show(LK_PRESET);                          /* (the big list: where the engine's sounds sit) */
         }
         }
         return;
@@ -379,6 +378,7 @@ static void edit_param_pg(const page_t *pg, uint32_t slot, int32_t steps)   /* (
     if (pg->graph == GR_USER) {                           /* KNOB 1 slot; LOAD / ERASE / SAVE: GO buttons */
         if (slot == 0u) {
             ui.uslot = (uint8_t)clamp((int32_t)ui.uslot + steps, 0, UP_SLOTS - 1);
+            lst_show(LK_USER);
             return;
         }
         if (steps <= 0)
@@ -428,11 +428,14 @@ static void go_do(uint32_t id)
         snd_undo(TSEL, NK_INIT);
         set_engine(TSEL->eng_req);
         apply_preset_to(TSEL, eng_init_preset(TSEL->eng_req));
-        did_say("INIT", " LOADED");
+        did_say("INIT", " LOADED", OV_SEL());
         ui.force = 1;
         break;
     case V_LCLEAR:                                              /* (review U5) GLO > MIDI 3 > CLEAR */
-        ui_message(ml_clear_all() ? "LEARN CLEARED" : "NOTHING LEARNED");
+        if (ml_clear_all())
+            work_say("LEARN", " CLEARED", OV_RED);
+        else
+            ui_message("NOTHING LEARNED");
         break;
     default:
         break;
@@ -453,8 +456,6 @@ static void ask_set(uint32_t kind, uint32_t arg, uint32_t q)   /* q: its words (
     ui.ask = (uint8_t)kind;
     ui.ask_arg = (uint8_t)arg;
     ask_q = (uint8_t)q;
-    if (kind == ASK_UKIT)                               /* (wave 12: the readout gives way to the question) */
-        brw_t = 0;
     ask_sub(sub);
     q_fill(b, sizeof b, QW[q][0], sub);
     ui_say("HOLD SAVE TO ", b);
@@ -465,19 +466,23 @@ static void ask_set(uint32_t kind, uint32_t arg, uint32_t q)   /* q: its words (
  * NEW: asks (red: the live project goes; the bank is untouched). Stopped only: a flash write stalls the audio */
 static void bank_do(uint32_t op)
 {
-    static const char *const OK[3] = {"COPIED TO SPARE", "SWITCHED TO SPARE", "NEW PROJECT STARTED"};
+    static const char *const OK[3][2] = {{"COPIED", " TO SPARE"}, {"SWITCHED", " TO SPARE"}, {"NEW PROJECT", " STARTED"}};
     uint32_t np;
     int32_t bpm;
     char kit[9];
     int was = bank_summary(&np, &bpm, kit), rc = bank_op(op % 3u);
     if (rc == 0 && op % 3u == 2u && !was) {              /* (28 Nov 2026: the old one went into the empty bank first) */
-        ui_message("NEW, OLD ONE IS YOUR SPARE");
+        work_say("NEW,", " OLD ONE IS YOUR SPARE", OV_MIX);
         ui.force = 1;
         return;
     }
-    ui_message(rc == 0 ? OK[op % 3u] : rc == 1 ? "SPARE IS EMPTY: COPY FIRST" : rc == 2 ? "STOP PLAYING FIRST" :
-               rc == 3 ? "NO FLASH: NOTHING SAVED" : rc == -1 && op % 3u == 2u ? "NEW, NOT SAVED YET" :
-               rc == -2 ? "SAVE ERROR: SPARE AS BEFORE" : "SAVE ERROR: NOTHING CHANGED");
+    if (rc == 0)                                         /* (a NEW over a kept spare: this one went for good) */
+        work_say(OK[op % 3u][0], OK[op % 3u][1], op % 3u == 2u ? OV_RED : OV_MIX);
+    else if (rc == -1 && op % 3u == 2u)
+        work_say("NEW,", " NOT SAVED YET", OV_MIX);
+    else
+        ui_message(rc == 1 ? "SPARE IS EMPTY: COPY FIRST" : rc == 2 ? "STOP PLAYING FIRST" : rc == 3 ? "NO FLASH: NOTHING SAVED" :
+                   rc == -2 ? "SAVE ERROR: SPARE AS BEFORE" : "SAVE ERROR: NOTHING CHANGED");
     ui.force = 1;
 }
 static void bank_ask(uint32_t op)
@@ -527,7 +532,7 @@ static void voice_clear_now(uint32_t ti)
     undo_mark(t, (undo_sess += 4u) | 3u);
     now_kind = NK_CLR;
     steps_wipe(t);
-    did_say(UNDO_WHO[ti], " CLEARED");
+    did_say(UNDO_WHO[ti], " CLEARED", ti);
 }
 /* (28 Nov 2026) hold EDIT + OCT-: the first press clears the steps (above); a second, EDIT still held, RESETS the voice: the
  * sound too, back to the voice's own start (trk_def_sound: voice 1 JUNO poly, voice 2 the ACID bass, voice 3 JUNO poly, dry),
@@ -559,7 +564,7 @@ static void voice_clear_press(uint32_t ti)
     mxt[ti].spice = mxt[ti].dice = 0;
     trk_def_sound(t, ti);
     sync_reload = 1;
-    did_say(UNDO_WHO[ti], " RESET");
+    did_say(UNDO_WHO[ti], " RESET", ti);
 }
 static void ask_drop(void)
 {
@@ -588,9 +593,10 @@ static void ask_do(void)
         bank_do(a);
         break;
     case ASK_STORE: {
-        char b[2] = {(char)('A' + (a & 3u)), 0};
+        char b[12] = "PATTERN A";
+        b[8] = (char)('A' + (a & 3u));
         section_store(a & 3u);
-        ui_say("SAVED ", b);
+        work_say(b, " STORED", OV_MIX);
         break;
     }
     default:
@@ -638,19 +644,15 @@ static void midi_entry(void)                              /* (top of ui_input: e
     }
 }
 
-/* HOME: tap on release (hold_ok: held 0.7 s fires once; HOME passes 0, no hold). t0 = press time | 1,
- * bit 1 = fired (or swallowed: then the release is no tap either) */
-enum { BT_NONE, BT_TAP, BT_HOLD };
-static uint32_t btn_hold(uint32_t *t0, uint32_t label, uint32_t now, int hold_ok)
+/* HOME: tap on release (held, nothing: no second time). t0 = press time | 1, bit 1 = swallowed (then the release is no
+ * tap) */
+enum { BT_NONE, BT_TAP };
+static uint32_t btn_hold(uint32_t *t0, uint32_t label, uint32_t now)
 {
     uint32_t tap;
     if ((fm1_in.buttons >> panel.btn[label]) & 1u) {
         if (!*t0)
             *t0 = (now | 1u) & ~2u;
-        else if (hold_ok && !(*t0 & 2u) && now - (*t0 & ~3u) > 700u * 1000u * FM1_TICKS_PER_US) {
-            *t0 |= 2u;
-            return BT_HOLD;
-        }
         return BT_NONE;
     }
     tap = *t0 && !(*t0 & 2u);
@@ -670,8 +672,8 @@ static void layer_tap(uint32_t layer)
 }
 
 /* a layer locked open (wave 8, Ben 22 Nov 2026: "one keep-open gesture ... nothing deeper than a hold"): ANY layer button
- * held LONG_MS (0.9 s, the long press) without touching anything, then let go: the layer stays (LOCK), both hands free for the
- * keys and the knobs. Any other button but PLAY, REC and OCT- / OCT+ lets it go, the same button too (and does only that:
+ * held HOLD_MS (0.4 s, when its screen shows: the one threshold) without touching anything, then let go: the layer stays (LOCK),
+ * both hands free for the keys and the knobs. Any other button but PLAY, REC and OCT- / OCT+ lets it go, the same button too (and does only that:
  * its press is eaten). (Until wave 7 GLO and FX did this and every layer also stayed with HOME tapped while held: that
  * second gesture, a chord, is gone) */
 static uint8_t home_eat;                                  /* HOME pressed to unlock: its tap is eaten */
@@ -686,7 +688,6 @@ static void layer_unlock(void)
 /* #39 of Felucca: a layer that showed lets go; KNOB 1..4 belong to no page for LY_QUIET_MS after (the knob still
  * turning as the button comes up is the layer's, not the page's under it). fm1_ms | 1, 0 = none */
 #define LY_QUIET_MS 250u
-#define GLO_KEEP_MS LONG_MS                               /* a layer held this long, untouched, then let go: it stays */
 static uint32_t ly_quiet_t;
 static uint8_t ly_held_now;                               /* (the layer held or kept open this frame, LY_PLAY none) */
 static uint8_t seq_fill;                                  /* (wave 10) the FILL PLAY holds while SEQ is held */
@@ -745,13 +746,13 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
 
         if (d && (note_edges || (*pressed & ~ly_bit[l])))
             used[l] = 1;                                  /* a key or another button while held: not a tap */
-        if (!d && down[l] && !used[l] && now - t0[l] < TAP_MS && !ui.menu && !ui.confirm)
-            layer_tap(l);                                 /* (Ben, 26 Nov 2026: let go before TAP_MS, nothing touched: a
+        if (!d && down[l] && !used[l] && now - t0[l] < HOLD_MS && !ui.menu)
+            layer_tap(l);                                 /* (Ben, 26 Nov 2026: let go before HOLD_MS, nothing touched: a
                                                            * tap, always, even if its layer had begun to show) */
-        if (!d && down[l] && !used[l] && now - t0[l] >= GLO_KEEP_MS && ly_lock == LY_PLAY && !ui.menu && !ui.confirm &&
+        if (!d && down[l] && !used[l] && now - t0[l] >= HOLD_MS && ly_lock == LY_PLAY && !ui.menu &&
             !ui.hold_kind) {
-            ly_lock = (uint8_t)l;                         /* held a while, nothing touched: it stays (GLO's mixer since
-                                                           * 2026-10-28, Ariel; PERFORM wave 6; every layer wave 8); any
+            ly_lock = (uint8_t)l;                         /* held until its screen showed, nothing touched: it stays (Ben,
+                                                           * 28 Nov 2026: the screen is the cue, so it is true then); any
                                                            * other button, or the same again, lets it go */
             ui.force = 1;
         }
@@ -825,11 +826,11 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
     if (ui.layer_used)
         used[held] = 1;
     if (map_lyr) {                                        /* (mapping: the page stays; the MAP view once it is a hold, not a
-                                                           * tap: a knob or SEL used, or held SHOW_MS) */
-        uint32_t v = used[held] || ui.layer_used || now - t0[held] >= SHOW_MS;
+                                                           * tap: a knob or SEL used, or held HOLD_MS) */
+        uint32_t v = used[held] || ui.layer_used || now - t0[held] >= HOLD_MS;
         if (v != map_vis)
             map_vis = (uint8_t)v, ui.force = 1;
-    } else if (ui.layer == LY_PLAY && (used[held] || now - t0[held] >= SHOW_MS)) {
+    } else if (ui.layer == LY_PLAY && (used[held] || now - t0[held] >= HOLD_MS)) {
         ui.layer = (uint8_t)held;                         /* show it (not for a tap) */
     }
     {   /* (wave 10, Ben: "I don't mind the octave button working as + and -") OCT- and OCT+ with a layer held: its minus and
@@ -888,7 +889,10 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
                     ui_message("FILL OFF");
                 }
             } else if (press) {
-                if ((press & ob) && combo_live(HC_LY(LY_SEQ), B_OCTDN))
+                if ((press & ob) && stl_shown())
+                    stl_pads_clear_ask();                 /* (Ben, 28 Nov 2026: "Hold SEQ + OCT- clears the pads on STUT", as
+                                                           * its KNOB 3, one undo; OCT+: nothing here) */
+                else if ((press & ob) && combo_live(HC_LY(LY_SEQ), B_OCTDN))
                     voice_clear_now(song.sel);            /* (at once; OCT- again here: nothing more, RESET is EDIT's) */
                 else if ((press & pb) && combo_live(HC_LY(LY_SEQ), B_OCTUP))
                     seq_double();
@@ -898,7 +902,7 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
         case LY_ARP:                                      /* the selected voice's pattern a semitone down / up */
             if ((press & (ob | pb)) && combo_live(HC_LY(LY_ARP), (press & pb) ? B_OCTUP : B_OCTDN)) {
                 pattern_transpose(TSEL, (press & pb) ? 1 : -1);
-                ui_message((press & pb) ? "PATTERN +1 SEMITONE" : "PATTERN -1 SEMITONE");
+                work_say("PATTERN", (press & pb) ? " +1 SEMITONE" : " -1 SEMITONE", OV_SEL());
             }
             break;
         case LY_EDIT:                                     /* OCT-: clear the voice at once; again: reset it */
@@ -1000,7 +1004,7 @@ static void holds_input(uint32_t pressed, uint32_t now_ms)
             ask_do();
         } else if (!save_down) {
             ui.hold_kind = 0;                             /* let go before: nothing (a tap: the question goes too) */
-            if (ring_pressed && now_ms - save_t0 < TAP_MS)
+            if (ring_pressed && now_ms - save_t0 < HOLD_MS)
                 ask_drop();
             ui.force = 1;
         }
@@ -1292,7 +1296,7 @@ static void pm_words(const char **m, const char **p)
 static uint32_t saver_btns(void) { return ((1u << 14) - 1u) & ~(BTN_BIT(B_PLAY) | BTN_BIT(B_REC)); }
 static int saver_may_start(void)                        /* not over something the screen must show, nor mid-gesture */
 {
-    return !ui.saver_off && !vis_on && boot_t >= BOOT_END && !ui.menu && !ui.ask && !ui.hold_kind && !ui.confirm &&
+    return !ui.saver_off && !vis_on && boot_t >= BOOT_END && !ui.menu && !ui.ask && !ui.hold_kind &&
            !ui.msg_t && !sr_on && !song.rec && !rec_wait && !ci_on && !map_lyr && !sg_held && !stl_held &&
            !(fm1_in.buttons & saver_btns()) && ly_lock != LY_EDIT && ly_lock != LY_SAVE &&
            (ui.layer == LY_PLAY || ui.layer == ly_lock);
@@ -1346,10 +1350,12 @@ static void ui_input(void)
 {
     kit_ui_tick();                                      /* (wave 12) the PRESETS readout's time; an old kit kept */
     uint32_t pressed = fm1_input_edges(0), notes = fm1_input_note_edges(), now = fm1_ticks(), id, b, k;
-    uint32_t home = btn_hold(&ui.home_t0, B_HOME, now, 0);   /* (wave 10: held, nothing: the menu is GLO's DEVICE only) */
+    uint32_t home = btn_hold(&ui.home_t0, B_HOME, now);   /* (wave 10: held, nothing: the menu is GLO's DEVICE only) */
     int32_t s;
     int layered;
     saver_tick(&pressed);                               /* (Ben, 26 Nov 2026: the screensaver by itself; woken: the touch eaten) */
+    if (pressed || notes)
+        big_touch(NE);                                  /* (28 Nov 2026: the big overlay goes; the touch does its job) */
     pat_hold_end();                                     /* (28 Nov 2026: CHAIN or a pick brought other steps in: holds end) */
     if ((vis_on & VIS_OVER) && vis_shown()) {           /* HOME's screensaver over a page: HOME (let go) closes it, the page and
                                                          * a layer kept open stay as they are (it never lets that layer go) */
@@ -1496,11 +1502,10 @@ static void ui_input(void)
         /* PRESETS browses the selected part's presets (all engines, then user presets) on HOME, the PRESETS
          * page and TRACKS only (the drum track: its kits); elsewhere a stray turn would throw away the sound
          * being edited. Every detent counts */
-        uint32_t total, cur = preset_pos(&total);
         if (is_drum(TSEL))
             kit_browse(s);                              /* (wave 12, Ben: "Kits on HOME") the whole kit */
-        else if (total)
-            preset_go((uint32_t)(((int32_t)cur + s % (int32_t)total + (int32_t)total) % (int32_t)total));
+        else
+            preset_turn(s);
     }
     if ((s = panel_enc(EN_ALGO)) != 0)              /* ALGORITHM: the selected track, on every page */
         track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
@@ -1534,6 +1539,8 @@ static void ui_input(void)
                 ml_knob(TSEL, ENGINES[TSEL->eng_req % NENGINES]->macro[k & 3u]);   /* MIDI LEARN (2.6) */
         } else {
             edit_param(k, s);
+            if (lst_glo(k))                             /* (28 Nov 2026) GLO's named settings: the big list */
+                lst_show(LK_GLO);
         }
     }
 }

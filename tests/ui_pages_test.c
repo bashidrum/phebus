@@ -125,6 +125,29 @@ static void settings_save(void) {}
 #include "../firmware/src/ui_input.c"
 #include "../firmware/src/splash.c"
 static const char *outdir;
+/* (28 Nov 2026) the choosers' big list (ui_big.c): shown, of kind, its chosen name; its foot */
+static int lst_is(uint32_t kind, const char *nm)
+{
+    lst_s L;
+    char b[24];
+    if (!lst_on() || (lst_k & 7u) != kind)
+        return 0;
+    lst_open(&L, kind);
+    lst_name(&L, L.cur, b);
+    if (!str_eq(b, nm)) printf("  list: \"%s\", not \"%s\"\n", b, nm);
+    return str_eq(b, nm);
+}
+static void lst_foot_now(char *b)
+{
+    lst_s L;
+    char t[24];
+    uint32_t i, at = 0, nv = 0;
+    lst_open(&L, lst_k & 7u);
+    for (i = 0; i < L.n; i++)
+        if (lst_name(&L, i, t))
+            at += i < L.cur, nv++;
+    lst_foot(&L, at, nv, b);
+}
 static void ppm(const char *name) {
     char path[512]; snprintf(path,sizeof path,"%s/%s.ppm",outdir,name);
     FILE *f=fopen(path,"wb"); assert(f); fprintf(f,"P6\n240 240\n255\n");
@@ -149,12 +172,14 @@ static void frame(void)
 }
 static void frames(uint32_t n) { while (n--) frame(); }
 static uint32_t BT(uint32_t b) { return 1u << panel.btn[b]; }
-/* the times of a hold (ui_layers.c): F_SHOW frames show an untouched layer, F_LONG keep it open */
-#define F_SHOW (SHOW_MS / 16u + 2u)
-#define F_LONG (LONG_MS / 16u + 4u)
+/* the time of a hold (ui_layers.c, one threshold): F_SHOW frames show an untouched layer, and keep it open when let go */
+#define F_SHOW (HOLD_MS / 16u + 2u)
 static void press(uint32_t b) { edges_btn |= BT(b); fm1_in.buttons |= BT(b); frame(); }
 static void release(uint32_t b) { fm1_in.buttons &= ~BT(b); frame(); }
 static void tap(uint32_t b) { press(b); release(b); }
+/* a layer button held untouched past HOLD_MS (to look at its screen) let go: it is kept open (28 Nov 2026, one threshold), so
+ * the same button again lets it go */
+static void let_go(uint32_t b) { release(b); frame(); if (ly_lock != LY_PLAY) { tap(b); frame(); } }
 static const char *layer_val3(void) { return ly_dv[3]; }
 static void key(uint32_t k) { fm1_in.notes |= 1u << k; frame(); fm1_in.notes &= ~(1u << k); frame(); }
 static int grid_voice(const track_t *t, uint32_t note)   /* a voice of t sounds note, its gate open */
@@ -323,12 +348,15 @@ static uint32_t lt_trial(uint32_t c, uint32_t mode, uint32_t *lv, uint32_t *ctx)
         frame_blocks = 3u;
         lt_setup();
         ctl_down(lt_hold);
-        frames(F_SHOW);                             /* (a hold, past SHOW_MS: let go, no tap) */
+        frames(F_SHOW);                             /* (a hold, past HOLD_MS: let go, no tap) */
         r[1] = led_lv[c], r[2] = led_ctx;
         if (mode == 2u)
             ctl_up(lt_hold);
         else
             frame();
+        if (mode == 2u && ly_lock != LY_PLAY)
+            ly_lock = LY_PLAY, ui.force = 1;            /* (28 Nov 2026: let go untouched past HOLD_MS it is kept open; the
+                                                         * trial compares with c alone: as if let go) */
         if (mode)
             ctl_down(c);
         else
@@ -352,6 +380,8 @@ static uint32_t lt_trial(uint32_t c, uint32_t mode, uint32_t *lv, uint32_t *ctx)
             ctl_up(lt_hold);
         else
             frame();
+        if (ly_lock != LY_PLAY)
+            ly_lock = LY_PLAY, ui.force = 1;            /* (mode 0, let go untouched: kept open; the same as let go) */
         frames(6);
         for (i = 0; i < 6u; i++)
             if (fm1_in.buttons || fm1_in.notes) break;
@@ -1267,14 +1297,14 @@ int main(int argc, char **argv)
     perf.par[PF_STOP][0] = PFD[PF_STOP].k[0].def;
     release(B_FX); check(cur_page()->scope == SC_TRK && ui.layer == LY_PLAY, "FX used then let go: no FX page");
 
-    /* ---- a layer locked open (wave 8: one keep-open gesture): held 0.7 s untouched, let go; any other button (not PLAY,
+    /* ---- a layer locked open (wave 8: one keep-open gesture): held 0.4 s untouched, let go; any other button (not PLAY,
      * REC, OCT) lets it go. Held + HOME (the chord of before) does nothing */
     go_home(); frame();
     press(B_FX); frames(3); tap(B_HOME); release(B_FX); frames(3);
     check(ly_lock == LY_PLAY && ui.layer == LY_PLAY, "FX held + HOME (the old chord): nothing kept open (wave 8)");
     go_home(); frame();
-    press(B_FX); frames(F_LONG); release(B_FX); frames(3);
-    check(ly_lock == LY_FX && ui.layer == LY_FX, "FX held 0.7 s untouched, let go: kept open (LOCK)");
+    press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
+    check(ly_lock == LY_FX && ui.layer == LY_FX, "FX held 0.4 s untouched, let go: kept open (LOCK)");
     check(cur_page()->scope == SC_TRK, "kept open: no FX page, no HOME jump");
     fm1_in.notes = 1u << 4; frame(); check(perf.held == 1u << PF_S4, "locked FX + the 3rd white key: the 1/4 pad (no hands on FX)");
     fm1_in.notes = 0; frame(); check(perf.held == 0u, "locked FX, key up: the mix comes back");
@@ -1286,10 +1316,10 @@ int main(int argc, char **argv)
     tap(B_ENV); frames(2);
     check(ly_lock == LY_PLAY && ui.layer == LY_PLAY && cur_page()->scope == SC_TRK,
           "locked, ENV pressed: unlocked, and only that (no ENV page)");
-    press(B_FX); frames(F_LONG); release(B_FX); frames(3);
+    press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
     tap(B_HOME); frames(2);
     check(ly_lock == LY_PLAY && ui.layer == LY_PLAY && cur_page()->scope == SC_TRK, "locked, HOME tapped: unlocked");
-    press(B_FX); frames(F_LONG); release(B_FX); frames(3);
+    press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
     tap(B_FX); frames(2);
     check(ly_lock == LY_PLAY && ui.layer == LY_PLAY && cur_fam() != FAM_MFX, "locked, FX tapped: unlocked, no FX page");
     {   /* (wave 8) the same keep-open on EVERY layer: EDIT, ARP, SEQ, SEL, GLO, SAVE */
@@ -1297,24 +1327,26 @@ int main(int argc, char **argv)
         uint32_t q, ok = 1;
         for (q = 0; q < 5u; q++) {
             go_home(); frame();
-            press(LB[q]); frames(F_LONG); release(LB[q]); frames(3);
+            press(LB[q]); frames(F_SHOW); release(LB[q]); frames(3);
             ok &= ly_lock == LL[q] && ui.layer == LL[q];
             tap(LB[q]); frames(2);
             ok &= ly_lock == LY_PLAY && ui.layer == LY_PLAY;
-            press(LB[q]); frames(30); release(LB[q]); frames(3);       /* (0.5 s: a look, it goes) */
+            press(LB[q]); frames(30); release(LB[q]); frames(3);       /* (28 Nov 2026: 0.5 s is past the one threshold: kept) */
+            ok &= ly_lock == LL[q] && ui.layer == LL[q];
+            tap(LB[q]); frames(2);
             ok &= ly_lock == LY_PLAY && ui.layer == LY_PLAY;
         }
-        check(ok, "every layer (EDIT ARP SEQ GLO SAVE): held 0.7 s untouched stays open, the button again lets it go, 0.5 s does not");
+        check(ok, "every layer (EDIT ARP SEQ GLO SAVE): held 0.4 s (and 0.5 s) untouched stays open, the button again lets it go");
         go_home(); frame();
         press(B_SCL); frames(50); check(ui.layer == LY_PLAY && ly_lock == LY_PLAY, "SEL held (wave 9, Ben: \"Leave it unused\"): no layer");
         release(B_SCL); frames(3); check(ly_lock == LY_PLAY && ui.layer == LY_PLAY, "SEL held and let go: nothing stays open");
     }
     go_home(); frame();
-    press(B_SEQ); frames(F_LONG); release(B_SEQ); frames(3);
+    press(B_SEQ); frames(F_SHOW); release(B_SEQ); frames(3);
     press(B_FX); frames(F_SHOW);
     check(ly_lock == LY_PLAY && ui.layer == LY_FX, "locked SEQ, FX held: unlocked, the FX layer");
     release(B_FX); frames(2); check(ui.layer == LY_PLAY, "and FX let go: back to playing");
-    press(B_FX); frames(F_LONG); release(B_FX); frames(3);
+    press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
     press(B_HOME); frames(50); release(B_HOME); frames(2);
     check(!ui.menu && ly_lock == LY_PLAY, "locked, HOME held (wave 10: held, nothing): unlocked, no menu");
     ui.menu = 0; ui.force = 1; frames(2);
@@ -1449,16 +1481,17 @@ int main(int argc, char **argv)
     fm1_in.notes = 1u << key_of_white(8); frame();     /* (no layer: a plain key, no fill) */
     check(fill_held == 0u, "key 9 without GLO: no fill");
     fm1_in.notes = 0; frames(2);
-    press(B_GLO); frames(F_LONG); release(B_GLO); frames(2);           /* (2026-10-28) ~0.7 s, nothing touched */
-    check(ui.layer == LY_GLO && ly_lock == LY_GLO, "GLO held 0.7 s, untouched, let go: the mixer stays");
+    press(B_GLO); frames(F_SHOW); release(B_GLO); frames(2);           /* (28 Nov 2026) 0.4 s, nothing touched */
+    check(ui.layer == LY_GLO && ly_lock == LY_GLO, "GLO held 0.4 s, untouched, let go: the mixer stays");
     key(PUNCH_BLACK[0]); check(trk[0].p[P_MUTE] == 1 && ui.layer == LY_GLO, "... its keys still mute (voice 1)");
     key(PUNCH_BLACK[0]); check(!trk[0].p[P_MUTE], "... and unmute");
     tap(B_GLO); frames(2);
     check(ui.layer == LY_PLAY && ly_lock == LY_PLAY, "... GLO again: it goes (and no GLO pages open)");
-    press(B_GLO); frames(F_LONG); encs[panel.enc[EN_K1]] = 1; frame(); release(B_GLO); frames(2);
+    press(B_GLO); frames(F_SHOW); encs[panel.enc[EN_K1]] = 1; frame(); release(B_GLO); frames(2);
     check(ly_lock == LY_PLAY && ui.layer == LY_PLAY, "GLO held with a knob turned: it goes on release, as before");
-    press(B_GLO); frames(32); release(B_GLO); frames(2);
-    check(ly_lock == LY_PLAY && ui.layer == LY_PLAY, "GLO held 0.5 s: a look, it goes on release");
+    press(B_GLO); frames(18); release(B_GLO); frames(2);
+    check(ly_lock == LY_PLAY && ui.layer == LY_PLAY && ui.page != 0xFFu, "GLO held 0.3 s: a tap, nothing kept open");
+    go_home(); frame();
     fm1_in.notes = 0; frame();
     trk[0].p[P_CHORD] = 0;
 
@@ -2131,17 +2164,22 @@ int main(int argc, char **argv)
         key(k6);
         check(note_len(t, 4) == 1u && step_on(&t->step[5]) && note_len(t, 5) == 1u && t->step[6].time == ST_REST,
               "bug (c): its TIE (step 6) tapped: a note of 1 step there, step 5 ends before it, step 7 empty");
-        /* (d) a layer button held until its layer shows (past SHOW_MS, before TAP_MS), let go: no tap */
+        /* (d) a layer button held until its layer shows (HOLD_MS), let go: no tap (28 Nov 2026: kept open; the same button
+         * again lets it go and is no tap either) */
         {
             uint32_t pg = ui.page;
-            press(B_SEQ); frames((SHOW_MS + 40u) / 16u);
-            check(ui.layer == LY_SEQ, "bug (d): SEQ held 180 ms: its layer shows");
+            press(B_SEQ); frames((HOLD_MS + 40u) / 16u);
+            check(ui.layer == LY_SEQ, "bug (d): SEQ held 0.44 s: its layer shows");
             release(B_SEQ); frames(2);
-            check(on_drum_page() && ui.page == pg, "bug (d): ... let go: no tap (the GRID stays)");
-            press(B_FX); frames((SHOW_MS + 40u) / 16u); release(B_FX); frames(2);
-            check(on_drum_page() && ui.page == pg, "bug (d): FX held until shown, let go: no FX page");
-            press(B_EDIT); frames((SHOW_MS + 40u) / 16u); release(B_EDIT); frames(2);
-            check(on_drum_page() && ui.page == pg, "bug (d): EDIT held until shown, let go: no EDIT page");
+            check(on_drum_page() && ui.page == pg && ly_lock == LY_SEQ, "bug (d): ... let go: no tap (the GRID stays), kept open");
+            tap(B_SEQ); frames(2);
+            press(B_FX); frames((HOLD_MS + 40u) / 16u); release(B_FX); frames(2);
+            check(on_drum_page() && ui.page == pg && ly_lock == LY_FX, "bug (d): FX held until shown, let go: no FX page, kept open");
+            tap(B_FX); frames(2);
+            press(B_EDIT); frames((HOLD_MS + 40u) / 16u); release(B_EDIT); frames(2);
+            check(on_drum_page() && ui.page == pg && ly_lock == LY_EDIT, "bug (d): EDIT held until shown, let go: no EDIT page, kept open");
+            tap(B_EDIT); frames(2);
+            check(on_drum_page() && ui.page == pg && ly_lock == LY_PLAY, "bug (d): ... the same button again: it goes, no page");
             tap(B_FX); frames(2);
             check(cur_cat() == CT_INS, "bug (d): FX tapped quickly: a tap (wave 9: the voice's FX first, INS)");
             go_home(); frames(2);
@@ -2178,7 +2216,7 @@ int main(int argc, char **argv)
             check(step_on(&st0) && note_len(t, 4) == 2u && m0 == 5 && f0 == FC_FILL && nl0 == 2u, "undo: set up: note, LEN 2, NUDGE 5, FILL, 2 locks");
             key(k5);
             check(!step_on(&t->step[4]) && !t->micro[4] && !step_fill(t, 4) && !step_locked(t, 4), "undo: the step tapped: cleared, all of it");
-            press(B_SAVE); frames((SHOW_MS + 40u) / 16u); ui.force = 1; frame();
+            press(B_SAVE); frames((HOLD_MS + 40u) / 16u); ui.force = 1; frame();
             check(pm_lm && str_eq(pm_lm, "UNDO") && pm_lp && str_eq(pm_lp, "REDO"), "undo (wave 10): SAVE held: the legend says - UNDO + REDO");
             ppm("layer-erase-undo");
             edges_btn |= BT(B_OCTDN); fm1_in.buttons |= BT(B_OCTDN); frame(); fm1_in.buttons &= ~BT(B_OCTDN); frame();
@@ -3077,9 +3115,9 @@ int main(int argc, char **argv)
         { int16_t bpm = song.g[G_BPM], lv = trk[0].p[P_LEVEL];
           encs[panel.enc[EN_K2]] = 5; frame();
           check(trk[0].p[P_LEVEL] == lv && song.g[G_BPM] == bpm, "visualiser: KNOB 2 (the hidden TRACKS screen) edits nothing, SELECT is not the tempo"); }
-        press(B_GLO); frames(32);                  /* (held past a tap, not long enough to keep it) */
+        press(B_GLO); frames(32);                  /* (held past a tap; SEL used while held: momentary, not kept) */
         check(ui.layer == LY_GLO, "visualiser: a layer held shows its screen");
-        release(B_GLO); frames(4);
+        tap(B_SCL); release(B_GLO); frames(4);
         check(vis_shown(), "visualiser: ... and it comes back");
         tap(B_HOME); frames(2);
         check(!vis_shown() && !vis_on, "visualiser: HOME closes it");
@@ -3304,8 +3342,8 @@ int main(int argc, char **argv)
         go_home(); song.sel = 0; song.playing = 0; ui.force = 1; frames(3);
         perf.held = perf.lat = 0; perf_init();
         /* in: FX held a while, nothing touched, let go: PERFORM stays (as GLO's mixer); FX again: out */
-        press(B_FX); frames(F_LONG); release(B_FX); frames(2);
-        check(ly_lock == LY_FX && ui.layer == LY_FX, "PERFORM: FX held 0.7 s untouched and let go: it stays open (as the mixer)");
+        press(B_FX); frames(F_SHOW); release(B_FX); frames(2);
+        check(ly_lock == LY_FX && ui.layer == LY_FX, "PERFORM: FX held 0.4 s untouched and let go: it stays open (as the mixer)");
         ui.force = 1; frame(); ppm("perform-lock");
         check(px_count(170, 4, 70, 20, C_WHITE) > 40u, "PERFORM: LOCK shown while it stays open");
         key(key_of_white(3));
@@ -3550,6 +3588,38 @@ int main(int argc, char **argv)
             press(B_SAVE); tap(B_OCTUP); release(B_SAVE); frames(2);
             for (k = 0, n = 0; k < PEV_N; k++) n += stl.ev[k].fx != 0u;
             check(n == 0u, "... SAVE + OCT+: cleared again (redo)");
+            press(B_SAVE); tap(B_OCTDN); release(B_SAVE); frames(2);   /* (back again, for SEQ + OCT-) */
+        }
+        {   /* (Ben, 28 Nov 2026: "Hold SEQ + OCT- clears the pads on STUT") the same clear and message as KNOB 3, one undo; SEQ's
+             * legend says - CLEAR, + nothing (dark, ignored); the voice's steps untouched; SEQ momentary (used) */
+            uint32_t n = 0, nb = pev_count(), len0 = stl.len, ok, v1;
+            static uint8_t lane0[sizeof stl];
+            track_t *t = &trk[song.sel % NTRK];
+            step_t s0;
+            if (!is_drum(t)) { t->step[0].n = 1; t->step[0].note[0] = 60; t->step[0].time = ST_NOTE; t->step[0].vel = 100; }
+            s0 = t->step[0];
+            memcpy(lane0, &stl, sizeof stl);
+            frames(20);
+            press(B_SEQ); frames(F_SHOW); ui.force = 1; frame(); ppm("stut-hold-seq");
+            ok = pm_lm && str_eq(pm_lm, W_CLEAR) && !pm_lp && combo_live(led_ctx, B_OCTDN) && !combo_live(led_ctx, B_OCTUP) &&
+                 led_lv[B_OCTDN] == LL_LIT && led_lv[B_OCTUP] != LL_LIT;
+            check(nb > 0u && ok, "STUTTER lane, SEQ held: the legend says - CLEAR, + nothing; OCT- lit, OCT+ dark");
+            tap(B_OCTUP); frames(2);
+            check(!memcmp(lane0, &stl, sizeof stl) && stl.len == len0, "STUTTER lane: SEQ + OCT+: nothing (the lane not doubled)");
+            tap(B_OCTDN); frames(2);
+            for (k = 0; k < PEV_N; k++) n += stl.ev[k].fx != 0u;
+            v1 = !memcmp(&t->step[0], &s0, sizeof s0);
+            check(n == 0u && !stl_lit(12) && !ui.ask && !strcmp(ui.msg, "PADS CLEARED. UNDO: SAVE -") && v1,
+                  "STUTTER lane: hold SEQ + OCT-: every move cleared at once, PADS CLEARED. UNDO: SAVE - (the voice's steps untouched)");
+            tap(B_OCTDN); frames(2);
+            check(!strcmp(ui.msg, "NO PADS IN THE LANE"), "STUTTER lane: SEQ + OCT- again: NO PADS IN THE LANE (as KNOB 3)");
+            release(B_SEQ); frames(3);
+            check(ly_lock == LY_PLAY && ui.layer == LY_PLAY && stl_shown(), "STUTTER lane: SEQ let go after OCT-: not kept open, the lane stays");
+            press(B_SAVE); tap(B_OCTDN); frame();
+            check(!strcmp(ui.msg, "PADS BACK"), "... SAVE + OCT-: PADS BACK");
+            release(B_SAVE); frames(2);
+            check(pev_count() == nb && !memcmp(lane0, &stl, sizeof stl), "... the lane exactly as it was");
+            if (!is_drum(t)) steps_clear(t);
         }
         memset(&stl, 0, sizeof stl); stl.len = 16; stl.act = 1;
         stl_view = 0;
@@ -3975,13 +4045,13 @@ int main(int argc, char **argv)
             uint32_t n = 0, p;
             go_home(); ui.force = 1; frame(); n++;
             track_select(TRK_DRUM); frames(2); ui.force = 1; frame(); n++; track_select(0); frames(2);
-            for (p = 0; p < PF_NPAD; p++) { perf.last = (uint8_t)p; press(B_FX); frames(F_SHOW); ui.force = 1; frame(); release(B_FX); frames(2); n++; }
+            for (p = 0; p < PF_NPAD; p++) { perf.last = (uint8_t)p; press(B_FX); frames(F_SHOW); ui.force = 1; frame(); let_go(B_FX); frames(2); n++; }
             {
                 static const uint32_t LB[6] = {B_EDIT, B_ARP, B_SEQ, B_SCL, B_GLO, B_SAVE};
                 uint32_t q, tr;
                 for (tr = 0; tr < NTRK; tr += 3u) {
                     track_select(tr); frames(2);
-                    for (q = 0; q < 6u; q++) { press(LB[q]); frames(F_SHOW); ui.force = 1; frame(); release(LB[q]); frames(2); n++; }
+                    for (q = 0; q < 6u; q++) { press(LB[q]); frames(F_SHOW); ui.force = 1; frame(); let_go(LB[q]); frames(2); n++; }
                 }
                 track_select(0); frames(2);
             }
@@ -4018,7 +4088,7 @@ int main(int argc, char **argv)
                 bad += px_count(dx, PF_Y + dy, ex + ew - dx, PF_BK_H, TE_COL[TRK_DRUM]) < 48u;
                 bad += px_count(ex + ew, PF_Y + dy, 240 - ex - ew, PF_BK_H, TE_COL[TRK_DRUM]);
             }
-            release(B_FX); frames(2);
+            let_go(B_FX); frames(2);
             check(bad == 0u, "colour rule: PERFORM: a voice colour only on that voice's mute chip (V1 V2 V3, the drum mutes teal)");
             song.sel = TRK_DRUM; studio_open(SC_DRUM); frames(2); stl_open(); ui.force = 1; frame();
             for (v = 0, bad = 0; v < NTRK; v++) bad += px_count(0, 0, 240, OP_BAR_Y, TE_COL[v]);
@@ -4210,7 +4280,7 @@ int main(int argc, char **argv)
         go_home(); frames(16); press(B_SEQ); frames(F_SHOW); ui.force = 1; frame();
         check(px_count(2, OP_KNOB_Y, 58, 18, TE_COL[0]) > 10u && px_count(62, OP_KNOB_Y, 58, 18, TE_COL[0]) > 10u,
               "SEQ held (wave 10): KNOB 1 RATE, KNOB 2 SHIFT (it was EDIT held's)");
-        release(B_SEQ); frames(16);
+        let_go(B_SEQ); frames(16);
         /* HOME: the screensaver's way written on it: a ">" after the FLOW band */
         go_home(); ui.force = 1; frame();
         check(px_count(HB_X + HB_W, OP_BODY_Y, 12, 16, TE_G3) > 6u, "HOME: a \">\" after the FLOW band (SELECT right: the screensaver)");
@@ -4258,7 +4328,7 @@ int main(int argc, char **argv)
                     uint32_t c0, sig0, seen = 0;
                     tap(BTNS[b]); frames(1);
                     c0 = nav_cat(&k2, &n2);
-                    sig0 = ui.page * 131u + syn_pg * 7u + drum_pg * 977u + dpg_half() * 31u + syn_half[0] * 5u + ui.menu_sel * 3u;
+                    sig0 = ui.page * 131u + syn_pg * 7u + drum_pg * 977u + dpg_half() * 31u + syn_half[0] * 5u + 0u;
                     for (step = 1; step <= n2; step++) {
                         uint32_t k3, n3;
                         tap(B_SCL); frames(1);
@@ -4266,7 +4336,7 @@ int main(int argc, char **argv)
                         seen |= 1u << k3;
                     }
                     okp &= seen == (1u << n2) - 1u &&
-                           sig0 == ui.page * 131u + syn_pg * 7u + drum_pg * 977u + dpg_half() * 31u + syn_half[0] * 5u + ui.menu_sel * 3u;
+                           sig0 == ui.page * 131u + syn_pg * 7u + drum_pg * 977u + dpg_half() * 31u + syn_half[0] * 5u + 0u;
                     if (!okp) { printf("ui:   SEL: %s %s, %s\n", v ? "drums" : "synth", BN[b], CT_NAME[c0] ? CT_NAME[c0] : "?"); break; }
                 }
                 if (ui.menu) { ui.menu = 0; go_home(); frames(2); }
@@ -4319,13 +4389,13 @@ int main(int argc, char **argv)
                             const page_t *pg;
                             uint32_t id, kind = sel_target(&pg, &id), ln = drum_lane, ty = vtype_of(TSEL), ps = stl_sel();
                             uint32_t where = ui.page * 131u + ui.home * 3u + syn_tab * 7u + syn_pg * 11u + drum_pg * 977u +
-                                             dpg_half() * 31u + syn_half[0] * 5u + ui.menu * 17u + ui.menu_sel * 3u + vis_on * 19u +
+                                             dpg_half() * 31u + syn_half[0] * 5u + ui.menu * 17u + 0u + vis_on * 19u +
                                              vis_style * 23u + (uint32_t)on_drum_page() * 29u;
                             int16_t bpm = song.g[G_BPM];
                             memcpy(tk, trk, sizeof tk); memcpy(gk, song.g, sizeof gk);
                             encs[panel.enc[EN_SELECT]] = 1; frames(2);
                             okn &= where == ui.page * 131u + ui.home * 3u + syn_tab * 7u + syn_pg * 11u + drum_pg * 977u +
-                                            dpg_half() * 31u + syn_half[0] * 5u + ui.menu * 17u + ui.menu_sel * 3u + vis_on * 19u +
+                                            dpg_half() * 31u + syn_half[0] * 5u + ui.menu * 17u + 0u + vis_on * 19u +
                                             vis_style * 23u + (uint32_t)on_drum_page() * 29u && song.g[G_BPM] == bpm;
                             if (kind == SK_NONE) {
                                 uint32_t q, same = !memcmp(gk, song.g, sizeof gk);
@@ -4368,7 +4438,8 @@ int main(int argc, char **argv)
             check(sel_chip(cv, &cr, &cc) && cc == TE_COL[0] && px_count(50, 0, 90, 20, TE_DIM[0]) > 100u,
                   "SELECT's chip on FILT: the filter's TYPE in the header's title place, on the voice's dark shade");
             encs[panel.enc[EN_SELECT]] = 1; frame(); ui.force = 1; frame(); ppm("sel-chip-hot");
-            check(px_count(50, 0, 90, 20, TE_COL[0]) > 300u, "SELECT turned: the chip filled in the voice's colour a moment (as a touched dial)");
+            check(lst_on() && (lst_k & 7u) == LK_SEL && sel_t && px_count(0, 106 - 24, 240, 48, TE_COL[0]) > 300u,
+                  "SELECT turned: the big list of its types in the voice's colour (28 Nov 2026; the chip under it filled a moment)");
             encs[panel.enc[EN_SELECT]] = -1; frames(50);
             tap(B_ENV); frames(2);
             check(!sel_chip(cv, &cr, &cc) && px_count(50, 0, 90, 20, TE_DIM[0]) == 0u, "ENV (no type): no chip, the sound's name");
@@ -4503,7 +4574,7 @@ int main(int argc, char **argv)
             press(B_GLO); frames(F_SHOW); ui.force = 1; frame();
             for (q = 0; q < NPART; q++) bad += px_count(0, OP_BODY_Y + 96, 240, 36, TE_COL[q]);
             bad += px_count(0, 0, 240, 240, TE_RED);
-            release(B_GLO); frames(2);
+            let_go(B_GLO); frames(2);
             check(dial_over == over0, "PATTERN (synth GRID, drum screen): no value past its column");
             check(!bad, "colour rule: the drum PATTERN page and the drum mixer keys hold no melodic voice's colour, no red");
             track_select(0); go_home(); frames(2);
@@ -4714,6 +4785,7 @@ int main(int argc, char **argv)
                 for (v2 = 0; v2 < 2u; v2++) {
                     uint32_t ty = v2 ? 94u : SG_BODY_Y + 22u, o;   /* (the tiles' top: the drum screen's band, the GRID's body) */
                     if (v2) { track_select(TRK_DRUM); frames(2); nav_go(CT_PATTS, 0); frames(2); }
+                    while (ui.ov_t) frame();                      /* (28 Nov 2026: a pattern loaded says so full screen for 1.2 s) */
                     live_sec = 0; live_req = 1; ui.force = 1; frame();
                     ppm(v2 ? "u4-drum-ad" : "u4-synth-ad");
                     ok4 &= px_count(1, ty, 58, 3, C_WHITE) > 150u;                    /* A: PLAYING, a white bar */
@@ -4857,6 +4929,7 @@ int main(int argc, char **argv)
             key(key_of_white(1)); frames(90);
             check(sec_stores == st + 1u, "w10: SAVE held + key 2: B (used) stored once the ring filled, SAVE kept held");
             release(B_SAVE); frames(2);
+            check(ly_lock == LY_PLAY && ui.layer == LY_PLAY, "w10: ... SAVE let go after the confirm's ring (1.3 s held): nothing kept open");
             press(B_SAVE); frames(F_SHOW); key(key_of_white(2)); release(B_SAVE); frames(2);
             check(sec_stores == st + 2u, "w10: SAVE held + key 3: an empty C stored at once");
         }
@@ -5127,7 +5200,7 @@ int main(int argc, char **argv)
                 }
             check(!col && px_count(1, BK_Y, 58, 32, TE_COL[0]) > 20u && px_count(181, BK_Y, 58, 32, TE_COL[3]) > 20u,
                   "w13: colour rule: the mixer's strip: each voice's colour only in its own cell (V1 purple .. DRUM teal)");
-            release(B_GLO); frames(4);
+            let_go(B_GLO); frames(4);
             track_select(0); go_home(); frames(2);
         }
         /* -- the sound: FX MIX at 0 is the dry mix exactly; ENV LENGTH and MOD DEPTH back at 0: as stored -- */
@@ -5352,13 +5425,13 @@ int main(int argc, char **argv)
         }
         /* where there is no map: HOME, the GRID, the drums: wave 10's pair layer as it was */
         go_home(); frames(4);
-        press(B_LFO); frames(SHOW_MS / 16u + 4u);
+        press(B_LFO); frames(HOLD_MS / 16u + 4u);
         check(!map_lyr && ui.layer == LY_LFO, "w11: hold LFO on HOME: the MASTER pair layer (wave 10), no map");
-        release(B_LFO); frames(4);
+        let_go(B_LFO); frames(4);
         {   /* (wave 12, Ben 13:35: "Hold LFO maps on drums too") a drum sound page: LFO held maps onto the slot's knobs */
             uint32_t kd, okc = 1;
             song.sel = TRK_DRUM; kit_set(DRUM_DEFAULT_KIT); drum_lane = 2; drum_screen_open(); dpg_go(3, 0); frames(4);   /* AMP 1/2 */
-            press(B_LFO); frames(SHOW_MS / 16u + 4u);
+            press(B_LFO); frames(HOLD_MS / 16u + 4u);
             check(map_lyr == LY_LFO && map_vis && ui.layer != LY_LFO, "w12: hold LFO on a drum sound page (AMP): MAP, the page stays");
             encs[panel.enc[EN_K2]] = 20; frame();       /* DECAY: +20 */
             check(pkit.s[2].lfo.dst == dl_of(DM_SYN, DSP_S0 + DS_DECAY) && pkit.s[2].lfo.dep == 20,
@@ -5381,7 +5454,7 @@ int main(int argc, char **argv)
             tap(B_OCTDN); frames(2);
             check(pkit.s[2].lfo.dep == 0, "w12: OCT- while held: the mapping off");
             release(B_LFO); frames(4);
-            press(B_ENV); frames(SHOW_MS / 16u + 4u);
+            press(B_ENV); frames(HOLD_MS / 16u + 4u);
             check(!map_lyr && ui.layer == LY_ENV, "w12: hold ENV on the drums: MASTER's pair only (no envelope to map)");
             release(B_ENV); frames(4);
             kit_set(DRUM_DEFAULT_KIT);
@@ -5492,7 +5565,7 @@ int main(int argc, char **argv)
                     if (o != v && (o < NPART ? 1 : 0))
                         bad += px_count(0, 0, 240, OP_BAR_Y, TE_COL[o]) != 0u;
                 bad += px_count(0, 0, 240, OP_BAR_Y, TE_RED) != 0u;
-                release(B_LFO); frames(4);
+                let_go(B_LFO); frames(4);
                 ui.force = 1; frame();
                 for (o = 0; o < NPART; o++)             /* (the marks: the voice's own colour only) */
                     if (o != v)
@@ -5560,11 +5633,11 @@ int main(int argc, char **argv)
                 if (bk_drawn_f + 2u >= ui.frame) { n++; if (live_ != bk_drawn) { printf("  %s: lights %03x strip %03x\n", what, live_, bk_drawn); bad++; } } \
                 else if (live_) { printf("  %s: black keys lit, no strip\n", what); bad++; } } while (0)
             go_home(); frames(2); BKCHK("HOME, nothing held");
-            press(B_SEQ); frames(F_SHOW); BKCHK("SEQ held"); release(B_SEQ); frames(3);
-            press(B_GLO); frames(F_SHOW); BKCHK("GLO held (voice 1)"); release(B_GLO); frames(3);
-            press(B_FX); frames(F_SHOW); BKCHK("PERFORM"); release(B_FX); frames(3);
+            press(B_SEQ); frames(F_SHOW); BKCHK("SEQ held"); let_go(B_SEQ); frames(3);
+            press(B_GLO); frames(F_SHOW); BKCHK("GLO held (voice 1)"); let_go(B_GLO); frames(3);
+            press(B_FX); frames(F_SHOW); BKCHK("PERFORM"); let_go(B_FX); frames(3);
             song.sel = TRK_DRUM; go_home(); frames(2);
-            press(B_GLO); frames(F_SHOW); BKCHK("GLO held (drums)"); release(B_GLO); frames(3);
+            press(B_GLO); frames(F_SHOW); BKCHK("GLO held (drums)"); let_go(B_GLO); frames(3);
             fm1_in.notes |= 1u << PUNCH_BLACK[2]; BKCHK("the drums, a black key pressed (no job)");
             printf("  lv %u keys %u lk %u\n", led_lv[14 + PUNCH_BLACK[2]], drum_keys, lights_keys); fm1_in.notes = 0; frames(2);
             drum_screen_open(); frames(3); fm1_in.notes |= 1u << PUNCH_BLACK[2]; BKCHK("the drum screen, a black key pressed"); fm1_in.notes = 0; frames(2);
@@ -5610,7 +5683,7 @@ int main(int argc, char **argv)
             for (c = 14, ok = 1; c <= 40u; c++)
                 ok &= (led_lv[c] == LL_LIT) == (uint32_t)combo_live(led_ctx, c) || (led_lv[c] != LL_OFF) == 0;
             check(ok && led_ctx == HC_LY0 + LY_SEQ, "w11: SHOW: a hold wins, its hints and nothing else");
-            release(B_SEQ); frames(3);
+            let_go(B_SEQ); frames(3);
             transport_req = 2; frames(4);
         }
         {
@@ -5671,34 +5744,40 @@ int main(int argc, char **argv)
         s606 = pkit.s[2];
         encs[panel.enc[EN_PRESET]] = 1; frame();
         slot_name(&pkit.s[2], nm, sizeof nm);
-        check(str_eq(nm, "80S SNARE") && str_eq(brw_l1, "SOUND 80S SNARE") && brw_t && !ui.ask,
-              "w12: drum screen, PRESETS +1: the SNARE slot takes the next snare at once (SOUND 80S SNARE), nothing asked");
-        check(str_eq(brw_l2, "SNARE 9/41"), "w12: the readout says the group and the place in it (SNARE 9/41)");
+        check(str_eq(nm, "80S SNARE") && lst_is(LK_BRW, "80S SNARE") && !ui.ask,
+              "w12: drum screen, PRESETS +1: the SNARE slot takes the next snare at once (the big list: 80S SNARE), nothing asked");
+        {
+            char ft[32];
+            lst_foot_now(ft);
+            check(str_eq(ft, "SNARE 9 / 41"), "w12: the list's foot says the group and the place in it (SNARE 9 / 41)");
+        }
         ui.force = 1; frame(); ppm("w12-drum-sound-browse");
-        {   /* (review 26 Nov, O2, Ben's picker "Six-row list on drums too") PRESETS turning on the drum screen: the slot's
-             * sounds as six rows over the body, as a synth's PRESETS list; the one taken fourth, teal, a white dot; same kind
-             * first (the snares round it); the dials stay (no readout saying it again) */
-            uint32_t r, oth = 0, o;
+        {   /* (28 Nov 2026, Ben's picker "Big list that stays"; it replaces review O2's six-row list) PRESETS turning on the
+             * drum screen: the whole screen, the sound taken large and teal in the middle, two above and two below in grey, same
+             * kind first (the snares round it); no voice's colour (the header, the dials: under it) */
+            uint32_t r, oth = 0, o, mx = 0;
             char nb[28];
-            px = px_count(54, SG_BODY_Y + 4u + 3u * 17u, 180, 16, TE_DRUM);
-            ok = px > 100u && px_count(4, SG_BODY_Y + 4u + 3u * 17u + 6u, 3, 3, C_WHITE) == 9u;
-            for (r = 0; r < 6u; r++)
-                if (r != 3u) oth += px_count(0, SG_BODY_Y + 4u + r * 17u, 240, 16, TE_DRUM);
-            for (o = 0; o < NPART; o++) oth += px_count(0, 0, 240, OP_BAR_Y, TE_COL[o]);
-            ok &= !oth && px_count(0, SG_BODY_Y + 106u, 240, 3, C_GRAY) == 0u;   /* (six rows: nothing of a seventh) */
-            for (r = 0; r < 6u; r++) {                   /* (each row a snare: same kind first) */
-                snd_name_at(2, (brw.pos + r + brw.n - 3u) % brw.n, nb, sizeof nb);
+            px = px_count(0, 106 - 24, 240, 48, TE_DRUM);
+            ok = px > 600u && px_count(0, 0, 240, 70, TE_G4) + px_count(0, 0, 240, 70, TE_G3) > 100u &&
+                 px_count(0, 140, 240, 70, TE_G4) + px_count(0, 140, 240, 70, TE_G3) > 100u;
+            for (o = 0; o < NPART; o++) oth += px_count(0, 0, 240, 240, TE_COL[o]);
+            ok &= !oth && px_count(0, 0, 240, 70, TE_DRUM) == 0u && px_count(0, 140, 240, 100, TE_DRUM) == 0u;
+            for (r = 0; r < 5u; r++) {                   /* (each row a snare: same kind first) */
+                snd_name_at(2, (brw.pos + r + brw.n - 2u) % brw.n, nb, sizeof nb);
                 ok &= strstr(nb, "SNARE") != 0;
             }
-            ok &= !brw_draw() && px_count(0, SG_KNOB_Y + 4, 240, 34, TE_DRUM) > 100u;   /* (the dials, teal) */
-            check(ok, "O2: drum screen, PRESETS turning: a six-row list over the body (the synth PRESETS list's), the sound taken teal, "
-                      "same kind first; the dials stay");
+            for (r = 0; r < brw.n; r++) {                /* (never cut: every name fits the width at 1x) */
+                snd_name_at(2, r, nb, sizeof nb);
+                mx = str_len(nb) > mx ? str_len(nb) : mx;
+            }
+            check(ok, "drum screen, PRESETS turning: the big list over the whole screen, the sound taken large and teal, two "
+                      "names above and two below in grey, same kind first");
+            check(mx <= 28u, "drum screen's sound list: the longest name fits the screen (never cut)");
         }
-        check(str_len(brw_l1) * 8u + 4u <= 236u, "w12: the readout's name fits the screen (the longest: SOUND HEX GLITCH SNARE 2)");
         encs[panel.enc[EN_PRESET]] = -1; frame();
         check(!memcmp(&pkit.s[2], &s606, sizeof s606) && !kit_changed(), "w12: PRESETS back one: the 606 SNARE again, the kit unchanged");
         encs[panel.enc[EN_PRESET]] = -9; frame();
-        check(str_eq(brw_l1, "SOUND INIT HEX") && sl_mach(2) == DM_HEX && kit_changed(),
+        check(lst_is(LK_BRW, "INIT HEX") && sl_mach(2) == DM_HEX && kit_changed(),
               "w12: back to the list's start: INIT HEX, the HEX machine in the 606's snare slot");
         drum_on(LANE_NOTE[2], 100);
         for (k = 0, ok = 0; k < NDRUM; k++) ok |= drums.v[k].active && drums.lane[k] == 2u && drums.synth[k] == 2u;
@@ -5712,8 +5791,8 @@ int main(int argc, char **argv)
         /* HOME: whole kits; unchanged: at once; changed: it asks */
         go_home(); frames(4);
         encs[panel.enc[EN_PRESET]] = 1; frame();
-        check(pkit.base == kit_src(8) && !ui.ask && str_eq(brw_l1, "KIT 80S") && str_eq(brw_l2, "CLASSIC KITS 4/32"),
-              "w12: HOME, PRESETS +1 over an unchanged kit: the 80S at once, all 16 slots (KIT 80S, CLASSIC KITS 4/32)");
+        check(pkit.base == kit_src(8) && !ui.ask && lst_is(LK_BRW, "80S"),
+              "w12: HOME, PRESETS +1 over an unchanged kit: the 80S at once, all 16 slots (the big list: 80S)");
         ui.force = 1; frame(); ppm("w12-home-kit-browse");
         drum_param_set(DSP_S0 + DS_DECAY, 20); frames(2);
         home_kit_name(nm);
@@ -5862,7 +5941,7 @@ int main(int argc, char **argv)
         check(ui.layer == LY_FX && layer_shown && stl_view, "w14: hold FX on STUT: PERFORM (the lane under it, kept)");
         ui.force = 1; frame(); ppm("w14-stut-hold-fx");
         frames(40); release(B_FX); frames(2);
-        check(ly_lock == LY_FX, "w14: hold FX 0.7 s untouched: PERFORM stays open, as before");
+        check(ly_lock == LY_FX, "w14: hold FX 0.4 s untouched: PERFORM stays open, as before");
         tap(B_FX); frames(2);
         check(ly_lock == LY_PLAY && stl_shown() && cur_cat() == CT_STUT, "w14: FX again lets it go: back on the lane");
         /* ALGORITHM: the four voices only, from every screen, the steps (SEQ) included; never the lane */
@@ -6084,7 +6163,7 @@ int main(int argc, char **argv)
         proj_unsaved = 1; ui.force = 1; frame(); ppm("keep-hold-save-unsaved");
         check(b0 == 0u && px_count(0, LY_TILES_Y + 60, 240, 16, C_WHITE) > 150u,
               "keep: PROJECT: SAVED in grey; NOT SAVED YET in white (work at risk: not to be missed)");
-        release(B_SAVE); frames(3); proj_unsaved = 0;
+        let_go(B_SAVE); frames(3); proj_unsaved = 0;
         go_home(); frames(2); tap(B_SAVE); frames(2);
         bank_has = 0; memset(bank_ops, 0, sizeof bank_ops);
         ui.force = 1; frame(); ppm("keep-project-empty");
@@ -6128,16 +6207,20 @@ int main(int argc, char **argv)
         go_home(); frames(2);
     }
     {   /* (Ben, 26 Nov 2026, first install: "I have to give a short, sharp and decisive press, as opposed to my normal single
-         * press speed") THE TIMES: a press let go before TAP_MS, nothing else touched, is a tap on every labelled button; an
-         * untouched press shows its hold screen only from SHOW_MS; let go then, nothing (no tap, nothing kept open); held past
-         * LONG_MS, untouched, it stays open; a knob turned while held shows the hold screen at once and is no tap */
+         * press speed"; 28 Nov 2026: "the long press screen (visual info) is achieved before the long press button release time
+         * ... Worth checking them all and making sure the timings of things like that marry up") THE TIME, one: a press let go
+         * before HOLD_MS (0.4 s), nothing else touched, is a tap on every labelled button; an untouched press shows its hold
+         * screen at HOLD_MS, not a frame before, and from then it is kept open: let go, it stays (the same button again lets it
+         * go, no tap); a knob, a key or another button used while held shows it at once and makes it momentary: it goes on
+         * release */
         static const uint8_t TB[10] = {B_FX, B_SCL, B_ENV, B_LFO, B_EDIT, B_GLO, B_SAVE, B_ARP, B_SEQ, B_HOME};
         static const uint8_t TL[10] = {LY_FX, LY_PLAY, LY_ENV, LY_LFO, LY_EDIT, LY_GLO, LY_SAVE, LY_ARP, LY_SEQ, LY_PLAY};
-        static const uint16_t TMS[3] = {100, 200, 350};
-        uint32_t b, q, okt = 1, okh = 1, okl = 1, okk = 1;
+        static const uint16_t TMS[3] = {100, 300, 380};
+        uint32_t b, q, okt = 1, okh = 1, okl = 1, okk = 1, okm = 1;
         #define T_SIG() (ui.page * 131u + ui.home * 7u + (uint32_t)on_drum_page() * 3u + cur_cat() * 1009u + vis_on * 5u)
         #define T_HOLD(bt, ms) do { press(bt); frames(((ms) + 15u) / 16u - 1u); release(bt); } while (0)
-        check(TAP_MS == 400u && SHOW_MS == TAP_MS && LONG_MS == 900u, "times: TAP_MS 0.4 s, the hold screen from 0.4 s, kept open from 0.9 s");
+        #define T_SEEN(l) (ui.layer == (l) || (map_lyr == (l) && map_vis))
+        check(HOLD_MS == 400u, "times: one threshold, HOLD_MS 0.4 s (the tap, the hold screen and kept open)");
         for (b = 0; b < 10u; b++) {
             for (q = 0; q < 3u; q++) {
                 uint32_t s0;
@@ -6151,19 +6234,34 @@ int main(int argc, char **argv)
             }
             if (TL[b] == LY_PLAY)
                 continue;                               /* (SEL and HOME: no hold screen; HOME acts on release, SEL on press) */
-            {   /* 500 ms: the hold screen shows, let go: back where it was, no tap, nothing kept open */
-                uint32_t s0, seen;
+            {   /* 450 ms untouched: the hold screen from 400 ms exactly; let go: kept open, no tap; the button again: it goes */
+                uint32_t s0, t0, first = 0, f;
                 su_filt(); frames(20);
                 s0 = T_SIG();
-                press(TB[b]); frames(500u / 16u - 1u);
-                seen = ui.layer == TL[b] || (map_lyr == TL[b] && map_vis);
+                t0 = fm1_ms; press(TB[b]);
+                for (f = 0; f < 450u / 16u && !first; f++) {
+                    uint32_t at = fm1_ms;                /* (the time this frame's input reads) */
+                    frame();
+                    if (T_SEEN(TL[b]))
+                        first = at - t0 + 1u;
+                }
+                frames(450u / 16u - f);
                 release(TB[b]); frames(3);
-                if (!seen || T_SIG() != s0 || ly_lock != LY_PLAY || ui.layer != LY_PLAY) {
+                if (first - 1u < HOLD_MS || first - 1u >= HOLD_MS + 16u) {
                     okh = 0;
-                    printf("  %s held 500 ms: shown %u, moved %u, kept %u\n", B_NAME[TB[b]], seen, T_SIG() != s0, ly_lock != LY_PLAY);
+                    printf("  %s: its hold screen first at %u ms\n", B_NAME[TB[b]], (unsigned)(first - 1u));
+                }
+                if (ly_lock != TL[b] || !T_SEEN(TL[b]) || T_SIG() != s0) {
+                    okl = 0;
+                    printf("  %s held 450 ms, let go: kept %u, moved %u\n", B_NAME[TB[b]], ly_lock == TL[b], T_SIG() != s0);
+                }
+                tap(TB[b]); frames(3);
+                if (ly_lock != LY_PLAY || ui.layer != LY_PLAY || map_vis || T_SIG() != s0) {
+                    okl = 0;
+                    printf("  %s kept open, tapped again: lock %u, moved %u\n", B_NAME[TB[b]], ly_lock != LY_PLAY, T_SIG() != s0);
                 }
             }
-            {   /* 1000 ms untouched: kept open (the same button again lets it go) */
+            {   /* 1000 ms untouched: kept open too */
                 su_filt(); frames(20);
                 T_HOLD(TB[b], 1000u); frames(3);
                 if (ly_lock != TL[b]) {
@@ -6173,24 +6271,59 @@ int main(int argc, char **argv)
                 tap(TB[b]); frames(3);
                 okl &= ly_lock == LY_PLAY;
             }
-            {   /* a knob at 100 ms: the hold screen at once, no tap */
+            {   /* a knob at 100 ms: the hold screen at once, no tap; let go: it goes */
                 uint32_t s0, seen;
                 su_filt(); frames(20);
                 s0 = T_SIG();
                 press(TB[b]); frames(5);
                 encs[panel.enc[EN_K1]] = 1; frame();
-                seen = ui.layer == TL[b] || (map_lyr == TL[b] && map_vis);
+                seen = T_SEEN(TL[b]);
                 release(TB[b]); frames(30);
                 if (!seen || T_SIG() != s0 || ly_lock != LY_PLAY) {
                     okk = 0;
                     printf("  %s + KNOB 1 at 100 ms: shown %u, moved %u\n", B_NAME[TB[b]], seen, T_SIG() != s0);
                 }
             }
+            {   /* held 450 ms with a knob turned after the screen showed (at 420 ms), or a key played: momentary, it goes */
+                uint32_t s0, v;
+                for (v = 0; v < 2u; v++) {
+                    su_filt(); frames(20);
+                    s0 = T_SIG();
+                    press(TB[b]); frames(420u / 16u);
+                    if (v)
+                        key(key_of_white(15));
+                    else {
+                        encs[panel.enc[EN_K1]] = 1; frame();
+                    }
+                    frames(2);
+                    release(TB[b]); frames(30);
+                    if (ly_lock != LY_PLAY || ui.layer != LY_PLAY || T_SIG() != s0) {
+                        okm = 0;
+                        printf("  %s held 450 ms + %s: kept %u, moved %u\n", B_NAME[TB[b]], v ? "a key" : "KNOB 1",
+                               ly_lock != LY_PLAY, T_SIG() != s0);
+                        ly_lock = LY_PLAY;
+                    }
+                    drum_mute = 0;                      /* (GLO + the key: a drum sound muted) */
+                }
+            }
         }
-        check(okt, "times: every labelled button (FX SEL ENV LFO EDIT GLO SAVE ARP SEQ HOME) pressed 100, 200, 350 ms untouched: a tap");
-        check(okh, "times: a layer button held 500 ms: its hold screen (or MAP) shows; let go: back, no tap, nothing kept open");
-        check(okl, "times: a layer button held 1000 ms untouched: kept open; the button again lets it go");
-        check(okk, "times: a layer button + KNOB 1 at 100 ms: the hold screen at once; let go: no tap");
+        check(okt, "times: every labelled button (FX SEL ENV LFO EDIT GLO SAVE ARP SEQ HOME) pressed 100, 300, 380 ms untouched: a tap");
+        check(okh, "times: a layer button held untouched: its hold screen (or MAP) first shows at 0.4 s, not a frame before");
+        check(okl, "times: a layer button held 450 or 1000 ms untouched, let go: kept open, no tap; the button again lets it go");
+        check(okk, "times: a layer button + KNOB 1 at 100 ms: the hold screen at once; let go: no tap, it goes");
+        check(okm, "times: a layer button held 450 ms with KNOB 1 or a key used: momentary, it goes on release, no tap");
+        {   /* SAVE held past 0.4 s to undo (SAVE + OCT-): the undo is a use, SAVE is not kept open; SEQ + OCT- the same */
+            track_t *t = &trk[0];
+            uint32_t ok;
+            su_filt(); frames(20);
+            t->step[2].n = 1; t->step[2].note[0] = 60; t->step[2].time = ST_NOTE; t->step[2].vel = 100;
+            press(B_SEQ); frames(F_SHOW + 2u); tap(B_OCTDN); frames(2); release(B_SEQ); frames(3);
+            ok = !step_on(&t->step[2]) && ly_lock == LY_PLAY && ui.layer == LY_PLAY;
+            press(B_SAVE); frames(F_SHOW + 2u); tap(B_OCTDN); frames(2); release(B_SAVE); frames(3);
+            check(ok && step_on(&t->step[2]) && ly_lock == LY_PLAY && ui.layer == LY_PLAY,
+                  "times: SEQ + OCT- then SAVE + OCT- (each held past 0.4 s): cleared, undone, neither kept open");
+            steps_clear(t);
+        }
         {   /* a press of 300 ms: the hold screen never flashes (SEQ, FX) */
             uint32_t f, flash = 0;
             su_filt(); frames(20);
@@ -6205,9 +6338,11 @@ int main(int argc, char **argv)
             press(B_SEQ); for (f = 0; f < 11u; f++) { frame(); hint |= led_ctx == HC_LY0 + LY_SEQ; } release(B_SEQ); frames(3);
             su_filt(); frames(20);
             press(B_SEQ); frames(500u / 16u); later = led_ctx == HC_LY0 + LY_SEQ; release(B_SEQ); frames(3);
+            tap(B_SEQ); frames(3);                       /* (kept open: let it go) */
             check(!hint && later, "times: SEQ tapped (200 ms): no hint lights flash; held 500 ms: its hints light");
         }
         #undef T_SIG
+        #undef T_SEEN
         #undef T_HOLD
         go_home(); frames(4);
     }
@@ -6224,7 +6359,7 @@ int main(int argc, char **argv)
         check(ok && !vis_shown() && ui.page == pg && !ui.home, "HOME run: FILT, HOME twice: the screensaver; HOME again: back on FILT");
         /* Ben's case: PERFORM kept open on HOME, HOME twice: the screensaver; HOME: PERFORM kept open again, the keys pads */
         su_home(); frames(20);
-        press(B_FX); frames(F_LONG); release(B_FX); frames(3);
+        press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
         ok = ly_lock == LY_FX;
         tap(B_HOME); frames(3); tap(B_HOME); frames(3);
         ok &= vis_shown() != 0;
@@ -6236,7 +6371,7 @@ int main(int argc, char **argv)
         tap(B_FX); frames(3);
         /* PERFORM kept open over FILT: HOME (lets it go), HOME (HOME), HOME (screensaver), HOME: FILT and PERFORM again */
         su_filt(); frames(20); pg = ui.page;
-        press(B_FX); frames(F_LONG); release(B_FX); frames(3);
+        press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
         tap(B_HOME); frames(3); tap(B_HOME); frames(3); tap(B_HOME); frames(3);
         ok = vis_shown() != 0;
         tap(B_HOME); frames(3);
@@ -6282,7 +6417,7 @@ int main(int argc, char **argv)
         check(ok, "PRESETS: a voice lists only the PLAITS sounds its arena plays (device: voices 1, 2 without 6-OP, STRING, SPEECH, PARTICLE)");
     }
     {   /* (Ben, 26 Nov 2026, 19:40, picker "Only after 0.4 s held") a tap on a step key (adds or removes a step) changes that key's
-         * light only, in every DISCO; the other steps' hints light once the step is held SHOW_MS, or at once with a knob turned */
+         * light only, in every DISCO; the other steps' hints light once the step is held HOLD_MS, or at once with a knob turned */
         static void (*const SU[2])(void) = {su_grid, su_dscreen};
         static const char *const NM[2] = {"GRID", "drum screen"};
         uint32_t v, d, c, f, k = key_of_white(1), ok, okh, okk, chg;
@@ -6305,8 +6440,8 @@ int main(int argc, char **argv)
                     ok &= c == 14u + k || led_lv[c] == before[c];
                 chg += led_lv[14u + k] != before[14u + k];  /* (the step set: its key lit) */
                 fm1_in.notes |= 1u << k; frames(2); fm1_in.notes &= ~(1u << k); frames(2);   /* (and cleared again) */
-                fm1_in.notes |= 1u << k;                    /* held: no hints until SHOW_MS, then the hints */
-                for (f = 0; f < SHOW_MS / 16u - 2u; f++)
+                fm1_in.notes |= 1u << k;                    /* held: no hints until HOLD_MS, then the hints */
+                for (f = 0; f < HOLD_MS / 16u - 2u; f++)
                     frame(), okh &= led_ctx != HC_STEP;
                 frames(4);
                 okh &= led_ctx == HC_STEP;
@@ -6324,7 +6459,7 @@ int main(int argc, char **argv)
             }
             snprintf(what, sizeof what, "0.4 s: %s, a step key tapped: that key's light alone changes (QUIET, NORMAL, SHOW)", NM[v]);
             check(ok && chg == DISCO_N, what);
-            snprintf(what, sizeof what, "0.4 s: %s, a step key held: the other steps' hints from SHOW_MS, not before", NM[v]);
+            snprintf(what, sizeof what, "0.4 s: %s, a step key held: the other steps' hints from HOLD_MS, not before", NM[v]);
             check(okh, what);
             snprintf(what, sizeof what, "0.4 s: %s, a step key held and a knob turned: the hints at once", NM[v]);
             check(okk, what);
@@ -6471,7 +6606,7 @@ int main(int argc, char **argv)
                 if (T[i].kind == 0) { encs[panel.enc[T[i].id]] = 3; frame(); wt = !vis_on; frames(3); }
                 else if (T[i].kind == 2) { master_in(pot += 60); frame(); wt = !vis_on; frames(3); }
                 else if (T[i].kind == 1) { press(T[i].id); wt = !vis_on; frames(2); release(T[i].id); frames(3); }
-                else { press(T[i].id); wt = !vis_on; frames(F_LONG); release(T[i].id); frames(3); }
+                else { press(T[i].id); wt = !vis_on; frames(F_SHOW); release(T[i].id); frames(3); }
                 st_hash();
                 okw &= wt && !vis_on;
                 if (!(st_part[0] == h0 && st_part[1] == h1 && ui.layer == LY_PLAY && ly_lock == LY_PLAY && ui.page == pg &&
@@ -6505,7 +6640,7 @@ int main(int argc, char **argv)
         encs[panel.enc[EN_K1]] = 1; frames(4); disco = DISCO_NORMAL; frames(2);
         /* pads live under it, the screen the picture only; the keys' mode, the page and a layer kept open as they were after */
         su_home(); frames(4);
-        press(B_FX); frames(F_LONG); release(B_FX); frames(3);
+        press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
         frames(F_IDLE);
         ok = SV_ON() && ly_lock == LY_FX;
         fm1_in.notes = 1u << 4; frames(3);
@@ -6520,7 +6655,7 @@ int main(int argc, char **argv)
         tap(B_FX); frames(3);
         /* HOME's: PERFORM kept open, HOME twice: the picture, the pads live under it */
         su_home(); frames(4);
-        press(B_FX); frames(F_LONG); release(B_FX); frames(3);
+        press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
         tap(B_HOME); frames(3); tap(B_HOME); frames(3);
         ok = vis_shown() && !(vis_on & VIS_AUTO) && ly_lock == LY_FX;
         fm1_in.notes = 1u << 4; frames(3);
@@ -6581,7 +6716,7 @@ int main(int argc, char **argv)
             GUARD("recording", (transport_req = 1, frames(3), tap(B_REC)), (tap(B_REC), transport_req = 2, song.rec = 0));
             GUARD("a button held (OCT-)", (fm1_in.buttons |= BT(B_OCTDN), edges_btn |= BT(B_OCTDN)), fm1_in.buttons &= ~BT(B_OCTDN));
             GUARD("hold to map (LFO held)", (fm1_in.buttons |= BT(B_LFO), edges_btn |= BT(B_LFO)), fm1_in.buttons &= ~BT(B_LFO));
-            GUARD("EDIT kept open", (press(B_EDIT), frames(F_LONG), release(B_EDIT)), tap(B_EDIT));
+            GUARD("EDIT kept open", (press(B_EDIT), frames(F_SHOW), release(B_EDIT)), tap(B_EDIT));
             GUARD("SAVER OFF", ui.saver_off = 1, ui.saver_off = 0);
             GUARD("STEP REC", (tap(B_SEQ), frames(3), sr_set(1)), sr_set(0));
             check(okg, "saver: never over a question, REC armed or recording, STEP REC, a button held, hold to map, EDIT kept open; OFF: never");
