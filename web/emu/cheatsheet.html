@@ -173,7 +173,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
     <tr><td>LFO</td><td><b>modulation</b> · LFO 1 (SEL: sync page) · LFO 2 · MATRIX (drums: LFO) · hold on a synth sound page: MAP (turn a knob) · PRESETS: MOD DEPTH · SELECT: the WAVE</td></tr>
     <tr><td>FX</td><td><b>effects</b> · INS (SEL: FX 1 2 3) · SENDS · SLICER | MIX · STUT, the STUTTER lane (white). Drums, the same order: INS (the kit's) · SENDS (the selected sound's: DELAY REVERB KIT FX) · SLICER (the kit's) | MIX · STUT · hold (only): PERFORM, OCT+ latch, OCT- latches off · PRESETS: FX MIX · SELECT: insert TYPE, SLICER mode; on STUT the pad</td></tr>
     <tr><td>SEQ</td><td><b>rhythm</b> · the steps on TRIG (SEL: TRIG 2/2) · PATTERN (GATE DIV SWING STEPS; SEL: SHIFT) · A-D (the patterns, four tiles) · hold: white keys ROLL (drums RETRIG), F#3-C#4 play A-D, D#4 fill bar, PLAY fill (OCT+ latches), K1 RATE K2 SHIFT K3 GATE (synth) K4 STEPS (whole bars, nothing deleted), OCT- clear the voice's steps (at once), OCT+ double · PRESETS: SWING</td></tr>
-    <tr><td>ARP</td><td><b>notes</b> · ARP: MODE (UP DN UPDN RND, ORD as pressed) RATE RANGE (+0 to +3 octaves) GATE (SEL: ARP 2); a recorded arp writes one note a step · KEY: ROOT SCALE QUANT CHORD (SEL: KEY 2). Drums: CHROMATIC (again: off) · hold: OCT- / OCT+ the pattern a semitone · PRESETS: TRANSP</td></tr>
+    <tr><td>ARP</td><td><b>notes</b> · ARP: MODE (UP DN UPDN RND, ORD as pressed) RATE RANGE (+0 to +3 octaves) GATE (SEL: ARP 2); a recorded arp writes one note a step · KEY: ROOT SCALE QUANT CHORD (SEL: KEY 2, PROG, FOLLOW). Drums: CHROMATIC (again: off) · hold: OCT- / OCT+ the pattern a semitone · PRESETS: TRANSP</td></tr>
     <tr><td>SEL</td><td>PAGE: the next page of the category shown (round). Held: nothing</td></tr>
     <tr><td>GLO</td><td><b>global</b> · GLOBAL (K1 BPM) · SYSTEM (SYNC, USB, CPU) · MIDI (SEL: MIDI 2 with OUT / IN, MIDI 3 with LEARN and CLEAR) · DEVICE (SCREEN, LIGHTS, AUDIO, TOOLS) · hold: the mixer · PRESETS: TEMPO</td></tr>
     <tr><td>SAVE</td><td><b>keep, confirm</b> · PROJECT (this project and the spare: COPY, SWITCH, NEW) · PRESETS · USER · KITS (your drum kits) · PATTERNS (store A-D) · TOOLS (drums: PROJECT, KITS, PATTERNS, TOOLS) · hold: keys 1-4 store A-D, OCT- undo, OCT+ redo; a question showing: the ring</td></tr>
@@ -189,7 +189,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
 <section class="sl">
   <h2>Getting around</h2>
   <table>
-    <tr><td>ALGORITHM</td><td>Voice: 1, 2, 3, DRUM, on every screen, nothing more (the STUTTER lane: FX's STUT)</td></tr>
+    <tr><td>ALGORITHM</td><td>Voice: 1, 2, 3, DRUM, on every screen; on HOME then FX (the whole mix's knobs; tap FX there: the FX step sequencer)</td></tr>
     <tr><td>PRESETS</td><td>The voice's sounds. Drums: on the drum screen the selected slot's SOUND; on HOME the whole KIT (at once; over a kit you changed SAVE + OCT- brings it back). A button held: its pair (FX MIX, SWING, TRANSP, LEVEL, ENV LENGTH, MOD DEPTH, TEMPO), named in the header's chip, from where it is: nothing jumps</td></tr>
     <tr><td>OCT- / OCT+</td><td>Tap: the screen's minus / plus (steps page, pattern, step, sound, preset, or the knob last touched one fine step). Twice within 0.3 s: octave -3 to +3 (both: 0). On a load page (PRESETS, USER, kits) a single tap waits 0.3 s</td></tr>
     <tr><td>- + legend</td><td>At the tab row's right: [-] WORD [+], what a tap does. None: a tap does nothing there</td></tr>
@@ -197,7 +197,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
     <tr><td>SAVE + OCT-</td><td>Undo (one step: the last thing done; it says VOICE 1 BACK, KIT BACK). SAVE + OCT+: redo. What undo takes back never asks: it happens at once and the bar says how, e.g. VOICE 1 CLEARED. UNDO: SAVE -</td></tr>
     <tr><td>keep open</td><td>One hold time, 0.4 s: hold any layer button until its screen shows, untouched, let go: it stays (LOCK). Touched anything while holding: it goes on release. The same button or any other lets go</td></tr>
     <tr><td>big words</td><td>What changes or erases your work fills the screen for 1.2 s (VOICE 1 / CLEARED, in its colour; red: gone for good), the way back under it (HOLD SAVE + OCT- TO UNDO). Any button, key, knob or pad takes it away and still does its job. Hints stay small in the bar</td></tr>
-    <tr><td>big list</td><td>A knob that steps through names (PRESETS, SELECT's types, the drum sound, the lane's pad, SAVE &gt; USER, GLO's named settings) shows the whole screen from its first click: the chosen name large in the middle, two above and two below, its place at the bottom (12 / 94). It stays 1.5 s after the last click; another knob, a button, a key or a pad takes it away and does its job</td></tr>
+    <tr><td>big list</td><td>A knob that steps through names (PRESETS, SELECT's types, the drum sound, the lane's pad, SAVE &gt; USER, GLO's named settings) shows the whole screen from its first click: the chosen name large in the middle, two above and two below, its place at the bottom (12 / 94), its group as the heading at the top (JUNO, PLAITS, SNARE, MY KITS, MOD, MELANCHOLY). It stays 1.5 s after the last click; another knob, a button, a key or a pad takes it away and does its job</td></tr>
     <tr><td>confirm</td><td>Only what undo cannot bring back asks (flash: NEW, COPY, SWITCH, storing a pattern, erasing or saving presets and kits, CLEAR MIDI LEARN). HOLD SAVE TO ... in a white bar? Hold SAVE: the screen says what you are doing and what happens to your work (red: erased or replaced for good; white: nothing is lost), then the ring fills. Let go early, tap SAVE or press another button: nothing</td></tr>
     <tr><td>MASTER</td><td>The volume, always (a button held too)</td></tr>
   </table>
@@ -208,9 +208,12 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
   <div class="roles">
     <div class="ca"><b>SYNTH</b><span>The three voices' sounds in their colours, the selected one inverted; M (yellow), S (ice blue), a red dot recording; each voice's 16 steps in view.</span></div>
     <div class="c4"><b>DRUM</b><span>The kit's name (CUSTOM once a slot differs from it), the sounds muted or soloed on the mixer, the selected sound, the 16 steps: its hits teal, other sounds' dim.</span></div>
-    <div class="ca"><b>PERFORM</b><span>STUTTER lane ON / OFF, FX&gt;STUT (where it lives) or the latched pads by name, the lane's steps as spans.</span></div>
+    <div class="ca"><b>PERFORM</b><span>STUTTER lane ON / OFF, FX&gt;STUT (where it lives) or the latched pads by name, the lane's steps as spans. Inverted: the FX place.</span></div>
   </div>
-  <div class="knobs"><div class="c1">CUTOFF<span>K1: the voice filter</span></div><div class="c1">DECAY<span>K2: the moving envelope</span></div><div class="ca">STUT<span>K3: lane on / off</span></div><div class="c1">LEVEL<span>K4: the voice</span></div></div>
+  <p class="note">ALGORITHM on HOME: 1, 2, 3, DR, then FX (fully right; the strip shows it). On a voice, in its colour:</p>
+  <div class="knobs"><div class="c1">CUTOFF<span>K1: the voice filter (DR: the kit's FILTER)</span></div><div class="c1">DECAY<span>K2: note length. Right end SUS (held); left: dies away over DECAY. DR: the sound's decay</span></div><div class="c1">SLICER<span>K3: left OFF, then on at depth 0 to 100</span></div><div class="c1">SPICE<span>K4: 0 to 100</span></div></div>
+  <p class="note">On FX, the whole mix (white). Tap FX there: the FX step sequencer. LEVEL: the mixer (hold GLO) or hold EDIT + PRESETS.</p>
+  <div class="knobs"><div class="ca">LANE<span>K1: FX sequence on / off</span></div><div class="ca">FILTER<span>K2: centre OFF, left LP, right HP</span></div><div class="ca">SPACE<span>K3: delay + reverb throw</span></div><div class="ca">FOLLOW<span>K4: voices 2 and 3 on / off</span></div></div>
   <p class="note">Above the zones: the bar, the FLOW strip (Ben kept it), patterns A B C D (playing filled, next outlined). The header says PATTERN A to D while one plays; a white dot: unsaved. The &gt; after the strip: HOME again opens the screensaver (SEL: the next one).</p>
 </section>
 
@@ -239,7 +242,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
   <table>
     <tr><td>buttons</td><td>Nothing held: EDIT, ENV, LFO, FX open their real pages (the steps go, the keys play notes). A step held: their knobs under the steps, a lock view (LOCK: in the tab row); let go: back to TRIG. SEQ: TRIG, PATTERN, A-D</td></tr>
     <tr><td>nothing held</td><td>TRIG: K1 NOTE (pen), K2 STEP (cursor), K3 HIT (right sets, left clears), K4 VEL. PRESETS the sound</td></tr>
-    <tr><td>Spice and Dice</td><td>TRIG 2/2 (SEL on TRIG), nothing held: K1 SPICE (0: the pattern as written), K2 DICE (each click right a new roll, left the roll before). The tiles show the variation; the notes never change</td></tr>
+    <tr><td>SPICE</td><td>TRIG 2/2 (SEL on TRIG), nothing held: K1 SPICE, 0 to 100 %. Wilder as you turn: velocity and length, notes nudged a step (4 %), octave jumps (18 %), extra notes from the scale (33 %), a 2-hit ratchet once a bar (52 %; twice from 70 %, never more), wide leaps (75 %). Added and moved notes go on the 8ths first, some 16ths higher up. The same each time round; 0 % is exactly what you wrote (nothing is written). The tiles show it: moved dim and struck, added white. Each pattern its own</td></tr>
     <tr><td>step + OCT-</td><td>Minus removes: on TRIG the step itself; on a lock view the lock of the knob last turned, again every lock, again the step. 24 locks a voice</td></tr>
   </table>
 </section>
@@ -253,7 +256,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
     <li>The kit's INS is one page: TYPE on SELECT, its three values on K1 to K3, MIX on K4. SLICER: its mode on SELECT, PAT RATE DEPTH on K1 to K3. MIX is the shared white MIX page (DELAY, REV/CHO, MASTER): the 16 keys are its steps and follow the playhead.</li>
     <li>The kit is 16 slots, the project's own; each holds any sound from any kit, HEX or CLASSIC. Nothing held: a knob edits the selected slot's sound at once.</li>
     <li>PRESETS on the drum screen: the selected slot's sound, the big list with the one you are on large in the middle (808 SNARE, SNARE 6 / 41 at the bottom; then 808 · 6/41): INIT HEX, INIT CLASSIC, then its kind from every kit, then every other kind. Turn back: the sound you had. SAVE + OCT-: undo.</li>
-    <li>Hold a step + turn: a lock on that sound's hit (shown inverted). OCT-: that lock off; again: every lock; again (or on TRIG): the hit. On TRIG: VEL RETRIG NUDGE COND / CHANCE LENGTH CURVE NOTE.</li>
+    <li>Hold a step + turn: a lock on that sound's hit (shown inverted). OCT-: that lock off; again: every lock; again (or on TRIG): the hit. On TRIG: VEL RETRIG NUDGE COND / CHANCE LENGTH CURVE NOTE. Nothing held, TRIG 2/2 K1: the drums' SPICE (0 to 100 %: velocity, hits moved a step, ghosts, extra hits, on the 8ths first; one flam or roll a bar, two from 70 %, no more; the kick stays put below 80 %).</li>
     <li>Mutes and solos: hold GLO (the white keys mute the 16 sounds; OCT+ held with a key: solo; OCT-: all off). ARP tapped: CHROMATIC (keys play the sound at pitches; -/+ the sound, twice quickly the octave). SEQ held + key: RETRIG (K1 the rate).</li>
     <li>FILL: hold SEQ and PLAY (OCT+ latches). A sound's key held + OCT- (where the keys play sounds): its hits erased. PRESETS on HOME loads a whole kit (power-on: 606); factory kits load there only. SAVE on the drums walks PROJECT, KITS, PATT, TOOL. FLTR: CUTOFF RESO ENV TYPE (2/2 DRIVE). No sends on AMP: they are FX &gt; SENDS. A whole kit over a changed one: at once, SAVE + OCT- brings yours back. Your kits: SAVE > KITS (MY KIT 1-6: KIT, LOAD, ERASE, SAVE); saving or erasing one while playing asks THIS WILL STOP THE AUDIO.</li>
     <li>FX &gt; SENDS is the selected sound's: DELAY, REVERB, KIT FX (ON: through the kit's FILTER, INSERT, SLICER; OFF: straight to the mix. Stutter the tops, leave the kick alone: KICK's KIT FX OFF, then the SLICER on). The kit's pages (INS, SLICER, KIT FLT) say KIT, SELECT does nothing there, and count the sounds through them (13 OF 16 SOUNDS). No kit-wide sends.</li>
@@ -377,7 +380,10 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
     <tr><td>Swing</td><td>SEQ, SEQ (PATTERN) K3, or hold SEQ + PRESETS</td></tr>
     <tr><td>Gate</td><td>SEQ's PATTERN K1, or hold SEQ + K3 (a synth voice's note length; the drums have none)</td></tr>
     <tr><td>Key / scale</td><td>ARP, ARP (KEY): K1 ROOT, K2 SCALE (all three voices)</td></tr>
-    <tr><td>Chord</td><td>KEY K4 (OFF TRIAD 7TH 9TH SUS4 POWER). On the KEY pages the black keys change it while held (3RD 7TH SUS4 9TH INV, drawn in the strip)</td></tr>
+    <tr><td>Chord</td><td>KEY K4 (OFF TRIAD 7TH 9TH SUS4 POWER). On the KEY pages the black keys change it while held (3RD 7TH SUS4 9TH INV, F#5 BORROW: the parallel mode's chord; drawn in the strip). The chord playing is named top right (vi Am9)</td></tr>
+    <tr><td>Smooth</td><td>KEY 2 K3 SMOOTH: each chord the inversion nearest the last, kept in two octaves round the key</td></tr>
+    <tr><td>Progression</td><td>KEY &gt; PROG: K1 KEYS OPEN / PROG (the white keys from C4 play it in order, up to 10), K2 PROG (27 loops: FLOAT DISCO MELANCHOLY PEDAL LONG), K3 B-SIDE (A RELATV BORROW PIVOT CIRCLE PEDAL)</td></tr>
+    <tr><td>Follow</td><td>KEY &gt; FOLLOW (voices 2, 3): K1 FOLLOW (moves with voice 1's chord; write over its first chord), K2 CLASH (CHORD NICE SCALE FREE), K3 BASS (ROOT 3RD 5TH 7TH PEDAL), K4 PEDAL (COMMON 5TH 3RD)</td></tr>
     <tr><td>Transpose</td><td>KEY 2 K1, hold ARP + PRESETS; the pattern itself: hold ARP + OCT- / OCT+</td></tr>
   </table>
 </section>
@@ -435,7 +441,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
     <tr><td>Double-click</td><td>Hold a button or a key down (blue outline); click again to let go. Shift-click does the same.</td></tr>
     <tr><td>PERFORM</td><td>Hold <kbd>1</kbd> (FX) and press pads on Z X C V B N M , . / (white 1-10), Q W R Y U O (white 11-16); the black keys S D F (V1 V2 V3), H J L ; (KICKS TOPS SH+CL HT+SN), ' E T I (REVERSE STOP SWP DN SWP UP). Hold <kbd>]</kbd> to latch, <kbd>[</kbd> unlatches all</td></tr>
     <tr><td>Mixer</td><td>Hold <kbd>6</kbd> (GLO), or double-click GLO. A drum sound: its white key (Z X C V ... O); a voice: S D F H. Solo: hold <kbd>]</kbd> too (or shift-click OCT+ so it stays down). <kbd>[</kbd> clears, <kbd>2</kbd> the pans</td></tr>
-    <tr><td>STUTTER lane</td><td>Tap <kbd>1</kbd> (FX) until STUT shows (from HOME on voice 1: five taps). SELECT picks the pad; the white keys are its steps</td></tr>
+    <tr><td>STUTTER lane</td><td>Tap <kbd>1</kbd> (FX) until STUT shows (from HOME on voice 1: five taps), or on HOME press Right (ALGORITHM) past DRUM to FX and tap <kbd>1</kbd>. SELECT picks the pad; the white keys are its steps</td></tr>
     <tr><td>1 2 3 4 5 6</td><td>FX · SEL (PAGE) · ENV · LFO · EDIT · GLO</td></tr>
     <tr><td>7 8 9 0 - =</td><td>HOME · SAVE · ARP · SEQ · PLAY · REC</td></tr>
     <tr><td>Z ... ' · Q ... O</td><td>The keyboard's notes</td></tr>

@@ -6,9 +6,9 @@
  *             CHORUS, REVERB, DELAY are no slot types; one FLANGER a voice
  *   matrix    every source (LFO1 LFO2 AENV FENV PENV VEL KEY) reaches every destination (PIT M1 M2 M3 CUT RES LVL PAN FX1
  *             FX2 FX3 AS1 AS2): a cell set changes what is heard; the fixed cells and their parameters are one value
- *   spice     Spice 0: the pattern exactly as written, whatever the roll; Spice up: the roll varies it, another roll
- *             another variation, the same roll the same (seeded); the notes written never change
- *   project   the slots, the matrix, LFO 2, Spice and Dice through a project; a project from before (DIST, sends, LFO >
+ *   spice     SPICE up varies the pattern, the same SPICE the same way each time; the notes written never change
+ *             (SPICE in full: tests/spice_test.c)
+ *   project   the slots, the matrix, LFO 2, SPICE through a project; a project from before (DIST, sends, LFO >
  *             SHP, a DIST lock) loads as slots, sends and cells (wave 8: every send kept; tests/fx8_test.c: wave 5's send slots)
  *   cpu       the host's cost of each slot type and of a busy matrix (printed, not checked)
  * Seeded and deterministic. Exit status: the number of failed checks. */
@@ -281,7 +281,7 @@ static void t_matrix(void)
     }
 }
 
-/* ---- Spice and Dice */
+/* ---- SPICE (the details: tests/spice_test.c) */
 static void sd_pattern(void)
 {
     uint32_t i;
@@ -290,70 +290,47 @@ static void sd_pattern(void)
     trk[0].p[P_SDIV] = 2;
     for (i = 0; i < 16u; i++) {
         step_t *st = &trk[0].step[i];
+        if (i % 4u == 3u)
+            continue;                                   /* (some empty steps: room for what SPICE adds) */
         st->time = ST_NOTE, st->n = 1, st->note[0] = (uint8_t)(48 + (i * 5) % 12), st->vel = 100;
     }
     trk[0].seq_active = 1;
     song.g[G_BPM] = 140;
 }
-static int32_t sd_sp, sd_dc;
+static int32_t sd_sp;
 static void cfg_sd(intptr_t x)
 {
     (void)x;
     sd_pattern();
-    mxt[0].spice = (int16_t)sd_sp, mxt[0].dice = (int16_t)sd_dc;
+    mxt[0].spice = (uint8_t)sd_sp;
     transport_req = 1;
 }
-static void sd_play(int32_t spice, int32_t dice)
+static void sd_play(int32_t spice)
 {
-    sd_sp = spice, sd_dc = dice;
+    sd_sp = spice;
     run(cfg_sd, 0, NB);
 }
 static void t_spice(void)
 {
     step_t before[NSTEP];
     double d;
-    sd_play(0, 0);
+    sd_play(0);
     keep_ref();
     sd_pattern();
     memcpy(before, trk[0].step, sizeof before);
-    sd_play(0, 4321);
-    check(diff(NB) == 0.0, "Spice 0: the pattern exactly as written, whatever the roll (bit for bit)");
-    sd_play(110, 7);
+    sd_play(70);
     d = diff(NB);
     keep_ref();
-    sd_play(110, 7);
-    check(diff(NB) == 0.0, "the same roll at the same Spice: the same variation (seeded)");
-    sd_play(110, 8);
-    check(diff(NB) > 50.0, "Dice: another roll, another variation");
+    sd_play(70);
+    check(diff(NB) == 0.0, "SPICE 70: the same variation each time (no roll to pick)");
     sd_pattern();                                       /* (in this process: play, then look at the steps) */
-    mxt[0].spice = 110, mxt[0].dice = 7;
+    mxt[0].spice = 70;
     transport_req = 1;
     render(NB);
     transport_req = 2;
     render(2);
     check(d > 50.0 && !memcmp(before, trk[0].step, sizeof before),
-          "Spice 110: the roll varies the pattern (heard), the notes written unchanged");
-    {   /* what varies, and only that: more Spice is the same roll further; no Spice varies nothing */
-        uint32_t i, off = 0, oct = 0, rat = 0, vel = 0, len = 0, nest = 1;
-        spv_t a, b;
-        sd_pattern();
-        for (mxt[0].dice = 0; mxt[0].dice < 50; mxt[0].dice++)
-            for (i = 0; i < 16u; i++) {
-                mxt[0].spice = 127;
-                spice_of(&trk[0], i, &a);
-                mxt[0].spice = 40;
-                spice_of(&trk[0], i, &b);
-                off += a.off, oct += a.oct != 0, rat += a.hits != 0, vel += a.dvel != 0, len += a.glen != 64;
-                nest &= (!b.off || a.off) && (!b.oct || a.oct == b.oct) && (!b.hits || a.hits == b.hits);
-                mxt[0].spice = 0;
-                spice_of(&trk[0], i, &b);
-                nest &= !b.off && !b.oct && !b.hits && !b.dvel && b.glen == 64;
-            }
-        printf("  at full Spice over 800 steps: left out %u, octave %u, ratchet %u, velocity %u, length %u\n",
-               (unsigned)off, (unsigned)oct, (unsigned)rat, (unsigned)vel, (unsigned)len);
-        check(off > 150 && off < 330 && oct > 120 && oct < 280 && rat > 90 && rat < 240 && vel > 700 && len > 700 && nest,
-              "Dice varies gate (about 30 %), octave (25 %), ratchet (20 %), velocity and length; less Spice the same roll, less far");
-    }
+          "SPICE 70: the pattern varied (heard), the notes written unchanged");
 }
 
 /* ---- through a project */
@@ -368,7 +345,7 @@ static void t_project(void)
     trk[1].p[P_X1TIME] = 33, trk[1].p[P_REV] = 77, trk[1].p[P_L2RATE] = 11, trk[1].p[P_L2WAVE] = 3;
     mx_set(1, MS_LFO2, MD_M2, -21);
     mx_set(1, MS_VEL, MD_AS1, 17);
-    mxt[1].as[0] = P_FDRV + 1u, mxt[1].l2sync = 5, mxt[1].l2trig = 2, mxt[1].spice = 66, mxt[1].dice = 1234;
+    mxt[1].as[0] = P_FDRV + 1u, mxt[1].l2sync = 5, mxt[1].l2trig = 2, mxt[1].spice = 66;
     lock_set(&trk[1], 3, P_X1TIME, 90);
     proj_capture(&w);
     ok &= w.c.rsv[0] >= PROJ_SEND_V && proj_ok(&w.c);
@@ -378,8 +355,8 @@ static void t_project(void)
     ok &= trk[1].p[P_X1TYPE] == XT_FLANGER && trk[1].p[P_X3TYPE] == XT_EQ && trk[1].p[P_X1TIME] == 33 &&
           trk[1].p[P_REV] == 77 && trk[1].p[P_L2RATE] == 11 && trk[1].p[P_L2WAVE] == 3 && mx_get(1, MS_LFO2, MD_M2) == -21 &&
           mx_get(1, MS_VEL, MD_AS1) == 17 && mxt[1].as[0] == P_FDRV + 1u && mxt[1].l2sync == 5 && mxt[1].l2trig == 2 &&
-          mxt[1].spice == 66 && mxt[1].dice == 1234 && l >= 0 && trk[1].lock[l].val == 90;
-    check(ok, "project: the slots, a slot lock, LFO 2, the matrix (cells, an assignable column), Spice and Dice round trip");
+          mxt[1].spice == 66 && l >= 0 && trk[1].lock[l].val == 90;
+    check(ok, "project: the slots, a slot lock, LFO 2, the matrix (cells, an assignable column), SPICE round trip");
     /* a project from before wave 5: DIST 40, delay 30, reverb 20, chorus 10 (wave 8: every send kept, as it played), a DIST
      * lock; PLAITS with LFO > SHP 20 */
     w.c.rsv[0] = PROJ_VOICE_V;

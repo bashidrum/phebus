@@ -5,7 +5,7 @@
  *            preset read it) and played, a hash of the audio printed a line each. Built against wave 10's own firmware
  *            (tests/mx11_ref.sh), the same file gives wave 10's hashes: tests/mx11_ref.txt. Here: they must be the same
  *            (old projects and presets sound identical)
- *   pack     layout 1 read, written as layout 2, read again: every cell, column, LFO 2, Spice and Dice as they were
+ *   pack     layout 1 read, written as layout 2, read again: every cell, column, LFO 2 and SPICE as they were
  *   many     19 cells on 19 different parameters (hold to map's limit): stored and read back exactly
  * Usage: mx11_test [REF]   (REF: the reference hashes to compare; none: print them) */
 #include <stdint.h>
@@ -127,19 +127,19 @@ int main(int argc, char **argv)
             for (s = 0; s < MS_N; s++)
                 for (d = 0; d < MD_NFIX + 2u; d++)
                     g[s][d] = mx_get(0, s, d);
-            mxt[0].spice = 77, mxt[0].dice = 4321, mxt[0].l2sync = 7, mxt[0].l2trig = 2;
+            mxt[0].spice = 77, mxt[0].l2sync = 7, mxt[0].l2trig = 2;
             mx_pack(b2, 0);
             ok &= b2[7] == MXL2;
             mx_clear_sound(0);
-            mxt[0].spice = mxt[0].dice = 0;
+            mxt[0].spice = 0;
             mx_unpack(b2, 0);
             for (s = 0; s < MS_N; s++)
                 for (d = 0; d < MD_NFIX + 2u; d++)
                     ok &= g[s][d] == mx_get(0, s, d);
-            ok &= mxt[0].spice == 77 && mxt[0].dice == 4321 && mxt[0].l2sync == 7 && mxt[0].l2trig == 2 && !mx_unpack_lost;
+            ok &= mxt[0].spice == 77 && mxt[0].l2sync == 7 && mxt[0].l2trig == 2 && !mx_unpack_lost;
             ok &= mxt[0].as[0] == B1[i].as0 && (!B1[i].as1 || mxt[0].as[1] == B1[i].as1);
         }
-        check(ok, "a layout 1 matrix written as layout 2 and read back: every cell, both columns, LFO 2, Spice, Dice as they were");
+        check(ok, "a layout 1 matrix written as layout 2 and read back: every cell, both columns, LFO 2, SPICE as they were");
     }
     {   /* 19 cells on 19 different parameters (hold to map's most): stored exactly */
         static const uint8_t IDS[19] = {P_ATK, P_DEC, P_SUS, P_REL, P_FATK, P_FDEC, P_FSUS, P_FREL, P_FDRV, P_GLIDE, P_DETUNE,

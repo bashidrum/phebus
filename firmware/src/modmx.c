@@ -88,7 +88,7 @@ static uint32_t mx_used(uint32_t ti)
     return n;
 }
 /* the matrix of track ti as a fresh sound has it: no cell, no assignable column, LFO 2 free, unsynced (the fixed cells are
- * parameters: they go with the sound's). Spice and Dice are the pattern's: kept */
+ * parameters: they go with the sound's). SPICE is the pattern's: kept */
 static void mx_clear_sound(uint32_t ti)
 {
     if (ti >= NPART)

@@ -70,7 +70,7 @@ static int master_pair(uint32_t l, mpair_t *m)
         m->word = l == LY_ENV ? "ENV LENGTH " : "MOD DEPTH ";
         if (drum) {                                     /* the selected sound's decay / LFO depth */
             const param_desc_t *d;
-            m->did = l == LY_ENV ? drum_dec_id() : DSP_LDEP;
+            m->did = l == LY_ENV ? home_ddec_id() : DSP_LDEP;
             if (!(d = dsp_desc(drum_model(), lane_snd(drum_lane & 15u), m->did)))
                 return 0;
             m->word = l == LY_ENV ? "DECAY " : "LFO DEPTH ";
@@ -112,7 +112,10 @@ static void master_write(uint32_t l, const mpair_t *m, int32_t v)
 {
     uint32_t sv = song.sel % NPART;
     if (m->did) {
-        drum_param_set(m->did, v);
+        if (l == LY_ENV)                                /* (a CLASSIC sound: tone and noise together, as HOME's DECAY) */
+            home_ddec_move(v - snd_val(drum_lane & 15u, m->did));
+        else
+            drum_param_set(m->did, v);
         return;
     }
     if (l == LY_FX)

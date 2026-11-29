@@ -884,6 +884,13 @@ static void drum_main_draw(void)
             for (k = 0; k < 4u; k++) {
                 uint32_t sl = h * 4u + k;
                 lab[k] = TL[sl];
+                if (first < 0 && sl == 4u) {            /* TRIG 2/2, nothing held: the drums' SPICE (spice.c) */
+                    lab[k] = "SPICE";
+                    fmt_int(v[k], drum_spice);
+                    str_cpy(v[k] + str_len(v[k]), "%", 2);
+                    ratio[k] = drum_spice * 10;
+                    continue;
+                }
                 if (first < 0 && sl) {
                     str_cpy(v[k], "--", 4);
                     dim |= 1u << k;
@@ -1059,6 +1066,8 @@ static void drum_grid_input(uint32_t pressed)
         } else if (!drum_pg) {
             if (sg_held)
                 drum_trig_turn(k, s);
+            else if (!k && dpg_half() == 1u)            /* TRIG 2/2: SPICE, 0..100 % (spice.c) */
+                drum_spice = (uint8_t)clamp(drum_spice + accel(EN_K1, s, 100), 0, 100);
             else if (!k)
                 drum_newvel = (uint8_t)clamp(drum_newvel + accel(EN_K1, s, 126), 1, 127);
             else

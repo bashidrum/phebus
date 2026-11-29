@@ -98,6 +98,33 @@ static int proj_import_v7(project_v7_t *q, const void *b, int n)
 #define PROJ_NP 96u                            /* parameters a track keeps, by id (P_COUNT and up: 0, waves 4 and 5) */
 #define PROJ_NG8 48u                           /* globals a project keeps, by id (PROJ_NG and up: 0, later waves) */
 _Static_assert(P_COUNT <= PROJ_NP && PROJ_NG <= PROJ_NG8, "format 8 keeps every parameter and global by id");
+/* (29 Nov 2026) each synth voice's chord tools (core.h kx; P_COUNT is PROJ_NP, no parameter room left) in two of the spare
+ * globals: g[PROJ_KX + 2i] KEYS | PROG << 1 | B-SIDE << 6, g[PROJ_KX + 2i + 1] FOLLOW | CLASH << 1 | BASS << 3 | PEDAL << 6. A
+ * project saved before has 0 there: KEYS OPEN, FOLLOW OFF, as it played */
+#define PROJ_KX 40u
+_Static_assert(PROJ_KX + 2u * NPART <= PROJ_NG8 && PROJ_KX >= PROJ_NG, "the chord tools in the spare globals");
+/* (29 Nov 2026) HOME's FX position, KNOB 3 SPACE (core.h fx_space, 0..100) in the next spare global: a project saved before has
+ * 0 there, no SPACE, as it played. (Its FILTER is G_FILT, kept by id as ever; its LANE the lane's ON, perf.act; its FOLLOW the
+ * chord tools' FOLLOW of voices 2 and 3, above) */
+#define PROJ_SPACE (PROJ_KX + 2u * NPART)
+_Static_assert(PROJ_SPACE < PROJ_NG8, "SPACE in the spare globals");
+static void kx_pack(int16_t *g, uint32_t i)
+{
+    const int16_t *x = kx[i % NPART];
+    g[0] = (int16_t)((x[KX_KEYS] & 1) | (x[KX_PROG] & 31) << 1 | (x[KX_BSIDE] & 7) << 6);
+    g[1] = (int16_t)((x[KX_FOLLOW] & 1) | (x[KX_CLASH] & 3) << 1 | (x[KX_BASS] & 7) << 3 | (x[KX_PEDAL] & 3) << 6);
+}
+static void kx_unpack(const int16_t *g, uint32_t i)
+{
+    int16_t *x = kx[i % NPART];
+    x[KX_KEYS] = (int16_t)(g[0] & 1);
+    x[KX_PROG] = (int16_t)clamp((g[0] >> 1) & 31, 0, (int32_t)NHPROG - 1);
+    x[KX_BSIDE] = (int16_t)clamp((g[0] >> 6) & 7, 0, HBS_N - 1);
+    x[KX_FOLLOW] = (int16_t)(g[1] & 1);
+    x[KX_CLASH] = (int16_t)((g[1] >> 1) & 3);
+    x[KX_BASS] = (int16_t)clamp((g[1] >> 3) & 7, 0, 4);
+    x[KX_PEDAL] = (int16_t)clamp((g[1] >> 6) & 3, 0, 2);
+}
 typedef struct {                               /* the STUTTER lane (punch.c stl), and wave 6's room: 160 bytes */
     uint8_t on[8], lc[16], lx[8];              /* as punch.c: lit steps, length codes (2 bits a step), the codes' third bit */
     uint8_t len, act, rsv[2];                  /* steps (1..64), ON */
@@ -145,7 +172,7 @@ static uint32_t proj_sum(const proj_core_t *c) { return proj_hash(c, sizeof *c -
  * firmware reads it, without the new values */
 #define PROJ_VOICE_V 1u
 /* (PHEBUS wave 5) 2 = the FX slots and the mod matrix too: the slots' and LFO 2's parameters in the room by id, the matrix, LFO
- * 2's SYNC and TRIG, Spice and Dice in mod[46] (mx_pack). Below 2: the sound's DIST, INSERT and sends are made slots, its
+ * 2's SYNC and TRIG, SPICE in mod[46] (mx_pack). Below 2: the sound's DIST, INSERT and sends are made slots, its
  * LFO > SHP and ENV > SHP cells, when it is applied (modmx.c fx_from_legacy, mx_from_legacy) */
 #define PROJ_FX_V 2u
 /* (PHEBUS wave 8, Ben 22 Nov 2026: "FX = whole mix only"; "cut the spare filters"; "tempo in one place") 3 = the sends are the
@@ -160,6 +187,11 @@ static uint32_t proj_sum(const proj_core_t *c) { return proj_hash(c, sizeof *c -
  * project's kit gets the project's kit sends the same way (proj_kit_take). P_ and G_ ids unchanged: G_DRREV and G_DRDLY stay
  * in the core, always 0 from now on */
 #define PROJ_DSEND_V 4u
+/* (29 Nov 2026) the drums' SPICE (spice.c drum_spice, 0..100) is kept in the drum track's p[] at the id of LFO 2's WAVE: the
+ * drum track has no LFO 2, and its ids from P_COUNT_V8 are never read back as parameters (proj_apply), so a project from
+ * before has its default, 0, there (SPICE off) */
+#define PROJ_DSPICE P_L2WAVE
+_Static_assert(PROJ_DSPICE >= P_COUNT_V8 && PROJ_DSPICE < PROJ_NP, "the drums' SPICE: a stored id the drum track never reads");
 static uint8_t proj_kfold_n;                   /* (the host tests) the sounds whose sends an old project's kit sends went into */
 /* an old core's drum send locks (dpat): onto 0..127 (wave 12's 0..15 / 0..7, as drum_snd.c slot_old_sends), plus its kit
  * sends kr, kd, clamped to 127: what the hit's send was in the audio */
@@ -178,11 +210,13 @@ static void dpat_old_sends(dpat_t *p, int32_t kr, int32_t kd)
 static int16_t proj_old_swing;                 /* (wave 8) the GLOBAL SWING of the last project of before loaded: a section
                                                 * stored then borrowed it, so it is added to such a section's tracks too */
 /* (wave 11) mod[46], layout 2: byte 7 is MXL2 (layout 1, waves 5 to 10, always had 0 there); the other 45 bytes a stream of
- * bits, low bit first: LFO 2's SYNC (4) and TRIG (2), Spice (7), Dice (14), how many cells (5), then each cell: its source (3),
+ * bits, low bit first: LFO 2's SYNC (4) and TRIG (2), SPICE (7), the old DICE (14), how many cells (5), then each cell: its source (3),
  * its destination (7: a fixed column 0..10, or 11 + the parameter id of an assignable column), its amount (7, -64..63). 32 +
  * 19 x 17 = 355 of 360 bits. The columns are not stored: each parameter a cell names gets one again (in the order met).
  * Layout 1 (as[0] as[1], SYNC, TRIG, Spice, Dice in bytes 0..6; 19 cells of two bytes, the place s x 13 + d + 1) is read
- * exactly: every cell keeps its source, column and amount (AS1 AS2 are columns 11 and 12 there and here) */
+ * exactly: every cell keeps its source, column and amount (AS1 AS2 are columns 11 and 12 there and here).
+ * SPICE (spice.c, 29 Nov 2026) is 0..100 % with SP_PCT_MARK in the DICE bits; without it (a project from before, DICE a
+ * roll 0..9999, ignored now) its 0..127 is read as a percentage, rounded */
 #define MXL2 0x5Bu
 #define MD_N_V1 13u                                    /* (layout 1's columns: AS1, AS2 only) */
 _Static_assert(32u + 17u * MX_NCELL <= 360u && P_COUNT + MD_NFIX < 128u, "the matrix fits mod[46], layout 2");
@@ -204,7 +238,7 @@ static uint32_t mxb_get(const uint8_t *b, uint32_t *pos, uint32_t n)
     }
     return v;
 }
-static void mx_pack(uint8_t *b, uint32_t ti)       /* track ti's matrix, LFO 2, Spice and Dice -> mod[46] */
+static void mx_pack(uint8_t *b, uint32_t ti)       /* track ti's matrix, LFO 2, SPICE -> mod[46] */
 {
     const mxt_t *m = &mxt[ti % NPART];
     uint32_t i, pos = 0, n = 0;
@@ -212,8 +246,8 @@ static void mx_pack(uint8_t *b, uint32_t ti)       /* track ti's matrix, LFO 2, 
     b[7] = MXL2;
     mxb_put(b, &pos, (uint32_t)m->l2sync & 15u, 4);
     mxb_put(b, &pos, (uint32_t)m->l2trig & 3u, 2);
-    mxb_put(b, &pos, (uint32_t)m->spice & 127u, 7);
-    mxb_put(b, &pos, (uint32_t)(uint16_t)m->dice & 0x3FFFu, 14);
+    mxb_put(b, &pos, m->spice > 100u ? 100u : m->spice, 7);
+    mxb_put(b, &pos, SP_PCT_MARK, 14);
     for (i = 0; i < MX_NCELL; i++)
         n += m->c[i].at != 0;
     mxb_put(b, &pos, n, 5);
@@ -274,8 +308,8 @@ static void mx_unpack(const uint8_t *b, uint32_t ti)   /* .. back, every value i
         uint32_t pos = 0, n, l2s = mxb_get(b, &pos, 4), l2t = mxb_get(b, &pos, 2);
         m->l2sync = (int16_t)(l2s < NELEM(N_LSYNC) ? l2s : 0u);
         m->l2trig = (int16_t)(l2t < 3u ? l2t : 1u);
-        m->spice = (int16_t)mxb_get(b, &pos, 7);
-        m->dice = (int16_t)clamp((int32_t)mxb_get(b, &pos, 14), 0, 9999);
+        uint32_t sp = mxb_get(b, &pos, 7);
+        m->spice = (uint8_t)(mxb_get(b, &pos, 14) == SP_PCT_MARK ? (sp > 100u ? 100u : sp) : (sp * 100u + 63u) / 127u);
         n = mxb_get(b, &pos, 5);
         for (i = 0; i < n && i < MX_NCELL; i++) {
             uint32_t s = mxb_get(b, &pos, 3), code = mxb_get(b, &pos, 7), a7 = mxb_get(b, &pos, 7);
@@ -287,8 +321,7 @@ static void mx_unpack(const uint8_t *b, uint32_t ti)   /* .. back, every value i
     }
     m->l2sync = (int16_t)(b[2] < NELEM(N_LSYNC) ? b[2] : 0u);   /* layout 1 (waves 5 to 10) */
     m->l2trig = (int16_t)(b[3] < 3u ? b[3] : 1u);
-    m->spice = (int16_t)(b[4] & 127u);
-    m->dice = (int16_t)clamp((int32_t)(b[5] | (uint32_t)b[6] << 8), 0, 9999);
+    m->spice = (uint8_t)(((b[4] & 127u) * 100u + 63u) / 127u);   /* (its DICE, b[5] b[6]: ignored) */
     for (i = 0; i < 2u; i++)                          /* (its two columns first, in their places: AS1 AS2 as they were) */
         m->as[i] = (uint8_t)(b[i] && mx_as_ok(b[i] - 1u) ? b[i] : 0u);
     for (i = 0; i < MX_NCELL; i++) {
@@ -501,11 +534,15 @@ static void proj_capture_raw(proj_core_t *c)   /* what is playing now, as a proj
     c->d.p[P_E0] = (int16_t)(pkit.base < DRUM_KITS && !drum_kit_none(pkit.base) ? pkit.base : DRUM_DEFAULT_KIT);   /* (wave 12:
                                                          * the kit is the project's 16 slots, in its ext; P_E0 and dsend only
                                                          * say which kit and sends, for a firmware before wave 12) */
+    c->d.p[PROJ_DSPICE] = drum_spice;                   /* (SPICE: the drums', in an id the drum track has no use for) */
     for (k = 0; k < DRUM_LANES; k++)
         c->d.dsend[k] = pkit.s[k].send;
     memcpy(c->d.lock, TDRUM->lock, sizeof c->d.lock);
     c->d.pat = dpat;
     c->rsv[1] = (uint8_t)(song.g[G_CHAIN] != 0);       /* (28 Nov 2026) CHAIN, the project's (rsv[1] bit 0: old projects 0, OFF) */
+    for (i = 0; i < NPART; i++)
+        kx_pack(&c->g[PROJ_KX + 2u * i], i);            /* (29 Nov 2026) the chord tools */
+    c->g[PROJ_SPACE] = (int16_t)fx_space;               /* (29 Nov 2026) HOME's FX SPACE */
 }
 static void proj_capture_core(proj_core_t *c)  /* what is playing now, as a project's core */
 {
@@ -678,7 +715,12 @@ static void proj_apply(const proj_core_t *p, int all)
     else if (all)
         proj_old_swing = 0;
     song.g[G_SWING] = 0;                                /* (no page: the pattern's swing is the one) */
-    song.g[G_FILT] = 0;                                 /* (wave 8: the master DJ filter is gone, PERFORM's LP / HP) */
+    if (all && p->rsv[0] < PROJ_SEND_V)                 /* (wave 8: the master DJ filter was gone, PERFORM's LP / HP; 29 Nov
+                                                         * 2026: back as HOME's FX FILTER, kept by id: one saved before wave 8
+                                                         * starts clean) */
+        song.g[G_FILT] = 0;
+    if (all)                                            /* (29 Nov 2026) HOME's FX SPACE (saved before: 0, none) */
+        fx_space = (uint8_t)clamp(p->g[PROJ_SPACE], 0, 100);
     /* (wave 12) each drum sound's own sends are its slot's: the kit is the project's (proj_kit_take), a section never
      * changes it (its dsend and P_E0 only say what they were) */
     proj_lane_in(p);
@@ -704,6 +746,7 @@ static void proj_apply(const proj_core_t *p, int all)
             t->p[P_SSWING] = (int16_t)clamp(t->p[P_SSWING] + proj_old_swing, 0, 100);
         if (drum) {
             t->preset = 0;
+            drum_spice = (uint8_t)clamp(pp[PROJ_DSPICE], 0, 100);   /* (a project from before: 0) */
             memset(t->step, 0, sizeof t->step);         /* (its pattern: dpat; no step, nudge or condition of its own) */
             memset(t->micro, 0, sizeof t->micro);
             memset(t->fill, 0, sizeof t->fill);
@@ -726,14 +769,14 @@ static void proj_apply(const proj_core_t *p, int all)
             for (i = 0; i < NLOCK; i++)
                 if (t->lock[i].step != LOCK_FREE && t->lock[i].param == P_TFLT)
                     t->lock[i].step = LOCK_FREE, t->lock[i].param = 0, t->lock[i].val = 0;
-        if (!drum && p->rsv[0] >= PROJ_FX_V) {          /* (wave 5) its matrix, LFO 2, Spice and Dice */
+        if (!drum && p->rsv[0] >= PROJ_FX_V) {          /* (wave 5) its matrix, LFO 2, SPICE */
             mx_unpack(p->t[k].mod, k);
             if (p->rsv[0] < PROJ_SEND_V)                /* (wave 8) its send slots: OFF, the sends their own */
                 fx_sends_from_slots(t->p, t->lock, (int32_t)k);
         } else if (!drum) {                             /* saved before: its DIST, INSERT and sends as FX slots (their
                                                          * locks with them), LFO > SHP and ENV > SHP as cells */
             mx_clear_sound(k);
-            mxt[k].spice = mxt[k].dice = 0;
+            mxt[k].spice = 0;
             t->p[P_L2RATE] = TP[P_L2RATE].def;
             t->p[P_L2WAVE] = TP[P_L2WAVE].def;
             fx_from_legacy(t->p, t->lock);
@@ -749,8 +792,10 @@ static void proj_apply(const proj_core_t *p, int all)
                 t->p[P_E0 + k2] = ENGINES[t->eng_req]->edit[k2].def;
             t->preset = 0;
         }
-        if (!drum)
+        if (!drum) {
             prism_gone_fix(t);                          /* (a PLAITS model no longer built: VA) */
+            kx_unpack(&p->g[PROJ_KX + 2u * k], k);      /* (29 Nov 2026) the chord tools (saved before: all off) */
+        }
     }
     drum_rt_clear();                                    /* (nothing of the last pattern waits or retrigs) */
 }

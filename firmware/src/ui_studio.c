@@ -7,7 +7,6 @@
  * confirm: clear, save), REC (armed). Every band is drawn into the canvas only when its
  * signature changed. */
 static uint8_t drum_cursor;              /* the drum GRID's step anchor (its page of steps); drum_lane, the selected sound: drums.c */
-static uint32_t drum_dec_id(void) { return drum_model() == DM_SYN ? DSP_S0 + DS_DECAY : DSP_DEC; }   /* the sound's decay */
 static void trk_short_name(uint32_t c, char *b);
 static void op_header(const char *tag, uint16_t tc, const char *title, uint32_t *cache);   /* ui_op.c */
 static void op_trackbar(uint32_t *cache);
@@ -16,6 +15,9 @@ static void op_dials(const char *const lab[4], const char *const val[4], const i
 static const uint16_t *dial_tint;                       /* (ui_drum.c) */
 static void dval_fit(char *b);                          /* (ui_drum.c) */
 static void op_home_body(void);
+static void drum_param_set(uint32_t id, int32_t v);    /* (ui_drum.c) */
+static int32_t snd_val(uint32_t l, uint32_t id);        /* (ui_drum.c) */
+static uint8_t op_bar_home;                            /* (ui_op.c op_trackbar: HOME's strip, five places) */
 static void op_box(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c);
 static uint16_t bk_drawn;                               /* (ui_op.c: the black keys drawn with a job, for the lights) */
 static uint32_t bk_drawn_f;                             /* (.. the frame; wave 13: the STUTTER lane's too, ui_stut.c) */
@@ -161,37 +163,145 @@ static void swing_str(char *b, int32_t v)            /* 0 straight .. 100 the mo
     fmt_int(b, clamp(v, 0, 100));
 }
 
-/* (PHEBUS, Ben 21 Nov 2026: "having easy access to decay, filter, fx, makes for fun play on the fly"; picker "Cutoff,
- * decay, FX, level", and of the FX knob: "Would be cool if it actually just turned on and off the stutter") HOME's KNOB 1
- * and 2, for the selected voice: CUTOFF, the voice filter's (wave 4: every synth voice; the drums: their track filter,
- * P_TFLT); DECAY, the decay of the envelope that moves the sound: the filter's own while it is OWN (ACID's 303 decay),
- * else the amp ENV's DEC; on the
- * drums the selected sound's decay on every kit (PHEBUS wave 3: its AMP page's DEC / DECAY; a built-in kit's first turn
- * makes the project's copy, ui_drum.c). (KNOB 3 the STUTTER lane on /
- * off, KNOB 4 LEVEL: ui_input.c tracks_edit) */
-static int16_t *home_knob(uint32_t k, const param_desc_t **d)
+/* HOME's knobs (Ben, 29 Nov 2026, by picker: "KNOB 1 CUTOFF, KNOB 2 DECAY (fixed), KNOB 3 SLICER (left off, then depth 0 to
+ * 100 %), KNOB 4 SPICE (LEVEL leaves HOME; it stays on the mixer and hold EDIT + PRESETS)"), for the voice ALGORITHM picks, 1, 2,
+ * 3 or the drums; and a fifth position past DR, FX (home_fx: the drums stay selected under it): "KNOB 1 LANE (the FX sequence
+ * on/off), FILTER (DJ sweep: centre clean, left low-pass, right high-pass), SPACE (delay + reverb throw)" and FOLLOW on / off for
+ * voices 2 and 3 together; a tap of FX there opens the FX step sequencer (ui_nav.c). Turned: ui_input.c tracks_edit.
+ *   CUTOFF  a synth voice's voice filter; the drums' track FILTER (P_TFLT)
+ *   DECAY   a synth voice: the amp ENV's DECAY, and how long a note lasts: SUSTAIN at the top (the dial full, "SUS"), it only
+ *           holds; turned down from there SUSTAIN goes to 0 and the note dies away over DECAY (until 29 Nov 2026 the knob moved
+ *           DECAY alone, which the dry starting sounds, SUSTAIN full, never let be heard). The drums: the selected sound's
+ *           decay, a HEX sound's DEC; a CLASSIC sound's tone DECAY and noise NS DEC together (its hats, clap, cymbals and
+ *           shaker are noise: the tone's DECAY alone did nothing on them)
+ *   SLICER  the voice's (the drums': the kit's) SLICER: fully left OFF; a turn right ON (as it was, else STUT) at DEPTH 0 %,
+ *           then DEPTH up to 100 %
+ *   SPICE   the voice's (the drums') SPICE, 0..100 % (spice.c) */
+static uint8_t home_fx;                                 /* HOME's ALGORITHM at FX, the fifth position (song.sel stays DR) */
+static uint8_t sl_last[NTRK];                           /* (KNOB 3) each voice's SLICER type while on, for switching it on again */
+/* ALGORITHM turned on HOME: 1, 2, 3, DR, then FX (only here; elsewhere it stops at DR) */
+static void home_algo(int32_t s)
+{
+    if (home_fx) {
+        if (s < 0)
+            home_fx = 0, ui.force = 1;
+        return;
+    }
+    if (s > 0 && song.sel == TRK_DRUM) {
+        home_fx = 1;
+        ui.force = 1;
+        return;
+    }
+    track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
+}
+#define HOME_SUS 128                                    /* (DECAY's place past DECAY 127: SUSTAIN on, the note held) */
+static int32_t home_dec_pos(const track_t *t) { return t->p[P_SUS] ? HOME_SUS : t->p[P_DEC]; }
+/* the drums: which of the selected CLASSIC sound's decays HOME's DECAY moves (bit 0 the tone's, bit 1 the noise's); a HEX
+ * sound's DEC: 1 */
+static uint32_t home_ddec(void)
+{
+    uint32_t l = drum_lane & 15u, m = 0;
+    const uint8_t *sn = lane_snd(l);
+    const dlfo_t *lf = lane_lfo(l);
+    if (drum_model() != DM_SYN)
+        return 1u;
+    if (dsp_get(DM_SYN, sn, lf, l, DSP_S0 + DS_WAVE) && dsp_get(DM_SYN, sn, lf, l, DSP_S0 + DS_TONE))
+        m |= 1u;
+    if (dsp_get(DM_SYN, sn, lf, l, DSP_S0 + DS_NOISE) && dsp_get(DM_SYN, sn, lf, l, DSP_S0 + DS_NLVL))
+        m |= 2u;
+    return m ? m : 1u;
+}
+/* the drums' DECAY shown: the tone's while the sound has one, else the noise's */
+static uint32_t home_ddec_id(void)
+{
+    return drum_model() != DM_SYN ? DSP_DEC : (home_ddec() & 1u) ? DSP_S0 + DS_DECAY : DSP_S0 + DS_NDEC;
+}
+/* the selected drum sound's decay moved by sk: a CLASSIC sound's tone DECAY and noise NS DEC together (each by its own range),
+ * a HEX sound's DEC. HOME's KNOB 2 and hold ENV + PRESETS (envelope LENGTH) both turn it (30 Nov 2026) */
+static void home_ddec_move(int32_t sk)
+{
+    uint32_t m = home_ddec(), l = drum_lane & 15u, model = drum_model(), b;
+    for (b = 0; b < 2u; b++) {
+        uint32_t id = model != DM_SYN ? DSP_DEC : b ? DSP_S0 + DS_NDEC : DSP_S0 + DS_DECAY;
+        const param_desc_t *d = dsp_desc(model, lane_snd(l), id);
+        if ((m >> b) & 1u && d)
+            drum_param_set(id, clamp(snd_val(l, id) + sk, d->min, d->max));
+    }
+}
+/* knob k's label, value, dial (0..1000; -1 none) on HOME as it stands; 0: nothing to turn (dim) */
+static int home_dial(uint32_t k, const char **lab, char *v, int32_t *ratio)
 {
     track_t *t = TSEL;
-    uint32_t i, kit = 0;
-    if (is_drum(t)) {
-        static int16_t dec;                             /* (PHEBUS wave 3: the selected sound's DECAY, every kit: a mirror;
-                                                         * ui_input.c tracks_edit turns it through the drum pages') */
-        if (!k) {
-            *d = &TP[P_TFLT];
-            return &t->p[P_TFLT];
+    const param_desc_t *d;
+    const char *u;
+    int32_t x;
+    static const char *const LV[4] = {"CUTOFF", "DECAY", "SLICER", "SPICE"}, *const LF[4] = {"LANE", "FILTER", "SPACE", "FOLLOW"};
+    *lab = home_fx ? LF[k & 3u] : LV[k & 3u];
+    *ratio = 0;
+    if (home_fx) {
+        switch (k) {
+        case 0:
+            str_cpy(v, stl.act ? "ON" : "OFF", 8);
+            *ratio = stl.act ? 1000 : 0;
+            break;
+        case 1:
+            x = song.g[G_FILT];
+            param_format(&GP[G_FILT], x, v, &u);
+            *ratio = (x + 64) * 1000 / 127;
+            break;
+        case 2:
+            fmt_int(v, fx_space);
+            *ratio = fx_space * 10;
+            break;
+        default: {
+            uint32_t f = (kx[1][KX_FOLLOW] ? 1u : 0u) | (kx[2][KX_FOLLOW] ? 2u : 0u);
+            str_cpy(v, f == 3u ? "ON" : f == 1u ? "V2" : f == 2u ? "V3" : "OFF", 8);   /* (one of them on, from its KEY page) */
+            *ratio = f == 3u ? 1000 : f ? 500 : 0;
+            break;
         }
-        (void)kit;
-        if (!(*d = dsp_desc(drum_model(), lane_snd(drum_lane), drum_dec_id())))
-            return 0;
-        dec = (int16_t)dsp_get(drum_model(), lane_snd(drum_lane), lane_lfo(drum_lane), drum_lane, drum_dec_id());
-        return &dec;
+        }
+        return 1;
     }
-    /* (PHEBUS wave 4) every synth voice the same: CUTOFF the voice filter's; DECAY always the amp ENV's
-     * (Ben, 23 Nov 2026; wave 4 had made it the filter's own envelope's while that is OWN) */
-    (void)i;
-    i = k ? P_DEC : P_FCUT;                              /* (Ben, 23 Nov 2026: "it should be the amp envelope decay") */
-    *d = &TP[i];
-    return &t->p[i];
+    if (k == 0u) {
+        x = is_drum(t) ? t->p[P_TFLT] : t->p[P_FCUT];
+        d = is_drum(t) ? &TP[P_TFLT] : &TP[P_FCUT];
+    } else if (k == 1u && is_drum(t)) {
+        uint32_t id = home_ddec_id();
+        if (!(d = dsp_desc(drum_model(), lane_snd(drum_lane), id))) {
+            str_cpy(v, "--", 8);
+            return 0;
+        }
+        x = dsp_get(drum_model(), lane_snd(drum_lane), lane_lfo(drum_lane), drum_lane, id);
+    } else if (k == 1u) {
+        x = home_dec_pos(t);
+        if (x == HOME_SUS) {
+            str_cpy(v, W_SUS, 8);
+            *ratio = 1000;
+            return 1;
+        }
+        d = track_desc(t, P_DEC);
+        param_format(d, x, v, &u);
+        dval_fit(v);
+        *ratio = x * 1000 / HOME_SUS;
+        return 1;
+    } else if (k == 2u) {
+        if (t->p[P_SLCR] == SL_OFF) {
+            str_cpy(v, "OFF", 8);
+            return 1;
+        }
+        fmt_int(v, (t->p[P_SLDEPTH] * 100 + 63) / 127);
+        *ratio = t->p[P_SLDEPTH] * 1000 / 127;
+        return 1;
+    } else {
+        x = (int32_t)spice_pct(t);
+        fmt_int(v, x);
+        *ratio = x * 10;
+        return 1;
+    }
+    param_format(d, x, v, &u);
+    dval_fit(v);
+    *ratio = (x - d->min) * 1000 / (d->max > d->min ? d->max - d->min : 1);
+    return 1;
 }
 static void studio_tracks_draw(void)
 {
@@ -203,41 +313,27 @@ static void studio_tracks_draw(void)
         op_header("HOME", TE_G3, live_sec >= 0 && live_sec <= 3 ? ti : "PHEBUS", &head);
     }
     op_home_body();                                    /* the deck, the selected track, the four lanes (ui_op.c) */
-    {   /* KNOB 1 cutoff, 2 decay of the selected voice, 3 the STUTTER lane on / off (everyone's), 4 the voice's level. (wave 7)
-         * the pages' dials: one tall face in fixed 40 px columns, no units (as the ENV page shows a decay), so all four
-         * values are one size; the voice's in its colour, STUT white-grey */
-        track_t *t = TSEL;
+    {   /* the four knobs as home_dial has them. (wave 7) the pages' dials: one tall face in fixed 40 px columns, no units (as
+         * the ENV page shows a decay), so all four values are one size; a voice's in its colour, the FX position's white-grey
+         * (the whole mix) */
         static char v[4][12];
-        static const char *const lab[4] = {"CUTOFF", "DECAY", "STUT", "LEVEL"};
         static uint16_t tint[4];
-        const char *val[4] = {v[0], v[1], v[2], v[3]}, *u;
+        const char *lab[4], *val[4] = {v[0], v[1], v[2], v[3]};
         int32_t ratio[4];
-        uint32_t lvl = is_drum(t) ? song.g[G_DRLVL] : t->p[P_LEVEL], k, dim = t->p[P_MUTE] ? 8u : 0u;   /* (muted: its real level,
-                                                         * grey, review 19) */
-        for (k = 0; k < 2u; k++) {
-            const param_desc_t *d;
-            int16_t *vp = home_knob(k, &d);
-            if (!vp) {                                  /* (a drum kit with no DEC to turn) */
-                str_cpy(v[k], "--", 8);
-                ratio[k] = 0;
+        uint32_t k, dim = 0, sig = song.sel * 31u + 0x40E5u + home_fx * 977u;
+        uint16_t col = home_fx ? TE_G4 : TE_COL[song.sel & 3u];
+        for (k = 0; k < 4u; k++) {
+            if (!home_dial(k, &lab[k], v[k], &ratio[k]))
                 dim |= 1u << k;
-                continue;
-            }
-            param_format(d, *vp, v[k], &u);
-            dval_fit(v[k]);
-            ratio[k] = (*vp - d->min) * 1000 / (d->max > d->min ? d->max - d->min : 1);
+            tint[k] = col;
         }
-        str_cpy(v[2], stl.act ? "ON" : "OFF", 8);
-        ratio[2] = stl.act ? 1000 : 0;
-        fmt_int(v[3], (int32_t)lvl * 100 / 127);
-        ratio[3] = (int32_t)lvl * 1000 / 127;
-        tint[0] = tint[1] = tint[3] = TE_COL[song.sel & 3u];
-        tint[2] = TE_G4;                                /* (the stutter: everyone's) */
         dial_tint = tint;
-        op_dials(lab, val, ratio, 0, dim, TE_COL[song.sel & 3u], song.sel * 31u + 0x40E5u, &footer);
+        op_dials(lab, val, ratio, 0, dim, col, sig, &footer);
         dial_tint = 0;
     }
+    op_bar_home = 1;                                   /* (the strip with HOME's fifth position, FX) */
     op_trackbar(&bar);
+    op_bar_home = 0;
 }
 
 /* ---------------------------------------------------------------- DRUMS --- */

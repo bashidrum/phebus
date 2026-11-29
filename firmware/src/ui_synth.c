@@ -166,15 +166,12 @@ static void syn_trig_vals(int32_t first, uint32_t half, const char *lab[4], char
     }
     if (half) {                                         /* FLAG RETRIG NUDGE */
         uint32_t f = (st->flags & SF_ACCENT ? 1u : 0u) | (st->flags & SF_SLIDE ? 2u : 0u);
-        if (first < 0) {                                /* (wave 5) nothing held: Spice and Dice, the MiniFreak's */
-            const mxt_t *m = &mxt[song.sel % NPART];
-            lab[0] = "SPICE", lab[1] = "DICE", lab[2] = lab[3] = "";
-            fmt_int(v[0], (m->spice * 100 + 63) / 127);
-            v[1][0] = '#';
-            fmt_int(v[1] + 1, m->dice);
-            dval_fit(v[1]);
-            ratio[0] = m->spice * 1000 / 127;
-            ratio[1] = m->dice % 100 * 10;
+        if (first < 0) {                                /* nothing held: SPICE (spice.c), a percentage */
+            uint32_t sp = mxt[song.sel % NPART].spice;
+            lab[0] = "SPICE", lab[1] = lab[2] = lab[3] = "";
+            fmt_int(v[0], (int32_t)sp);
+            str_cpy(v[0] + str_len(v[0]), "%", 2);
+            ratio[0] = (int32_t)sp * 10;
             return;
         }
         str_cpy(v[0], SG_FLAG[f], 4);

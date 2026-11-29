@@ -400,8 +400,14 @@ static volatile uint32_t note_hits[NPART][4];
 static volatile uint8_t vis_hit, vis_kick_hit, vis_note[NTRK];
 
 static void trk_note_on_(track_t *t, uint32_t note, uint32_t vel);
+/* (29 Nov 2026) FOLLOW (seq.c harmony.c): the note a follower plays for the one asked (and kept, to end it), voice 1's chord
+ * marked to be looked at again; its note-off: the note to end (0xFFFF: another held note still plays it) */
+static uint32_t fol_on(track_t *t, uint32_t note, uint32_t vel);
+static uint32_t fol_off(track_t *t, uint32_t note);
+static void fol_all_off(const track_t *t);
 static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)   /* (3.1.3: timed in the measuring build) */
 {
+    note = fol_on(t, note, vel);
 #if KARMA_PCOST
     uint32_t t0 = fm1_ticks(), k = (uint32_t)(t - trk);
     trk_note_on_(t, note, vel);
@@ -485,6 +491,9 @@ static void strum_cancel(const track_t *t, uint32_t note, int all)
 static void trk_note_off_(track_t *t, uint32_t note);
 static void trk_note_off(track_t *t, uint32_t note)   /* (3.1.5 test 13: timed in the measuring build) */
 {
+    strum_cancel(t, note, 0);                           /* (a strummed note still waiting: as it was asked) */
+    if ((note = fol_off(t, note)) > 127u)
+        return;
 #if KARMA_PCOST
     uint32_t t0 = fm1_ticks();
     trk_note_off_(t, note);
@@ -535,6 +544,7 @@ static void trk_all_off(track_t *t)
 {
     uint32_t i;
     strum_cancel(t, 0, 1);
+    fol_all_off(t);
     for (i = 0; i < NVOICE; i++) {
         t->v[i].gate = 0;
         t->v[i].stage = t->v[i].active ? 3 : 0;

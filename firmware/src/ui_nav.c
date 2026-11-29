@@ -287,6 +287,11 @@ static void nav_button(uint32_t b)
         if (c != CT_HOME && !home_ret)
             home_ret_take();
     }
+    if (b == B_FX && c == CT_HOME && home_fx) {        /* (29 Nov 2026, Ben: "Tap FX there: opens it") HOME's FX position: the
+                                                         * FX step sequencer */
+        nav_go(CT_STUT, 0);
+        return;
+    }
     if (is_drum(TSEL) && b == B_ARP && c == CT_CHROM) { /* (the drum voice's ARP: CHROMATIC; again: the keys are steps again) */
         drum_keys = DK_PLAY;
         ui.force = 1;

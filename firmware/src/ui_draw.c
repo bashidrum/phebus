@@ -124,6 +124,7 @@ static void graph_scale(const track_t *t, uint16_t c)
     }
     piano_draw(18, 62, 38, on, root, c, TE_G3);
 }
+#include "ui_chord.c"                                   /* (29 Nov 2026) the chord tools' screens: KEY's chord, PROG, FOLLOW */
 
 
 static uint32_t str_hash(uint32_t h, const char *s)
@@ -158,6 +159,8 @@ static uint32_t graph_signature(void)
         h ^= (ui.frame / 2u + 1u) * 40503u;
     if (pg->graph == GR_PROJ)                        /* (the bank) the two summaries, the live state */
         h ^= projpg_sig() * 2654435761u;
+    if (pg->graph == GR_SCALE || pg->graph == GR_PROG || pg->graph == GR_FOLLOW)   /* (29 Nov 2026) the chords played */
+        h ^= chord_sig() * 2246822519u;
     return h;
 }
 /* preset browser (SAVE > PRESETS): the choosers' list (ui_big.c), here in the page's body: the sound large between two rules,
@@ -463,6 +466,15 @@ static void draw_graph(void)
     const track_t *t = TSEL;
     uint16_t c = TE_COL[song.sel & 3u];               /* LIVE: the curves in the track's colour */
     uint32_t sig, top, drum_note = is_drum(t) && !page_for_drum(pg);
+    if (pg->graph == GR_SCALE || pg->graph == GR_PROG || pg->graph == GR_FOLLOW) {   /* (29 Nov 2026) the chords sounding */
+        chord_look(song.sel % NPART);
+        chord_look(0);
+        if (pg->graph == GR_FOLLOW && !hc_wanted()) {   /* (FOLLOW off: the ISR does not look; the screen does, as it would) */
+            fm1_irq_off();
+            hc_resolve();
+            fm1_irq_on();
+        }
+    }
     sig = graph_signature();
     if (!ui.force && sig == ui.graph_sig)
         return;
@@ -477,6 +489,14 @@ static void draw_graph(void)
         switch (pg->graph) {
         case GR_SCALE:
             graph_scale(t, c);
+            break;
+        case GR_PROG:
+            cv_oy = 0;
+            graph_prog(t);
+            break;
+        case GR_FOLLOW:
+            cv_oy = 0;
+            graph_follow(t);
             break;
         case GR_ARP:
             cv_oy = 0;
@@ -520,12 +540,16 @@ static void draw_graph(void)
         }
     }
     if (!drum_note && !is_drum(t) && !big_page(pg) && pg->graph != GR_BROWSE && pg->graph != GR_SLOTS &&
-        pg->graph != GR_USER && pg->graph != GR_SPATT && pg->graph != GR_UKIT && pg->graph != GR_PROJ) {                      /* over a graph (they keep to the lower rows): the track's sound */
+        pg->graph != GR_USER && pg->graph != GR_SPATT && pg->graph != GR_UKIT && pg->graph != GR_PROJ &&
+        pg->graph != GR_PROG && pg->graph != GR_FOLLOW) {   /* over a graph (they keep to the lower rows): the track's sound */
         cv_oy = 0;
         op_names(t);
+        if (pg->graph == GR_SCALE)
+            graph_scale_chord(t);                       /* (29 Nov 2026) and the chord it sounds */
     }
     top = !drum_note && (pg->graph == GR_BROWSE || pg->graph == GR_SLOTS || pg->graph == GR_USER || pg->graph == GR_SPATT || pg->graph == GR_UKIT ||
-                                     pg->graph == GR_PROJ || big_page(pg));   /* these draw from the top */
+                                     pg->graph == GR_PROJ || pg->graph == GR_PROG || pg->graph == GR_FOLLOW ||
+                                     pg->graph == GR_SCALE || big_page(pg));   /* these draw from the top */
     cv_oy = 0;
     /* graphs keep out of the top G_OY rows: skip them unless something is (or was) there; on the sound chain the
      * bottom rows are the signal path's (draw_foot) */
@@ -543,7 +567,7 @@ static void nav_tabs(uint16_t col, const char *banner, uint32_t *cache);
 static int key_strip_live(void)
 {
     return !ui.menu && ui.layer == LY_PLAY && !on_drum_page() && cur_page()->cat == CT_KEY && !is_drum(TSEL) &&
-           TSEL->p[P_CHORD];
+           (TSEL->p[P_CHORD] || kx[song.sel % NPART][KX_KEYS]);   /* (29 Nov 2026: KEYS PROG too) */
 }
 static int __attribute__((noinline)) key_strip_on(void) { return key_strip_live() && !vis_shown() && !rec_wait; }
 static void draw_foot(void)
@@ -551,7 +575,7 @@ static void draw_foot(void)
     const page_t *pg = cur_page();
     nav_tabs(pg->scope == SC_GLOBAL ? TE_G4 : TE_COL[(is_drum(TSEL) ? TRK_DRUM : song.sel) & 3u], 0, &ui.foot_sig);
     if (key_strip_on()) {
-        static const char *const CM[11] = {"3RD", "7TH", "SUS4", "9TH", "INV", "3RD", "7TH", "SUS4", "9TH", "INV", "3RD"};
+        static const char *const CM[11] = {"3RD", "7TH", "SUS4", "9TH", "INV", "3RD", "7TH", "SUS4", "9TH", "INV", "BORROW"};
         uint32_t i, on = 0;
         for (i = 0; i < 11u; i++)
             on |= ((fm1_in.notes >> PUNCH_BLACK[i]) & 1u) << i;
@@ -591,6 +615,12 @@ static void draw_columns(void)                         /* the four knobs of the 
         static uint32_t bar;
         op_trackbar(&bar);
     }
+}
+/* (29 Nov 2026) FOLLOW's knobs that do nothing as set: CLASH BASS PEDAL with FOLLOW OFF, PEDAL with BASS not on it (dim) */
+static int kx_dim(uint32_t id)
+{
+    const int16_t *x = kx[song.sel % NPART];
+    return (id >= V_CLASH && id <= V_PEDAL && !x[KX_FOLLOW]) || (id == V_PEDAL && x[KX_BASS] != 4);
 }
 static void draw_columns_set(void)
 {
@@ -703,11 +733,14 @@ static void draw_columns_set(void)
         if (cur_page()->id[c] == G_INFO && cur_page()->scope == SC_GLOBAL) {
             fmt_int(val, (int32_t)(song.cpu_q8 * 100u / 256u));
             unit = "%";
+        } else if (d->names == N_PROG) {                /* (29 Nov 2026) the progression's number (its name: the page, the list) */
+            fmt_int(val, *vp + 1);
+            unit = "";
         } else {
             param_format(d, *vp, val, &unit);
         }
-        draw_column(c, d->label, val, unit, dev_dim(cur_page()->id[c]) ? C_DIM : VAL(c), d->fmt == F_ENUM && d->max < 2 ? -1 : RATIO(d, *vp),
-                    param_icon(d, *vp));
+        draw_column(c, d->label, val, unit, dev_dim(cur_page()->id[c]) || kx_dim(cur_page()->id[c]) ? C_DIM : VAL(c),
+                    d->fmt == F_ENUM && d->max < 2 ? -1 : RATIO(d, *vp), param_icon(d, *vp));
     }
 }
 

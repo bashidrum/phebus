@@ -86,7 +86,9 @@ $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/fx251_test" tests/fx251_test.c $P
 run "after Felucca 1.4 / 1.5: INSERT, filter TYPE, ENV SYNC, LFO 2, drum mutes, MIDI LEARN" "$OUT/fx251_test"
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/voice4_test" tests/voice4_test.c $PLX -lm
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/fx5_test" tests/fx5_test.c $PLX -lm
-run "PHEBUS wave 5: FX slots (each type, bypass, no FX by default), every matrix source to every destination, the fixed cells, Spice and Dice, projects" "$OUT/fx5_test"
+run "PHEBUS wave 5: FX slots (each type, bypass, no FX by default), every matrix source to every destination, the fixed cells, SPICE, projects" "$OUT/fx5_test"
+$CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/spice_test" tests/spice_test.c $PLX -lm
+run "SPICE: 0 % exactly as written and back, the same each loop, more at every step, its layers, in scale and register, the kick, no stuck notes, projects old and new (WAV previews: give a folder)" "$OUT/spice_test"
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/fx8_test" tests/fx8_test.c $PLX -lm
 $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/mx11_test" tests/mx11_test.c $PLX -lm
 run "PHEBUS wave 11: the matrix's layout 2 (19 columns), old matrices read and sounding as wave 10 (tests/mx11_ref.txt)" "$OUT/mx11_test" tests/mx11_ref.txt
@@ -115,6 +117,10 @@ $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w16_test" 
 run "the screen's big words: a lit step held 0.4 s stays; what changes your work full screen for 1.2 s, hints small; the choosers' big list" "$OUT/w16_test" "$OUT"
 $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w17_test" tests/w17_test.c $PLX -lm
 run "the keys keep the page's behaviour under a screensaver, the overlays, the REC screen, holds and changes (each key mode x each); nothing stuck when settings change with keys held" "$OUT/w17_test" "$OUT"
+$CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w18_test" tests/w18_test.c $PLX -lm
+run "the chord tools: SMOOTH voicing, BORROW, FOLLOW (each CLASH, BASS, the PEDAL rules, nothing stuck), KEYS PROG, the library in every key, B-SIDE, projects, the screens and the lists' headings" "$OUT/w18_test" "$OUT"
+$CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w19_test" tests/w19_test.c $PLX -lm
+run "HOME's knobs: 1, 2, 3, DR then FX on ALGORITHM; CUTOFF, DECAY (heard: every voice, every drum sound), ENV LENGTH on the drums (heard, all 16), SLICER, SPICE; FX's LANE, FILTER and SPACE (heard), FOLLOW, FX tapped; colours; projects; SPICE on the chord's tones under FOLLOW" "$OUT/w19_test" "$OUT"
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -o "$OUT/ui_pages_test" tests/ui_pages_test.c $PLX -lm
 run "live UI: pages, layers (punch, steps, erase, roll, key, mix), holds, drums, REC, fuzz" "$OUT/ui_pages_test" "$OUT"
 # no divide by 0 (the FM-1 runs with the div0 trap off, hal/fm1_irq.h: a real one would give a wrong value

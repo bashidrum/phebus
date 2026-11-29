@@ -22,7 +22,7 @@ Three things and nothing else: melodic voices that work like the Arturia MiniFre
 - **SYNTH: three melodic voices, the MiniFreak's way.** The same pages on every voice: an oscillator Type (31 on every
   voice: ACID, JUNO, the Plaits and Elements models) with three macros, one resonant filter with its own envelope or linked
   to the amp's, the amp envelope, three FX slots, and a mod matrix grid. Step entry on the keys, locks the Rytm's way,
-  step record, Spice and Dice.
+  step record, SPICE (one knob that makes a part wilder, back to exactly what you wrote at 0 %).
 - **DRUM: 16 sounds, the Rytm's way.** Pick a sound, the 16 keys are its steps, hold a step and turn to lock. Every sound
   has SRC, FLTR, AMP and LFO pages; every kit can be edited (your copy is saved with the project). Per-hit velocity,
   conditions, chance, nudge and retrig; MUTE, CHROMATIC and FILL.

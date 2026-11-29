@@ -97,6 +97,12 @@ static const char *const N_ENGNAME[] = {"ANALOG", "DIGITAL", "PHASE", "LOFI", "S
 _Static_assert(sizeof N_ENGNAME / sizeof N_ENGNAME[0] == NENGINES, "a name an engine");
 
 #include "vtype.c"            /* (PHEBUS wave 4) the oscillator Types and their macros */
+#include "hprog.c"            /* (29 Nov 2026) the progressions KEYS PROG plays (seq.c harmony.c) */
+/* (29 Nov 2026) the KEY category's chord tools (core.h kx): KEYS, the PROG page; FOLLOW, CLASH, BASS, PEDAL, the FOLLOW page */
+static const char *const N_HKEYS[] = {"OPEN", "PROG"};
+static const char *const N_CLASH[] = {"CHORD", "NICE", "SCALE", "FREE"};
+static const char *const N_BASS[] = {"ROOT", "3RD", "5TH", "7TH", "PEDAL"};
+static const char *const N_PEDAL[] = {"COMMON", "5TH", "3RD"};
 #define PD(l, f, mn, mx, df) {l, f, mn, mx, df, 0, 0}
 #define PE(l, n, df) {l, F_ENUM, 0, (int16_t)(sizeof(n) / sizeof(n[0]) - 1), df, n, 0}
 
@@ -153,7 +159,7 @@ static const param_desc_t TP[P_COUNT] = {
     [P_CHORD] = PE("CHORD", N_CHORD, 0),
     [P_TFLT] = PD("FILTER", F_FILT, -64, 63, 0),   /* (wave 8: the drum voice's own, its FX tab) */
     [P_STRUM] = PD("STRUM", F_INT, -60, 60, 0),   /* ms a note: > 0 low to high (down), < 0 high to low */
-    [P_VLEAD] = PE("VLEAD", N_ONOFF, 0),
+    [P_VLEAD] = PE(W_SMOOTH, N_ONOFF, 0),   /* (29 Nov 2026, Ben's pick "Smooth voicing") */
     /* 2.6, after Felucca 1.5 / 1.4. The INSERT (fx.c track_insert): TYPE OFF = as before. A B C as the editor
      * protocol names them; the device shows the type's own labels (ins_desc) */
     [P_ITYPE] = PE("INSERT", N_ITYPE, 0),
@@ -539,7 +545,8 @@ static int32_t fam_stage(uint32_t fam)             /* the chain's stage of a fam
 }
 enum { SC_TRACK, SC_GLOBAL, SC_ENGINE, SC_STEP, SC_TRK, SC_DRUM };
 enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_BROWSE, GR_SLOTS, GR_USER, GR_TRK,
-       GR_SLCR, GR_INS, GR_HEX, GR_XSLOT, GR_LFO2, GR_MATRIX, GR_SENDS, GR_SPATT, GR_UKIT, GR_PROJ };
+       GR_SLCR, GR_INS, GR_HEX, GR_XSLOT, GR_LFO2, GR_MATRIX, GR_SENDS, GR_SPATT, GR_UKIT, GR_PROJ,
+       GR_PROG, GR_FOLLOW };    /* (29 Nov 2026) KEY's PROG and FOLLOW pages (ui_chord.c) */
 
 typedef struct {
     const char *title;
@@ -585,6 +592,9 @@ enum { V_COLOR_GONE = 0xD0, V_ZOOM_GONE, V_DISCO, V_LIGHTS, V_KEYS, V_NOTES, V_L
 #define V_DEV0 V_COLOR_GONE
 #define V_DEVN V_SAVER
 _Static_assert(P_COUNT < V_DEV0 && G_COUNT < V_DEV0 && V_DEVN < 0xE8u, "the DEVICE ids above every parameter, below 0xE8");
+/* (29 Nov 2026) the chord tools' knobs, each voice's (core.h kx): page_desc */
+enum { V_HKEYS = 0xE0, V_PROG, V_BSIDE, V_FOLLOW, V_CLASH, V_BASS, V_PEDAL };
+_Static_assert(V_HKEYS > V_DEVN && V_PEDAL < V_LEARN && V_PEDAL - V_HKEYS + 1 == KX_N, "the chord tools' ids: one a setting");
 _Static_assert(P_COUNT <= V_TYPE, "the virtual knob ids above every parameter");
 
 static const page_t PAGES[] = {
@@ -673,6 +683,11 @@ static const page_t PAGES[] = {
     {"LIGHTS", FAM_GLO, SC_GLOBAL, GR_NONE, {V_DISCO, V_LIGHTS, V_KEYS, V_NOTES}, SEL_NONE, CT_DEVICE},
     {"AUDIO", FAM_GLO, SC_GLOBAL, GR_NONE, {V_LOWCUT, V_USB, 0xFF, 0xFF}, SEL_NONE, CT_DEVICE},
     {"TOOLS", FAM_GLO, SC_GLOBAL, GR_NONE, {V_CALIB, V_ABOUT, 0xFF, 0xFF}, SEL_NONE, CT_DEVICE},
+    /* (29 Nov 2026, Ben: chord tools for French touch loops) KEY's third and fourth pages, after KEY 2 (last in the list so no
+     * page moves its index): PROG, the keys locked to a progression (KEYS OPEN / PROG, the progression, its B-SIDE); FOLLOW,
+     * voices 2 and 3 moving with voice 1's chords (FOLLOW, CLASH, BASS, PEDAL; not on voice 1) */
+    {"PROG", FAM_SCL, SC_TRACK, GR_PROG, {V_HKEYS, V_PROG, V_BSIDE, 0xFF}, SEL_NONE, CT_KEY},
+    {"FOLLOW", FAM_SCL, SC_TRACK, GR_FOLLOW, {V_FOLLOW, V_CLASH, V_BASS, V_PEDAL}, SEL_NONE, CT_KEY},
 };
 #define NPAGES (sizeof(PAGES) / sizeof(PAGES[0]))
 
@@ -695,6 +710,8 @@ static int page_shown(const page_t *pg)
 {
     if (pg->graph == GR_HEX)                         /* (the HEX sound pages: cut, PHEBUS wave 3: the drum screen's pages) */
         return 0;
+    if (pg->graph == GR_FOLLOW || pg->graph == GR_PROG)   /* (29 Nov 2026) FOLLOW: voices 2 and 3 (voice 1 is the chords) */
+        return !is_drum(TSEL) && (pg->graph == GR_PROG || song.sel % NTRK != 0u);
     if (fam_stage(pg->fam) >= 0)                     /* (wave 8) the chain is the synth voices'; the drum voice's pages are
                                                          * the drum screen's (SRC FLTR AMP LFO FX: ui_drum.c) */
         return !is_drum(TSEL);
@@ -819,6 +836,13 @@ static const param_desc_t *page_desc(const page_t *pg, uint32_t slot, int16_t **
     if (pg->scope == SC_TRK) {
         *valp = 0;
         return 0;
+    }
+    if (pg->scope == SC_TRACK && !is_drum(TSEL) && id >= V_HKEYS && id <= V_PEDAL) {   /* (29 Nov 2026) the chord tools */
+        static const param_desc_t KD[KX_N] = {PE("KEYS", N_HKEYS, 0), PE("PROG", N_PROG, 0), PE("B-SIDE", N_BSIDE, 0),
+                                              PE("FOLLOW", N_ONOFF, 0), PE("CLASH", N_CLASH, 0), PE("BASS", N_BASS, 0),
+                                              PE("PEDAL", N_PEDAL, 0)};
+        *valp = &kx[song.sel % NPART][id - V_HKEYS];
+        return &KD[id - V_HKEYS];
     }
     if (pg->scope == SC_TRACK && !is_drum(TSEL) && id >= V_XA && id <= V_MK4) {   /* (wave 5) the slots, LFO 2, the matrix */
         static int16_t vv[4];

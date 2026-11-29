@@ -1009,43 +1009,23 @@ int main(int argc, char **argv)
           px_count(190, Y_GRAPH + G_OY, 50, 20, TE_G2) == 0,
           "ENV, no note playing: the level and GATE readout hidden (review 19)");
     check(px_count(0, OP_KNOB_Y + 5, 240, 16, C_WHITE) == 0, "ENV: the touched knob keeps the voice colour (no white, review 16e)");
-    {   /* review 19: HOME, a muted track: its real level, dim, with MUTE (not LEVEL 0) */
-        int16_t m = trk[0].p[P_MUTE];
-        song.sel = 0; trk[0].p[P_MUTE] = 1; go_home(); ui.force = 1; frame();
-        check(px_count(178, OP_KNOB_Y + 26, 56, 26, TE_G3) > 40 && px_count(178, OP_KNOB_Y + 26, 56, 26, TE_COL[0]) == 0,
-              "HOME, track 1 muted: LEVEL (KNOB 4, PHEBUS) shows its level in grey, with MUTE");
-        trk[0].p[P_MUTE] = m; go_home(); ui.force = 1; frame();
-        open_family(FAM_ENV); ui.force = 1; frame();
-    }
-    {   /* PHEBUS (Ben, 21 Nov 2026, picker "Cutoff, decay, FX, level"; FX: "just turned on and off the stutter"): HOME's
-         * knobs: CUTOFF and DECAY of the selected voice (its engine's CUT / DECAY, else FILTER / the ENV's DEC; drums: the
-         * track filter, a HEX sound's DEC), STUTTER (the lane on / off, drawn neutral), LEVEL; pan on the mixer (GLO + 11) */
+    {   /* HOME's knobs (Ben, 29 Nov 2026, by picker; tests/w19_test.c has the whole of it): on a voice CUTOFF, DECAY, SLICER,
+         * SPICE (LEVEL left HOME: the mixer, hold EDIT + PRESETS); the drums' CUTOFF their track FILTER, DECAY the selected
+         * sound's. (PHEBUS, 21 Nov 2026 until then: "Cutoff, decay, FX, level") */
         static track_t keep[NTRK];
         static dpat_t keep_dp;                          /* (PHEBUS wave 2: the drum pattern is not in trk[]) */
-        const param_desc_t *d;
-        int16_t lv, *vp, tf = trk[2].p[P_TFLT], kit = TDRUM->p[P_E0];
+        int16_t lv, kit = TDRUM->p[P_E0];
         uint32_t act = stl.act, k, ok;
+        const char *lab;
+        char hv[12];
+        int32_t hr;
         memcpy(keep, trk, sizeof keep); keep_dp = dpat;
-        set_engine_of(&trk[0], ENGI_ACID); song.sel = 0; frame();
-        /* every voice the same: CUTOFF the voice filter's, DECAY always the amp ENV's (Ben, 23 Nov 2026: "it should be the
-         * amp envelope decay"), even while the filter's envelope is OWN, as on INIT ACID */
-        check(home_knob(0, &d) == &trk[0].p[P_FCUT] && home_knob(1, &d) == &trk[0].p[P_DEC],
-              "HOME knobs, ACID (filter envelope OWN): CUTOFF the voice filter's, DECAY the amp ENV's");
-        set_engine_of(&trk[0], ENGI_JUNO); frame();
-        check(home_knob(0, &d) == &trk[0].p[P_FCUT] && str_eq(d->label, "CUTOFF") && home_knob(1, &d) == &trk[0].p[P_DEC],
-              "HOME knobs, JUNO: CUTOFF the voice filter's, DECAY the amp ENV's (LINK)");
-        set_engine_of(&trk[2], ENGI_PRISM); song.sel = 2; frame();   /* (28 Nov 2026: voice 3 starts on JUNO; PLAITS put on) */
-        check(trk[2].eng_req == ENGI_PRISM && home_knob(0, &d) == &trk[2].p[P_FCUT] && home_knob(1, &d) == &trk[2].p[P_DEC],
-              "HOME knobs, PLAITS: CUTOFF the voice filter's, DECAY the ENV's DEC");
-        set_engine_of(&trk[1], ENGI_ELEM); song.sel = 1; frame();
-        check(home_knob(0, &d) == &trk[1].p[P_FCUT] && home_knob(1, &d) == &trk[1].p[P_DEC], "HOME knobs, ELEMENTS: CUTOFF, DEC");
-        song.sel = TRK_DRUM; kit_set((uint32_t)(0)); drum_lane = 2; frame();
-        check(home_knob(0, &d) == &TDRUM->p[P_TFLT] && (vp = home_knob(1, &d)) && str_eq(d->label, "DEC") &&
-              *vp == HEX_KITS[0].s[1].dec,
-              "HOME knobs, drums (HEX kit): CUTOFF the drum track's FILTER, DECAY the selected sound's DEC");
+        song.sel = TRK_DRUM; kit_set((uint32_t)(0)); drum_lane = 2; go_home(); frames(16);
+        lv = (int16_t)dsp_get(DM_HEX, lane_snd(2), lane_lfo(2), 2, DSP_DEC);
+        encs[panel.enc[EN_K2]] = -3; frame();
+        check(home_dial(1, &lab, hv, &hr) && str_eq(lab, "DECAY") && dsp_get(DM_HEX, lane_snd(2), lane_lfo(2), 2, DSP_DEC) == lv - 3,
+              "HOME KNOB 2 on the drums (HEX kit): the selected sound's DEC");
         kit_set((uint32_t)(DRUM_DEFAULT_KIT)); frame();
-        check((vp = home_knob(1, &d)) && str_eq(d->label, "DECAY") && *vp == DS_KITS[DRUM_DEFAULT_KIT - DRUM_SAMPLED].s[1].decay,
-              "HOME knobs, drums (606, PHEBUS wave 3: every kit editable): DECAY the selected sound's DECAY");
         {   /* turned: the project's own slot takes it (wave 12), the built-in kit is untouched */
             int32_t d0 = DS_KITS[DRUM_DEFAULT_KIT - DRUM_SAMPLED].s[1].decay;
             go_home(); frames(16);
@@ -1060,22 +1040,20 @@ int main(int argc, char **argv)
         song.sel = 2; go_home(); frames(16);
         trk[2].p[P_TFLT] = 0; trk[2].p[P_FCUT] = 127;
         encs[panel.enc[EN_K1]] = -5; frame();
-        check(trk[2].p[P_FCUT] < 127 && !trk[2].p[P_TFLT], "HOME KNOB 1 on PLAITS: the voice filter's CUTOFF down (wave 4)");
-        lv = trk[2].p[P_DEC]; encs[panel.enc[EN_K2]] = 3; frame();
-        check(trk[2].p[P_DEC] > lv, "HOME KNOB 2: DECAY (the ENV's DEC) up");
-        stl.act = 1; encs[panel.enc[EN_K3]] = -1; frame();
-        ok = !stl.act; encs[panel.enc[EN_K3]] = 1; frame();
-        check(ok && stl.act, "HOME KNOB 3: the STUTTER lane OFF (left), ON (right)");
-        lv = trk[2].p[P_LEVEL]; encs[panel.enc[EN_K4]] = -4; frame();
-        check(trk[2].p[P_LEVEL] < lv, "HOME KNOB 4: LEVEL");
-        trk[2].p[P_MUTE] = 1; lv = trk[2].p[P_LEVEL]; encs[panel.enc[EN_K4]] = 3; frame();
-        check(!trk[2].p[P_MUTE] && trk[2].p[P_LEVEL] == lv, "HOME KNOB 4 on a muted voice: the first turn unmutes (as before)");
+        check(trk[2].p[P_FCUT] < 127 && !trk[2].p[P_TFLT], "HOME KNOB 1: the voice filter's CUTOFF down (wave 4)");
+        trk[2].p[P_SUS] = 0; lv = trk[2].p[P_DEC] = 40; encs[panel.enc[EN_K2]] = 3; frame();
+        check(trk[2].p[P_DEC] > lv, "HOME KNOB 2: DECAY (the amp ENV's DEC) up");
+        stl.act = 1; trk[2].p[P_SLCR] = SL_OFF; encs[panel.enc[EN_K3]] = 1; frame();
+        check(trk[2].p[P_SLCR] != SL_OFF && stl.act, "HOME KNOB 3: the voice's SLICER on (the lane untouched)");
+        encs[panel.enc[EN_K3]] = -1; frame();
+        check(trk[2].p[P_SLCR] == SL_OFF, "HOME KNOB 3 left: the voice's SLICER off");
+        lv = trk[2].p[P_LEVEL]; mxt[2].spice = 0; encs[panel.enc[EN_K4]] = 4; frame();
+        check(mxt[2].spice > 0 && trk[2].p[P_LEVEL] == lv, "HOME KNOB 4: SPICE (not LEVEL)");
+        mxt[2].spice = 0;
         ui.force = 1; frame(); ppm("home-knobs");
-        for (ok = 1, k = 0; k < 4u; k++) {
-            uint32_t c = px_count(4 + 58 * k, OP_KNOB_Y, 54, OP_KNOB_H - 4, TE_COL[2]);
-            ok &= k == 2u ? c == 0u : c > 30u;
-        }
-        check(ok, "HOME knobs: CUTOFF, DECAY, LEVEL in the voice's colour; STUTTER neutral (shared)");
+        for (ok = 1, k = 0; k < 4u; k++)
+            ok &= px_count(2 + 60 * k, OP_KNOB_Y, 58, OP_KNOB_H - 4, TE_COL[2]) > 30u;
+        check(ok, "HOME knobs: CUTOFF, DECAY, SLICER, SPICE in the voice's colour");
         press(B_GLO); frames(F_SHOW); tap(B_SCL); frames(2);
         lv = trk[0].p[P_PAN]; encs[panel.enc[EN_K1]] = 5; frame();
         check(mix_pan && trk[0].p[P_PAN] == lv + 5, "pan: GLO held + SEL (wave 13: the mixer's second page): the knobs are the pans (KNOB 1: voice 1's)");
@@ -1086,7 +1064,7 @@ int main(int argc, char **argv)
             ok &= !(fam_stage(PAGES[k].fam) >= 0 && (PAGES[k].id[0] == P_PAN || PAGES[k].id[1] == P_PAN ||
                                                        PAGES[k].id[2] == P_PAN || PAGES[k].id[3] == P_PAN));
         check(ok, "pan: the mixer's (wave 4: no voice page holds it: one layout, VOICE 2 is gone)");
-        memcpy(trk, keep, sizeof keep); dpat = keep_dp; trk[2].p[P_TFLT] = tf; kit_set((uint32_t)(kit)); stl.act = (uint8_t)act; sync_reload = 1;
+        memcpy(trk, keep, sizeof keep); dpat = keep_dp; kit_set((uint32_t)(kit)); stl.act = (uint8_t)act; sync_reload = 1;
         song.sel = 0; go_home(); frames(16);
     }
     {   /* PHEBUS (Ben, 21 Nov 2026, picker "Add PATTERN"): LFO SYNC > TRIG is NOTE, FREE or PATTERN */
@@ -1697,6 +1675,18 @@ int main(int argc, char **argv)
         kit_set((uint32_t)(0)); dpg_go(2, 0); frames(2); ui.force = 1; frame(); ppm("drum-fltr-hex");
         kit_set((uint32_t)(DRUM_DEFAULT_KIT)); frames(2); dpg_go(4, 0); frame();
         check(ok, "drum pages: ENV opens AMP, one page on every sound (SEL stays; ENV again its first page); LFO opens LFO");
+        {   /* (Ben, 29 Nov 2026) the drums' SPICE: TRIG 2/2, nothing held, KNOB 1, as on a synth voice */
+            uint8_t nv = drum_newvel;
+            dpg_go(0, 1); drum_spice = 0; frame();
+            encs[panel.enc[EN_K1]] = 1; frame();
+            check(drum_spice == 1u && drum_newvel == nv, "drum screen: TRIG 2/2, KNOB 1: the drums' SPICE (1 %), not the new trigs' velocity");
+            encs[panel.enc[EN_K1]] = 200; frame();
+            check(drum_spice == 100u, "drum screen: SPICE up to 100 %, no further");
+            drum_spice = 45; ui.force = 1; frame(); ppm("drum-spice");
+            dpg_go(0, 0); encs[panel.enc[EN_K1]] = 1; frame();
+            check(drum_spice == 45u && drum_newvel > nv, "drum screen: TRIG 1/2, KNOB 1: the new trigs' velocity, as before");
+            drum_newvel = nv; drum_spice = 0; dpg_go(4, 0); frame();
+        }
         {   /* (review 26 Nov, U3, Ben's picker "Each page its own picture") the drum sound pages: SRC and AMP the level over
              * time, FLTR the filter's curve, LFO the wave, SENDS the send boxes; each its own, teal, no giant word */
             static uint16_t band[5][240 * 33];
@@ -1996,22 +1986,31 @@ int main(int argc, char **argv)
         press(B_OCTDN); release(B_OCTDN);
         check(!step_locked(t, 4) && !step_fill(t, 4), "GRID: step held + OCT-: its locks, nudge and condition go");
         fm1_in.notes &= ~(1u << k5); frame(); ui.msg_t = 0;
-        {   /* (PHEBUS wave 5, Ben: "give me the spice & dice from minifreak") TRIG 2/2 with nothing held: SPICE, DICE; the tiles
-             * show the roll's variation; the notes stay as written */
+        {   /* (Ben, 29 Nov 2026: "it could just be spice") TRIG 2/2 with nothing held: SPICE, a percentage, alone (no DICE);
+             * the tiles show what it does; the notes stay as written */
             step_t keep[NSTEP];
-            int16_t d0 = mxt[0].dice;
             memcpy(keep, t->step, sizeof keep);
             check(syn_tab == 0u && syn_hcur() == 1u, "GRID: TRIG 2/2, nothing held");
-            encs[panel.enc[EN_K1]] = 80; frame();
-            check(mxt[0].spice > 60, "GRID: TRIG 2/2, KNOB 1: SPICE up");
-            encs[panel.enc[EN_K2]] = 1; frame();
-            check(mxt[0].dice == (d0 + 1) % 10000 && !strncmp(ui.msg, "DICE #", 6), "GRID: TRIG 2/2, KNOB 2: a new roll (DICE #n)");
-            encs[panel.enc[EN_K2]] = -1; frame();
-            check(mxt[0].dice == d0, "GRID: KNOB 2 left: back to the roll before");
+            mxt[0].spice = 0;
+            encs[panel.enc[EN_K1]] = 1; frame();
+            check(mxt[0].spice == 1u, "GRID: TRIG 2/2, KNOB 1 a slow detent: SPICE 1 %");
+            encs[panel.enc[EN_K1]] = 200; frame();
+            check(mxt[0].spice == 100u, "GRID: TRIG 2/2, KNOB 1: SPICE up to 100 %, no further");
+            encs[panel.enc[EN_K1]] = -10; frame();
+            check(mxt[0].spice < 100u && mxt[0].spice > 0u, "GRID: KNOB 1 down: SPICE down");
+            {
+                const char *lab[4]; char v[4][12]; int32_t ratio[4]; uint32_t dim;
+                syn_trig_vals(-1, 1, lab, v, ratio, &dim);
+                check(!strcmp(lab[0], "SPICE") && v[0][strlen(v[0]) - 1] == '%' && !lab[1][0] && !v[1][0],
+                      "GRID: TRIG 2/2 shows SPICE as a percentage, no DICE beside it");
+            }
+            ui.msg_t = 0;
             encs[panel.enc[EN_K2]] = 3; frame();
+            check(ui.msg_t == 0 || strncmp(ui.msg, "DICE", 4), "GRID: KNOB 2 rolls no DICE");
+            mxt[0].spice = 60;
             ui.msg_t = 0; ui.force = 1; frame(); ppm("grid-synth-spice");
-            check(!memcmp(keep, t->step, sizeof keep), "GRID: Spice and Dice change no step");
-            mxt[0].spice = 0; mxt[0].dice = d0;
+            check(!memcmp(keep, t->step, sizeof keep), "GRID: SPICE changes no step");
+            mxt[0].spice = 0;
         }
         tap(B_SCL); frame();                            /* (TRIG 1/2: NOTE STEP HIT VEL) */
         key(3);                                           /* (28 Nov 2026: black keys 1 to 4 are the page tiles, drawn) */
@@ -4056,10 +4055,11 @@ int main(int argc, char **argv)
                 hgt[k] = bot >= top ? bot - top : 0u;
             }
             for (k = 1; k < 4u; k++) same &= hgt[k] == hgt[0];
-            snprintf(b, sizeof b, "HOME knobs: CUTOFF DECAY STUT LEVEL values one size (%u %u %u %u px)", hgt[0], hgt[1], hgt[2], hgt[3]);
+            snprintf(b, sizeof b, "HOME knobs: CUTOFF DECAY SLICER SPICE values one size (%u %u %u %u px)", hgt[0], hgt[1], hgt[2], hgt[3]);
             check(same && hgt[0] >= 16u, b);
-            check(px_count(0, OP_KNOB_Y, 240, OP_KNOB_H, TE_COL[0]) > 100u &&
-                  px_count(2 + 120, OP_KNOB_Y + 2, 58, OP_KNOB_H - 2, TE_COL[0]) == 0u, "HOME knobs: the voice's in its colour, STUT white-grey");
+            check(px_count(2 + 120, OP_KNOB_Y + 2, 58, OP_KNOB_H - 2, TE_COL[0]) > 30u &&
+                  px_count(2 + 180, OP_KNOB_Y + 2, 58, OP_KNOB_H - 2, TE_COL[0]) > 30u,
+                  "HOME knobs: the voice's four in its colour (29 Nov 2026: SLICER and SPICE are the voice's own)");
         }
         /* no value past its 40 px column, on every screen of the instrument */
         dial_over = 0;
@@ -4369,8 +4369,8 @@ int main(int argc, char **argv)
              * screen's FX pages), the screensavers, the menu's sections */
             uint32_t seen[NPAGES], miss = 0, c, step;
             memset(seen, 0, sizeof seen);
-            for (v = 0; v < 2u; v++) {
-                track_select(v ? TRK_DRUM : 0u); frames(2);
+            for (v = 0; v < 3u; v++) {                   /* (29 Nov 2026: voice 2 too: KEY's FOLLOW is voices 2 and 3's) */
+                track_select(v == 2u ? TRK_DRUM : v); frames(2);
                 for (b = 0; b < 9u; b++) {
                     go_home(); frames(2);
                     nav_group(BTNS[b], &ng);
@@ -5783,7 +5783,8 @@ int main(int argc, char **argv)
             ok = px > 600u && px_count(0, 0, 240, 70, TE_G4) + px_count(0, 0, 240, 70, TE_G3) > 100u &&
                  px_count(0, 140, 240, 70, TE_G4) + px_count(0, 140, 240, 70, TE_G3) > 100u;
             for (o = 0; o < NPART; o++) oth += px_count(0, 0, 240, 240, TE_COL[o]);
-            ok &= !oth && px_count(0, 0, 240, 70, TE_DRUM) == 0u && px_count(0, 140, 240, 100, TE_DRUM) == 0u;
+            ok &= !oth && px_count(0, 22, 240, 48, TE_DRUM) == 0u && px_count(0, 140, 240, 100, TE_DRUM) == 0u;
+            ok &= px_count(0, 0, 240, 22, TE_DRUM) > 20u;   /* (29 Nov 2026, Ben: "heading at the top": SNARE, in teal) */
             for (r = 0; r < 5u; r++) {                   /* (each row a snare: same kind first) */
                 snd_name_at(2, (brw.pos + r + brw.n - 2u) % brw.n, nb, sizeof nb);
                 ok &= strstr(nb, "SNARE") != 0;

@@ -750,9 +750,12 @@ static void track_defaults(track_t *t)
         if (i < P_E0 || i > P_E7)
             t->p[i] = TP[i].def;
     t->p[P_SLEN] = PAT_LEN_DEF;                       /* (4 bars; TP's 16 stays what old formats' conversions fill in) */
-    if (trk_index(t) < NPART) {                       /* (wave 5) no matrix cell, no Spice */
+    if (trk_index(t) < NPART) {                       /* (wave 5) no matrix cell, no SPICE */
+        memset(kx[trk_index(t)], 0, sizeof kx[0]);      /* (29 Nov 2026) KEYS OPEN, FOLLOW OFF */
         mx_clear_sound(trk_index(t));
-        mxt[trk_index(t)].spice = mxt[trk_index(t)].dice = 0;
+        mxt[trk_index(t)].spice = 0;
+    } else {
+        drum_spice = 0;
     }
     track_defaults_steps(t);
 }

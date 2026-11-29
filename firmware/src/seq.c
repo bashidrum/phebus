@@ -261,9 +261,10 @@ static const int8_t CHORD_DEG[6][4] = {
     {0, 3, 4, -1},                       /* SUS4: 1 4 5 */
     {0, -1, -1, -1},                     /* POWER: 1 5 8 (semitones, below) */
 };
+#include "harmony.c"            /* (29 Nov 2026) the chord tools: the progressions, FOLLOW, the chords' names */
 static uint32_t chord_notes(const track_t *t, uint32_t n, uint8_t *c)
 {
-    uint32_t type = (uint32_t)clamp(t->p[P_CHORD], 0, 5), mask = t->p[P_SCALE] ? scale_mask(t) : SCALE_MASK[2];
+    uint32_t type = (uint32_t)clamp(t->p[P_CHORD], 0, 5), mask = cm_mask;
     uint32_t k = 0, j;
     if (type == 5u) {
         static const uint8_t PW[3] = {0, 7, 12};
@@ -276,7 +277,7 @@ static uint32_t chord_notes(const track_t *t, uint32_t n, uint8_t *c)
         int32_t m = (int32_t)n, d = CHORD_DEG[type][j], guard = 48;
         while (d > 0 && guard--) {                       /* d scale degrees up */
             m++;
-            if ((mask >> (uint32_t)((m - t->p[P_ROOT] + 120) % 12)) & 1u)
+            if ((mask >> (uint32_t)((m - cm_tonic + 120) % 12)) & 1u)
                 d--;
         }
         if (m < 128)
@@ -289,9 +290,13 @@ static uint32_t chord_notes(const track_t *t, uint32_t n, uint8_t *c)
  * plays (or pressed while it is held: the chord changes under the finger), they change its chord: F# flips its
  * third (major <-> minor), G# adds the 7th, A# makes it sus4, C# adds the 9th, D# inverts it (its lowest note an
  * octave up); several at once combine. P_VLEAD ON voices each chord nearest the last one played on the track. */
-enum { CM_MINOR = 1, CM_SEVEN = 2, CM_SUS4 = 4, CM_NINE = 8, CM_INV = 16 };
+enum { CM_MINOR = 1, CM_SEVEN = 2, CM_SUS4 = 4, CM_NINE = 8, CM_INV = 16, CM_BORROW = 32 };
+#define KEY_BORROW 25u                                  /* (29 Nov 2026) F#5, the strip's last black key: BORROW, the
+                                                         * parallel mode's chord (C major: iv bVI bVII bIII; minor: IV V) */
 static uint32_t chord_mod_of_key(uint32_t k)            /* key k's modifier (0: a white key) */
 {
+    if (k == KEY_BORROW)
+        return CM_BORROW;
     switch ((53u + k) % 12u) {
     case 6: return CM_MINOR;                            /* F# */
     case 8: return CM_SEVEN;                            /* G# */
@@ -302,16 +307,10 @@ static uint32_t chord_mod_of_key(uint32_t k)            /* key k's modifier (0: 
     }
 }
 static uint8_t vl_prev[NPART][4], vl_n[NPART];          /* the last chord played on each part (voice leading) */
-static uint32_t scale_up(const track_t *t, uint32_t n, uint32_t deg)   /* deg scale degrees above n */
+static uint32_t scale_up(const track_t *t, uint32_t n, uint32_t deg)   /* deg degrees above n, in the chord's scale */
 {
-    uint32_t mask = t->p[P_SCALE] ? scale_mask(t) : SCALE_MASK[2];
-    int32_t m = (int32_t)n, guard = 48;
-    while (deg > 0 && guard--) {
-        m++;
-        if ((mask >> (uint32_t)((m - t->p[P_ROOT] + 120) % 12)) & 1u)
-            deg--;
-    }
-    return (uint32_t)m;
+    (void)t;
+    return (uint32_t)hm_up(cm_mask, cm_tonic, (int32_t)n, (int32_t)deg);
 }
 static void sort_notes(uint8_t *c, uint32_t n)
 {
@@ -321,11 +320,31 @@ static void sort_notes(uint8_t *c, uint32_t n)
             uint8_t x = c[b]; c[b] = c[b - 1u]; c[b - 1u] = x;
         }
 }
-/* the chord of white key n with the modifiers held, voiced (VLEAD); its notes (<= 4) into c[] */
+/* the chord of white key n with the modifiers held, voiced (SMOOTH); its notes (<= 4) into c[]. n | KB_PROG: KEYS PROG's chord
+ * n & 15 of the voice's progression, at the octave ((n >> 4) & 7) - 2 (seq.c key_down) */
+#define KB_PROG 0x80u
+static uint8_t hp_last[NPART] = {0xFF, 0xFF, 0xFF};    /* the progression's chord each voice played last (the screen, the keys) */
 static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t *c)
 {
-    uint32_t k = chord_notes(t, n, c), j, type = (uint32_t)clamp(t->p[P_CHORD], 0, 5), part = trk_index(t);
-    if (type != 5u && k >= 2u && mods) {                /* (POWER: the inversion only) */
+    uint32_t k, j, type = (uint32_t)clamp(t->p[P_CHORD], 0, 5), part = trk_index(t), ped = 0xFFu;
+    int32_t anchor = 60 + 12 * song.octave + t->p[P_TRANS] + t->p[P_ROOT] % 12;
+    cm_mask = (uint16_t)(t->p[P_SCALE] ? scale_mask(t) : SCALE_MASK[2]);
+    cm_tonic = (uint8_t)(t->p[P_ROOT] % 12);
+    if (n & KB_PROG) {                                  /* (KEYS PROG) chord n & 15 of the progression, as built */
+        int32_t oct = (int32_t)((n >> 4) & 7u) - 2;
+        anchor = 60 + 12 * oct + t->p[P_TRANS] + t->p[P_ROOT] % 12;
+        k = hp_chord(t, part, n & 15u, oct, mods & CM_BORROW, c, &ped);
+        n = k ? c[0] : 60u;
+        type = 1u;
+    } else {
+        if ((mods & CM_BORROW) && hm_pop(cm_mask) == 7u) {   /* BORROW: the same degree of the parallel mode */
+            int32_t ch, d = hm_deg(cm_mask, cm_tonic, (int32_t)n, &ch);
+            cm_mask = (uint16_t)hm_par(cm_mask);
+            n = (uint32_t)clamp(hm_note(cm_mask, cm_tonic, d), 0, 127);
+        }
+        k = chord_notes(t, n, c);
+    }
+    if (type != 5u && k >= 2u && (mods & ~(uint32_t)CM_BORROW)) {   /* (POWER: the inversion only) */
         uint32_t third = scale_up(t, n, 2u);
         for (j = 0; j < k; j++) {
             if (c[j] == third && (mods & CM_SUS4))
@@ -356,11 +375,18 @@ static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t 
         }
     }
     sort_notes(c, k);
-    if (t->p[P_VLEAD] && part < NPART && vl_n[part] && k) {   /* the inversion and octave nearest the last chord */
-        uint8_t best[4], cand[4];
-        int32_t bcost = 0x7FFFFFFF, inv, oct;
+    /* SMOOTH (P_VLEAD; 29 Nov 2026, Ben's pick "Smooth voicing"): the inversion and octave nearest the last chord (the least
+     * semitones moved in all), the body kept in two octaves round the key's tonic at the keys' octave (F#3 to E5 in C: no
+     * drift up or down the keyboard); none fits: the nearest anyway */
+    if (t->p[P_VLEAD] && part < NPART && !vl_n[part]) {   /* (the first: nearest the key's tonic triad there) */
+        vl_prev[part][0] = (uint8_t)clamp(anchor, 0, 127), vl_prev[part][1] = (uint8_t)clamp(anchor + 4, 0, 127);
+        vl_prev[part][2] = (uint8_t)clamp(anchor + 7, 0, 127), vl_n[part] = 3;
+    }
+    if (t->p[P_VLEAD] && part < NPART && vl_n[part] && k) {
+        uint8_t best[4], any[4], cand[4];
+        int32_t bcost = 0x7FFFFFFF, acost = 0x7FFFFFFF, inv, oct, lo = anchor - 7, hi = anchor + 16;
         for (inv = 0; inv < (int32_t)k; inv++)
-            for (oct = -1; oct <= 1; oct++) {
+            for (oct = -2; oct <= 1; oct++) {
                 int32_t cost = 0, ok = 1;
                 for (j = 0; j < k; j++) {
                     int32_t v = c[j] + 12 * oct + (j < (uint32_t)inv ? 12 : 0);
@@ -375,13 +401,19 @@ static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t 
                     int32_t d = (int32_t)cand[j] - vl_prev[part][j < vl_n[part] ? j : vl_n[part] - 1u];
                     cost += d < 0 ? -d : d;
                 }
-                if (cost < bcost) {
+                if (cost < acost) {
+                    acost = cost;
+                    memcpy(any, cand, k);
+                }
+                if (cost < bcost && cand[0] >= lo && cand[k - 1u] <= hi) {
                     bcost = cost;
                     memcpy(best, cand, k);
                 }
             }
         if (bcost != 0x7FFFFFFF)
             memcpy(c, best, k);
+        else if (acost != 0x7FFFFFFF)
+            memcpy(c, any, k);
     }
     if ((mods & CM_INV) && k >= 2u && c[0] + 12u < 128u) {   /* an inversion: the lowest an octave up */
         c[0] = (uint8_t)(c[0] + 12u);
@@ -390,6 +422,25 @@ static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t 
     if (part < NPART) {
         memcpy(vl_prev[part], c, k);
         vl_n[part] = (uint8_t)k;
+    }
+    if (ped < 12u && k) {                               /* (B-SIDE PEDAL) the pedal note under it: four notes at most (the
+                                                         * chord's 5th, else its top, makes room) */
+        int32_t p = (int32_t)c[0] - ((int32_t)c[0] - (int32_t)ped + 1200) % 12;
+        if (p == c[0])
+            p -= 12;
+        if (k >= 4u) {
+            for (j = 0; j < k && (c[j] + 12u - n % 12u) % 12u != 7u; j++)
+                ;
+            for (j = j < k ? j : k - 1u; j + 1u < k; j++)
+                c[j] = c[j + 1u];
+            k--;
+        }
+        if (p >= 0) {
+            for (j = k; j > 0; j--)
+                c[j] = c[j - 1u];
+            c[0] = (uint8_t)p;
+            k++;
+        }
     }
     return k;
 }
@@ -1393,6 +1444,23 @@ static uint8_t drum_newvel = DT_VEL_DEF;         /* (written by the UI: ui_drum.
 static uint32_t key_lvl(void) { return LV_NORM; }
 
 /* CHORD+: the modifiers held (the black keys down in chord mode) */
+/* (KEYS PROG) key k's chord in the progression: the white keys from C4 count 0, 1, 2 .. (0xFF: another key) */
+static uint32_t prog_key(uint32_t k)
+{
+    static const uint16_t WHITE = 0xAB5u;               /* (C D E F G A B) */
+    uint32_t i, n = 0;
+    if (k < 7u || k >= 27u || !((WHITE >> ((53u + k) % 12u)) & 1u))
+        return 0xFFu;
+    for (i = 7; i < k; i++)
+        n += (WHITE >> ((53u + i) % 12u)) & 1u;
+    return n;
+}
+static uint32_t hp_count(uint32_t ti)                   /* the chords of voice ti's progression */
+{
+    uint8_t c[HP_MAXN];
+    uint32_t minor, ped;
+    return hp_get((uint32_t)kx[ti % NPART][KX_PROG], (uint32_t)kx[ti % NPART][KX_BSIDE], c, &minor, &ped);
+}
 static uint32_t chord_mods(void)
 {
     uint32_t k, m = 0;
@@ -1410,7 +1478,7 @@ static void chord_revoice(uint32_t sel)
     for (k = 0; k < 27u; k++) {
         uint8_t nw[4];
         uint32_t nn;
-        if (kb_kind[k] != KS_NOTE || kb_trk[k] != sel || !t->p[P_CHORD] || is_drum(t))
+        if (kb_kind[k] != KS_NOTE || kb_trk[k] != sel || !(t->p[P_CHORD] || (kb_root[k] & KB_PROG)) || is_drum(t))
             continue;
         nn = chord_play_notes(t, kb_root[k], mods, nw);
         for (i = 0; i < kb_n[k]; i++) {             /* the notes it loses */
@@ -1520,9 +1588,15 @@ static void key_down(uint32_t k)
         return;
     }
     {
-        uint32_t n = kb_map(t, k);
+        uint32_t n = kb_map(t, k), prog = sel < NPART && kx[sel][KX_KEYS] && layer == LY_PLAY;
+        if (prog) {                                   /* (KEYS PROG) the white keys from C4: the progression's chords in order */
+            uint32_t j = prog_key(k);
+            n = j < hp_count(sel) ? KB_PROG | (uint32_t)(clamp(song.octave, -2, 2) + 2) << 4 | j : KB_SILENT;
+            if (n != KB_SILENT)
+                hp_last[sel] = (uint8_t)j;
+        }
         if (n == KB_SILENT) {
-            if (t->p[P_CHORD] && layer == LY_PLAY && chord_mod_of_key(k) && chord_mods_drawn) {   /* CHORD+: a modifier key
+            if ((t->p[P_CHORD] || prog) && layer == LY_PLAY && chord_mod_of_key(k) && chord_mods_drawn) {   /* CHORD+: a modifier key
                                                        * (wave 10: where the KEY page draws it) */
                 kb_kind[k] = KS_MOD;
                 chord_revoice(sel);
@@ -1539,7 +1613,7 @@ static void key_down(uint32_t k)
         kb_kind[k] = KS_NOTE;
         kb_root[k] = (uint8_t)n;
         kb_oct[k] = (int8_t)song.octave;
-        if (t->p[P_CHORD]) {
+        if (t->p[P_CHORD] || (n & KB_PROG)) {
             kb_n[k] = (uint8_t)chord_play_notes(t, n, chord_mods(), kb_nt[k]);   /* (the modifiers held, voiced) */
         } else {
             kb_nt[k][0] = (uint8_t)n;
@@ -1899,47 +1973,9 @@ static uint32_t step_vel(const step_t *s, uint32_t i)
     return lvl_vel((s->lvl >> (2u * i)) & 3u, base);
 }
 
-/* ---- Spice and Dice (PHEBUS wave 5; Ben, 21 Nov 2026: "Cut all but give me the spice & dice from minifreak"). As the
- * MiniFreak's: Dice rolls a new random variation of the pattern, Spice sets how much of it is heard; the notes written are never
- * changed (non-destructive: Spice back to 0 is the pattern as written, and the same roll at the same Spice is the same
- * variation every loop). A roll (mxt_t.dice) gives each step of each voice five random numbers; Spice s (0..127) lets each
- * through by how far: the step left out (up to 30 % of the notes at full), an octave up or down (25 %), a ratchet of 2 or 3
- * hits (20 %), its velocity +-48 and its length x0.25 .. x1.75 (all of them, by s). More Spice is the same roll, further:
- * the steps varied at a lower Spice stay varied. The melodic voices only (the drums are the Rytm's, which has none) */
-typedef struct { uint8_t off, hits, glen; int8_t oct, dvel; } spv_t;
-static uint32_t sd_hash(uint32_t a, uint32_t b, uint32_t c)
-{
-    uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ (c + 0x165667B1u) * 0xC2B2AE3Du;
-    h ^= h >> 15;
-    h *= 0x2C1B3C6Du;
-    h ^= h >> 12;
-    h *= 0x297A2D39u;
-    h ^= h >> 15;
-    return h;
-}
-/* step idx of track t as the roll and Spice vary it (no Spice: as written, glen 64 = x1) */
-static void spice_of(const track_t *t, uint32_t idx, spv_t *v)
-{
-    uint32_t ti = trk_index(t), sp, seed, r;
-    v->off = v->hits = 0, v->oct = v->dvel = 0, v->glen = 64;
-    if (ti >= NPART || !(sp = (uint32_t)(mxt[ti].spice & 127)))
-        return;
-    seed = (uint32_t)(uint16_t)mxt[ti].dice * 2654435761u + ti * 40503u;
-    r = sd_hash(seed, idx, 1) & 0xFFFFu;               /* left out: r < 30 % x s */
-    v->off = (uint8_t)(r * 127u < sp * 19661u);
-    r = sd_hash(seed, idx, 2) & 0xFFFFu;               /* an octave: 25 % x s, up or down */
-    if (r * 127u < sp * 16384u)
-        v->oct = (int8_t)(sd_hash(seed, idx, 6) & 1u ? 12 : -12);
-    r = sd_hash(seed, idx, 3) & 0xFFFFu;               /* a ratchet: 20 % x s, 2 or 3 hits */
-    if (r * 127u < sp * 13107u)
-        v->hits = (uint8_t)(sd_hash(seed, idx, 7) & 1u ? 3u : 2u);
-    r = sd_hash(seed, idx, 4) & 0xFFFFu;               /* the velocity: +-48 x s */
-    v->dvel = (int8_t)(((int32_t)r - 32768) * 48 / 32768 * (int32_t)sp / 127);
-    r = sd_hash(seed, idx, 5) & 0xFFFFu;               /* the length: x(1 +- 0.75 s) */
-    v->glen = (uint8_t)(64 + (((int32_t)r - 32768) * 48 / 32768) * (int32_t)sp / 127);
-}
-static step_t sp_cur[NPART];                           /* the step playing, as Spice varies it (seq_ratchets) */
-static uint8_t sp_on[NPART], sp_gate[NPART] = {64, 64, 64};   /* .. varied; its length factor (64: x1) */
+/* ---- SPICE (spice.c): the step playing on each synth voice as SPICE varies it, and its length factor */
+static step_t sp_cur[NPART];                           /* the step playing, as SPICE varies it (seq_ratchets) */
+static uint8_t sp_on[NPART], sp_gate[NPART] = {128, 128, 128};   /* .. varied; its length factor (128: x1, spice.c SP_G1) */
 
 /* play one synth step: TIE extends, REST releases, NOTE (re)triggers; a SLIDE on the previous
  * step makes this one legato with a glide (acid style). skip: bit k = note k already sounds
@@ -1947,8 +1983,8 @@ static uint8_t sp_on[NPART], sp_gate[NPART] = {64, 64, 64};   /* .. varied; its 
 static void seq_step(track_t *t, const step_t *s, uint32_t slen, uint32_t skip)
 {
     uint32_t i, j, gate = slen * (uint32_t)t->p[P_SGATE] / 128u;
-    if (trk_index(t) < NPART && sp_gate[trk_index(t)] != 64u)   /* (wave 5) Spice: this step's length */
-        gate = gate / 64u * sp_gate[trk_index(t)];
+    if (trk_index(t) < NPART && sp_gate[trk_index(t)] != 128u)  /* SPICE: this step's length */
+        gate = gate / 128u * sp_gate[trk_index(t)];
     uint32_t slide_in = t->seq_hold && t->seq_n;
     uint32_t next_tie = t->step[(t->seq_idx + 1u) % trk_len(t)].time == ST_TIE;
     if (s->time == ST_TIE) {
@@ -2098,6 +2134,7 @@ static uint32_t rt_vel(uint32_t vel, int32_t fade, uint32_t at, uint32_t len)
                  : (int32_t)vel * (131072 - fade * (1024 - p)) / 131072;
     return (uint32_t)(v < 1 ? 1 : v > 127 ? 127 : v);
 }
+#include "spice.c"                                      /* SPICE: the steps as it varies them */
 /* trig (i, l) plays now, late units after it was due (a step of slen units): its hit, its retrig started (the sound's
  * last one ends) */
 static void dtrig(track_t *t, uint32_t i, uint32_t l, uint32_t slen, uint32_t late)
@@ -2107,6 +2144,8 @@ static void dtrig(track_t *t, uint32_t i, uint32_t l, uint32_t slen, uint32_t la
     drt[l].on = 0;
     if (!vel)
         return;                                     /* (cleared while it waited) */
+    if (drum_spice)                                 /* SPICE: its velocity, a roll or flam */
+        vel = dsp_hit(t, i, l, vel, slen, late, x < 0 || !dpat.x[x].rrate);
     if (x >= 0 && dpat.x[x].rrate) {
         const dtx_t *e = &dpat.x[x];
         drt[l].per = rt_units(e->rrate);
@@ -2186,13 +2225,13 @@ static void seq_out_drum_off(const track_t *t, uint32_t keep)
  * next step's trigs nudged early are queued */
 static void drum_step(track_t *t, uint32_t idx, uint32_t nabs, uint32_t slen, uint32_t into, uint32_t len, uint32_t skip)
 {
-    uint32_t l, m = dt_mask(idx) & ~skip, nxt, ahead = dq_ahead == nabs;
+    uint32_t l, m = dt_mask(idx) & ~skip, nxt, ahead = dq_ahead == nabs, sp = spice_pct(t);
     seq_out_drum_off(t, ahead ? dq_early : 0u);
     for (l = 0; m; l++, m >>= 1) {
         int x;
         int32_t mu;
-        if (!(m & 1u))
-            continue;
+        if (!(m & 1u) || (sp && sp_move(t, sp, idx, l, len, 0) != idx))
+            continue;                               /* (SPICE moved it a step: it plays there) */
         x = dt_x(idx, l);
         mu = x >= 0 ? dpat.x[x].micro : 0;
         if (mu < 0 && ahead)
@@ -2203,6 +2242,22 @@ static void drum_step(track_t *t, uint32_t idx, uint32_t nabs, uint32_t slen, ui
             dtrig(t, idx, l, slen, mu < 0 ? 0u : into);   /* (nudged early but not queued: PLAY, a jump: now) */
         else
             dq_push(t, (int32_t)(slen / 64u) * mu - (int32_t)into, idx, l, slen);
+    }
+    if (sp && len) {                                /* SPICE: the hits moved onto this step, ghosts, extras */
+        uint32_t used = 0, src, v, ln = len < NSTEP ? len : NSTEP, em = ~dt_mask(idx) & ~skip & 0xFFFFu;
+        for (l = 0; l < ln; l++)
+            used |= dt_mask(l);
+        for (l = 0; em; l++, em >>= 1) {
+            if (!(em & 1u))
+                continue;
+            if ((src = sp_from(t, sp, idx, l, ln)) != SP_NONE) {
+                if (dt_plays(dt_x(src, l)))
+                    dtrig(t, src, l, slen, into);   /* (the trig itself: its locks, condition, velocity) */
+            } else if ((v = dsp_add(sp, idx, l, ln, used)) != 0) {
+                drt[l].on = 0;
+                dhit(t, idx, l, v);                 /* (no roll: those are the written hits', sp_rat) */
+            }
+        }
     }
     nxt = seq_src(t, nabs + 1u) % (len ? len : 1u);
     dq_early = 0;
@@ -2241,7 +2296,9 @@ static void seq_ratchets(track_t *t, uint32_t into, uint32_t slen)
                 trk_note_off(t, s->note[i]);
                 trk_note_on(t, s->note[i], step_vel(s, i));
                 seq_out_on(t, s->note[i], step_vel(s, i));
-                t->seq_off = slen / hits * (uint32_t)t->p[P_SGATE] / 128u / 64u * (ti < NPART ? sp_gate[ti] : 64u);
+                t->seq_off = slen / hits * (uint32_t)t->p[P_SGATE] / 128u / 64u * 64u;
+                if (ti < NPART && sp_gate[ti] != 128u)  /* (SPICE: the step's length) */
+                    t->seq_off = slen / hits * (uint32_t)t->p[P_SGATE] / 128u / 128u * sp_gate[ti];
                 for (j = 0; j < t->seq_n && t->seq_notes[j] != s->note[i]; j++)
                     ;
                 if (j == t->seq_n && t->seq_n < 4u)
@@ -2363,33 +2420,17 @@ static void seq_tick(track_t *t, uint32_t adv)
                         if (s->note[i] == t->rskip[k])
                             skip |= 1u << i;
             t->rskip_n = 0;
-            if (trk_index(t) < NPART) {                 /* (wave 5) Spice and Dice: the step as the roll varies it */
-                uint32_t ti = trk_index(t);
-                spv_t sv;
-                spice_of(t, idx, &sv);
+            if (trk_index(t) < NPART) {                 /* SPICE: the step as it varies it (spice.c), in one place: after
+                                                         * the pattern is read, before its notes leave the voice */
+                uint32_t ti = trk_index(t), v;
                 sp_on[ti] = 0;
-                sp_gate[ti] = 64;
-                if (mxt[ti].spice && s->time == ST_NOTE && s->n) {
-                    step_t *c = &sp_cur[ti];
-                    *c = *s;
-                    if (sv.off) {                       /* left out: as a rest */
-                        c->time = ST_REST;
-                        c->n = 0;
-                    } else {
-                        uint32_t base = (s->flags & SF_ACCENT) ? 127u : (s->vel ? s->vel : 96u);
-                        for (i = 0; i < c->n; i++)
-                            c->note[i] = (uint8_t)clamp((int32_t)c->note[i] + sv.oct, 1, 127);
-                        if (sv.dvel) {
-                            c->vel = (uint8_t)clamp((int32_t)base + sv.dvel, 1, 127);
-                            c->lvl = 0;
-                            c->flags &= (uint8_t)~SF_ACCENT;
-                        }
-                        if (sv.hits && !c->rat)
-                            c->rat = (uint8_t)((sv.hits - 1u) * 0x55u);   /* (each note: 2 bits) */
-                        sp_gate[ti] = sv.glen;
-                    }
+                if (s->time != ST_TIE)
+                    sp_gate[ti] = 128;                  /* (a TIE: the tied note's length factor goes on) */
+                if ((v = spice_step(t, idx, &sp_cur[ti], &sp_gate[ti])) != 0) {
                     sp_on[ti] = 1;
-                    s = c;
+                    s = &sp_cur[ti];
+                    if (v == 2u)
+                        skip = 0;                       /* (another step's notes, or new ones: none of them recorded live) */
                 }
             }
             seq_step(t, s, slen, skip);
@@ -2943,6 +2984,7 @@ static void events_block(uint32_t n)
                                                        * no release cut short (an organ's key-off) under the fade */
                 strum_cancel(t, 0, 1);
                 t->nmono = 0, t->mono_note = 0, t->xp_n = 0;
+                fol_all_off(t);
             } else {
                 trk_all_off(t);
             }
@@ -3084,6 +3126,7 @@ static void events_block(uint32_t n)
     PC_MARK(PC_EV_SEQ);
     for (i = 0; i < NPART; i++)
         arp_tick(&trk[i], adv);
+    hc_block();                                       /* (29 Nov 2026) voice 1's chord moved: FOLLOW's held notes with it */
     if (song.playing) {
         song.tick++;
         clk_pos += adv;

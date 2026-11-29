@@ -45,7 +45,7 @@ typedef struct {
     up_rec_t r[UP_PER_BANK];
 #if PHEBUS_UP_MX
     uint8_t mx[UP_PER_BANK][46];                 /* (wave 5) each record's mod matrix, LFO 2's SYNC and TRIG (project.c
-                                                  * mx_pack's bytes; Spice and Dice there are the pattern's: not loaded). A
+                                                  * mx_pack's bytes; SPICE there is the pattern's: not loaded). A
                                                   * bank stored before (without them) loads with none */
 #endif
 } up_bank_t;
@@ -228,15 +228,15 @@ static int up_load_to(track_t *t, uint32_t k)       /* user preset k into track 
         t->p[i] = v[i];
     t->preset = 0;
     prism_gone_fix(t);                                  /* (a PLAITS model no longer built: VA) */
-    {                                                   /* (wave 5) its matrix and LFO 2 (Spice and Dice: the pattern's) */
+    {                                                   /* (wave 5) its matrix and LFO 2 (SPICE: the pattern's) */
         uint32_t ti = trk_index(t) % NPART;
-        int16_t sp = mxt[ti].spice, dc = mxt[ti].dice;
+        uint8_t sp = mxt[ti].spice;
         mx_clear_sound(ti);
 #if PHEBUS_UP_MX
         if (r->ver >= 3u)
             mx_unpack(up_bank[k / UP_PER_BANK].mx[k % UP_PER_BANK], ti);
 #endif
-        mxt[ti].spice = sp, mxt[ti].dice = dc;
+        mxt[ti].spice = sp;
         if (r->ver < 3u) {                              /* stored before: its DIST, INSERT, SHP routings */
             fx_from_legacy(t->p, 0);
             mx_from_legacy(ti, t->p, r->engine);

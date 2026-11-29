@@ -163,7 +163,7 @@ static void lst_open(lst_s *L, uint32_t kind)
     } else if (kind == LK_GLO) {                        /* (the knob turned: its named setting) */
         L->d = page_desc(cur_page(), ((lst_k >> 3) & 7u) - EN_K1, &vp);
         L->n = L->d ? (uint32_t)(L->d->max - L->d->min + 1) : 0u, L->cur = L->d ? (uint32_t)(*vp - L->d->min) : 0u;
-        L->ring = 0, L->col = C_WHITE;
+        L->ring = 0, L->col = cur_page()->scope == SC_GLOBAL ? C_WHITE : TE_COL[song.sel & 3u];   /* (KEY's PROG: the voice's) */
     } else if ((L->sk = sel_target(&L->pg, &L->id)) == SK_PAD) {
         L->n = STL_NE, L->cur = stl_sel(), L->col = ste_col(L->cur);
     } else if (L->sk == SK_SOUND) {                     /* (the 16 in SELECT's order, drums.c DG_SEL) */
@@ -223,12 +223,43 @@ static int lst_name(const lst_s *L, uint32_t i, char *b)
     } else if (!L->d) {                                 /* (a Type) */
         str_cpy(b, VTYPES[i].name, 24);
         return vtype_fits(TSEL, i) || i == L->cur;
+    } else if (L->d->names == N_PROG) {
+        str_cpy(b, N_PROG[i % NHPROG], 24);             /* (29 Nov 2026: the progression's whole name) */
     } else {
         param_format(L->d, L->d->min + (int32_t)i, b, &u);
         if (L->pg && L->pg->graph == GR_XSLOT)          /* (sel_xtype: OFF and the last always, the rest where they may go) */
             return xs_type_ok(TSEL->p, pg_slot(L->pg), (int32_t)i) || !i || i + 1u == L->n || i == L->cur;
     }
     return 1;
+}
+/* (29 Nov 2026, Ben: "it would still be useful on the big text scroller lists if categories for the voices and presets came up,
+ * like PLAITS ENGINE"; picker "Yes, heading at the top") item i's group into b (24), for the heading over the chosen one: a
+ * sound's or Type's engine (MY SOUNDS: the user's), a drum sound's kind, FACTORY or MY KITS, an FX slot type's family, a
+ * progression's group; 0: a list with no groups */
+static int lst_cat(const lst_s *L, uint32_t i, char *b)
+{
+    static const uint8_t XF[XT_N] = {0, 1, 1, 1, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4};   /* (core.h XT_*) */
+    static const char *const XN[5] = {"", "MOD", "SPACE", "DRIVE", "TONE"};
+    uint32_t e, k, x, y;
+    b[0] = 0;
+    if (L->kind == LK_PRESET) {
+        e = preset_at(i, &k);
+        str_cpy(b, e == NENGINES ? "MY SOUNDS" : N_ENGNAME[e % NENGINES], 24);
+    } else if (L->kind == LK_BRW) {
+        if ((e = brw_entry(i)) == BRW_ORIGIN)
+            return 0;
+        if (brw.kind == 1u)
+            snd_group(brw.lane & 15u, e, b, 24, &x, &y);
+        else
+            str_cpy(b, e < KIT_BUILTIN ? "FACTORY" : "MY KITS", 24);
+    } else if (L->sk == SK_PAGE && !L->d) {             /* (a Type) */
+        str_cpy(b, N_ENGNAME[VTYPES[i % NVTYPE].eng % NENGINES], 24);
+    } else if (L->d && L->d->names == N_PROG) {
+        str_cpy(b, HG_NAME[HPROG[i % NHPROG].grp % HG_N], 24);
+    } else if (L->pg && L->pg->graph == GR_XSLOT && i < XT_N) {
+        str_cpy(b, XN[XF[i]], 24);
+    }
+    return b[0] != 0;
 }
 /* the list's foot: the place, 12 / 41 (the drum sounds and kits: in their group, SNARE 9 / 41) */
 static void lst_foot(const lst_s *L, uint32_t at, uint32_t nv, char *b)
@@ -280,6 +311,8 @@ static void lst_draw(uint32_t kind, int32_t cy, uint32_t rows, uint32_t top)
         }
     if (rows < 2u)
         return;
+    if (lst_cat(&L, L.cur, b))                          /* the chosen one's group, at the top: it changes as the list crosses */
+        big_text(4, 1u, b, 24u, L.col);
     lst_foot(&L, at, nv, b);
     big_text(214, 1u, b, 28u, TE_G3);
 }
@@ -297,7 +330,8 @@ static int lst_glo(uint32_t k)
 {
     int16_t *vp;
     const param_desc_t *d = page_desc(cur_page(), k, &vp);
-    return cur_page()->fam == FAM_GLO && d && d->fmt == F_ENUM && d->max - d->min >= 2 && d->names != N_MCH;
+    return d && d->fmt == F_ENUM && d->max - d->min >= 2 &&
+           ((cur_page()->fam == FAM_GLO && d->names != N_MCH) || d->names == N_PROG || d->names == N_BSIDE);   /* (KEY's PROG) */
 }
 
 /* each frame (ui_draw), first: 1 the big screen is up (drawn now if it changed). Never over the screensaver or a hold's ring.

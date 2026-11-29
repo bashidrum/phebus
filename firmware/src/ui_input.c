@@ -111,35 +111,79 @@ static int32_t accel(uint32_t role, int32_t s, int32_t range)
     return s;
 }
 
-/* TRACKS page (HOME, PHEBUS 21 Nov 2026): KNOB 1 CUTOFF and 2 DECAY of the selected voice (ui_studio.c home_knob),
- * 3 the STUTTER lane ON / OFF (punch.c stl.act: everyone's), 4 LEVEL (0 = mute; the drum track: GLO > DRUMS LEVEL). A track
- * muted with MUTE (GLO + key): the first turn of KNOB 4 unmutes it. (Swing and STEPS: SEQ held; PAN: VOICE 2
- * and the mixer, GLO + key 11) */
+/* HOME's knobs (ui_studio.c home_dial says what each is). A voice, 1, 2, 3 or the drums: KNOB 1 CUTOFF, 2 DECAY, 3 SLICER, 4
+ * SPICE; the FX position: KNOB 1 LANE, 2 FILTER, 3 SPACE, 4 FOLLOW. (LEVEL: the mixer, hold GLO, and hold EDIT + PRESETS; PAN:
+ * the mixer's second page) */
 static void tracks_edit(uint32_t slot, int32_t steps)
 {
     track_t *t = TSEL;
-    int16_t *vp;
-    const param_desc_t *d;
-    if (slot == 2u) {
-        stl.act = (uint8_t)(steps > 0);
+    int32_t x;
+    if (home_fx) {
+        switch (slot) {
+        case 0:                                         /* the FX sequence (the STUTTER lane) on / off, everyone's */
+            stl.act = (uint8_t)(steps > 0);
+            break;
+        case 1:                                         /* the DJ filter on the whole mix (fx.c G_FILT) */
+            song.g[G_FILT] = (int16_t)clamp(song.g[G_FILT] + accel(EN_K2, steps, 127), GP[G_FILT].min, GP[G_FILT].max);
+            break;
+        case 2:                                         /* the throws, delay and reverb (fx.c) */
+            fx_space = (uint8_t)clamp((int32_t)fx_space + accel(EN_K3, steps, 100), 0, 100);
+            break;
+        default:                                        /* FOLLOW, voices 2 and 3 together (their KEY > FOLLOW keep the rest) */
+            kx[1][KX_FOLLOW] = kx[2][KX_FOLLOW] = (int16_t)(steps > 0);
+            break;
+        }
         return;
     }
-    if (slot == 3u) {
-        if (t->p[P_MUTE]) {
-            t->p[P_MUTE] = 0;
+    switch (slot) {
+    case 0:
+        if (is_drum(t)) {
+            t->p[P_TFLT] = (int16_t)clamp(t->p[P_TFLT] + accel(EN_K1, steps, 127), TP[P_TFLT].min, TP[P_TFLT].max);
+        } else {
+            t->p[P_FCUT] = (int16_t)clamp(t->p[P_FCUT] + accel(EN_K1, steps, 127), TP[P_FCUT].min, TP[P_FCUT].max);
+            ml_knob(t, P_FCUT);                         /* MIDI LEARN (2.6) */
+        }
+        return;
+    case 1:
+        if (is_drum(t)) {                               /* the selected sound's decay, any kit (a CLASSIC sound: tone and noise) */
+            home_ddec_move(accel(EN_K2, steps, 127));
             return;
         }
-        vp = is_drum(t) ? &song.g[G_DRLVL] : &t->p[P_LEVEL];
-        d = is_drum(t) ? &GP[G_DRLVL] : &TP[P_LEVEL];
-    } else if (slot == 1u && is_drum(t)) {
-        drum_param_turn(drum_dec_id(), steps, EN_K2);   /* (PHEBUS wave 3: the selected sound's decay, any kit) */
+        x = clamp(home_dec_pos(t) + accel(EN_K2, steps, HOME_SUS), 0, HOME_SUS);
+        fm1_irq_off();
+        if (x == HOME_SUS) {                            /* the top: the note held (SUSTAIN full, unless it was on already) */
+            if (!t->p[P_SUS])
+                t->p[P_SUS] = TP[P_SUS].max;
+        } else {                                        /* below: no SUSTAIN, the note dies away over DECAY */
+            t->p[P_SUS] = 0;
+            t->p[P_DEC] = (int16_t)x;
+        }
+        fm1_irq_on();
+        ml_knob(t, P_DEC);
         return;
-    } else if ((vp = home_knob(slot, &d)) == 0) {
+    case 2:                                             /* SLICER: left of 0 % OFF; on as it was set, else STUT */
+        x = t->p[P_SLCR] == SL_OFF ? -1 : t->p[P_SLDEPTH];
+        x = clamp(x + accel(EN_K3, steps, 128), -1, TP[P_SLDEPTH].max);
+        if (t->p[P_SLCR] != SL_OFF)
+            sl_last[trk_index(t) % NTRK] = (uint8_t)t->p[P_SLCR];   /* (its type, for the next time it is switched on) */
+        fm1_irq_off();
+        if (x < 0) {
+            t->p[P_SLCR] = SL_OFF;
+        } else {
+            if (t->p[P_SLCR] == SL_OFF)
+                t->p[P_SLCR] = sl_last[trk_index(t) % NTRK] ? sl_last[trk_index(t) % NTRK] : SL_STUT;
+            t->p[P_SLDEPTH] = (int16_t)x;
+        }
+        fm1_irq_on();
+        return;
+    default:                                            /* SPICE (spice.c) */
+        x = clamp((int32_t)spice_pct(t) + accel(EN_K4, steps, 100), 0, 100);
+        if (is_drum(t))
+            drum_spice = (uint8_t)x;
+        else
+            mxt[trk_index(t) % NPART].spice = (uint8_t)x;
         return;
     }
-    *vp = (int16_t)clamp(*vp + accel(EN_K1 + slot, steps, d->max - d->min), d->min, d->max);
-    if (!is_drum(t) && vp >= &t->p[0] && vp < &t->p[P_COUNT])
-        ml_knob(t, (uint32_t)(vp - t->p));              /* MIDI LEARN (2.6) */
 }
 
 /* a new project: every track empty, the default sounds, 90 BPM (TOOLS > NEW) */
@@ -172,6 +216,7 @@ static void project_new(void)
     memset((void *)mac_env, 0, sizeof mac_env);         /* (wave 10) the pairs' macros: as stored */
     memset((void *)mac_dep, 0, sizeof mac_dep);
     fx_wet = 100;
+    fx_space = 0;                                       /* (29 Nov 2026) HOME's FX SPACE: none (FILTER: G_FILT, below) */
     for (i = 0; i < G_COUNT; i++)
         if (i != G_SLOT && i != G_DRCH && i != G_SYNC && i != G_MIDI && i != G_ROUTE && (i < G_CH1 || i > G_CHOTH) &&
             i != G_BEND)                                                                                   /* (the
@@ -477,7 +522,7 @@ static void voice_clear_press(uint32_t ti)
         if (!reset_keeps(i) && (i < P_E0 || i > P_E7))
             t->p[i] = TP[i].def;
     mx_clear_sound(ti);
-    mxt[ti].spice = mxt[ti].dice = 0;
+    mxt[ti].spice = 0;
     trk_def_sound(t, ti);
     sync_reload = 1;
     did_say(UNDO_WHO[ti], " RESET", ti);
@@ -1270,6 +1315,8 @@ static void ui_input(void)
     int32_t s;
     int layered;
     saver_tick(&pressed);                               /* (Ben, 26 Nov 2026: the screensaver by itself; woken: the touch eaten) */
+    if (home_fx && song.sel != TRK_DRUM)
+        home_fx = 0, ui.force = 1;                      /* (HOME's FX position sits over DR: another voice picked, it goes) */
     if (pressed || notes)
         big_touch(NE);                                  /* (28 Nov 2026: the big overlay goes; the touch does its job) */
     pat_hold_end();                                     /* (28 Nov 2026: CHAIN or a pick brought other steps in: holds end) */
@@ -1419,8 +1466,12 @@ static void ui_input(void)
         else
             preset_turn(s);
     }
-    if ((s = panel_enc(EN_ALGO)) != 0)              /* ALGORITHM: the selected track, on every page */
-        track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
+    if ((s = panel_enc(EN_ALGO)) != 0) {            /* ALGORITHM: the selected track, on every page (HOME: then FX) */
+        if (cur_page()->scope == SC_TRK)
+            home_algo(s);
+        else
+            track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
+    }
     if (vis_shown() && !rec_wait) {                     /* a screensaver: KNOB 1..4 (the HOME screen's, out of sight) and
                                                          * SELECT do nothing (its style: SEL, the page button) */
         panel_enc(EN_SELECT);

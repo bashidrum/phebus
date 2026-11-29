@@ -85,7 +85,7 @@ enum {                          /* per-track parameters */
     /* PHEBUS wave 5, the MiniFreak voices, part two (Ben, 21 Nov 2026: "FX slots, mod matrix last"). The last of format 8's
      * room (PROJ_NP 96): three FX slots in series after the oscillator and filter, each a TYPE (fx.c XT_*) and the three
      * knobs the MiniFreak gives every effect, TIME INTENSITY AMOUNT (what each means: params.c xs_desc); the second LFO's
-     * RATE and WAVE (its SYNC and TRIG, the matrix, Spice and Dice: the track's mod[46] bytes, core.h mxt_t) */
+     * RATE and WAVE (its SYNC and TRIG, the matrix, SPICE: the track's mod[46] bytes, core.h mxt_t) */
     P_X1TYPE, P_X1TIME, P_X1INT, P_X1AMT,
     P_X2TYPE, P_X2TIME, P_X2INT, P_X2AMT,
     P_X3TYPE, P_X3TIME, P_X3INT, P_X3AMT,
@@ -394,7 +394,7 @@ typedef struct {
     int32_t batt_raw;            /* smoothed ADC ch3 (battery divider), 0 = not read yet */
 } song_t;
 
-/* ---- (PHEBUS wave 5) the mod matrix, the second LFO, Spice and Dice: a synth track's (Ben, 21 Nov 2026, picker "Mod matrix:
+/* ---- (PHEBUS wave 5) the mod matrix, the second LFO, SPICE: a synth track's (Ben, 21 Nov 2026, picker "Mod matrix:
  * A: grid"; "Cut all but give me the spice & dice from minifreak"). The grid: MS_N sources (rows) against MD_N destinations
  * (columns), as the MiniFreak's LED matrix; a cell an amount, -64..63, 0 = none. A few cells are the parameters that were
  * fixed routings (modmx.c mx_alias: LFO > PIT, LFO > CUT, LFO > LVL, FENV > CUT (the FILT page's ENV), PENV > PIT, KEY >
@@ -417,7 +417,7 @@ _Static_assert(MX_NAS >= 2u && MS_N * (MD_NFIX + MX_NAS) <= 255u, "a cell's plac
 typedef struct { uint8_t at; int8_t amt; } mxc_t;   /* at: source * MD_N + destination + 1, 0 = a free entry */
 typedef struct {
     int16_t l2sync, l2trig;          /* LFO 2's SYNC (params.c N_LSYNC) and TRIG (NOTE FREE PATT): the UI edits them */
-    int16_t spice, dice;             /* Spice 0..127 (0: the pattern as written), Dice: the roll (0..9999) */
+    uint8_t spice;                   /* SPICE, 0..100 % (0: the pattern as written; seq.c spice.c), the pattern's */
     uint8_t as[MX_NAS];              /* the assignable columns' parameters: P_* id + 1, 0 = none */
     mxc_t c[MX_NCELL];
     /* the audio ISR's own (not stored) */
@@ -426,6 +426,11 @@ typedef struct {
     int32_t vs[MS_N];                /* the sources of the voice started last (the part-wide destinations: PAN, FX, AS) */
 } mxt_t;
 static mxt_t mxt[NPART];
+/* (29 Nov 2026, Ben: chord tools for writing French touch loops) each synth voice's KEY settings that are not parameters (the
+ * project's parameter room, PROJ_NP, is full): KEYS OPEN or PROG, the progression, its B-SIDE, and FOLLOW with CLASH, BASS and
+ * PEDAL (seq.c harmony.c; params.c page_desc; a project keeps them in its spare globals, project.c). 0 everywhere: as before */
+enum { KX_KEYS, KX_PROG, KX_BSIDE, KX_FOLLOW, KX_CLASH, KX_BASS, KX_PEDAL, KX_N };
+static int16_t kx[NPART][KX_N];
 static track_t trk[NTRK];        /* the instrument: three parts and the drum track */
 static dpat_t dpat;              /* the drum track's pattern (PHEBUS wave 2) */
 static song_t song;
@@ -464,6 +469,9 @@ static uint32_t dly_samples(uint32_t d) { return dly_units(d) / (uint32_t)song.g
  * song's values never change. (PHEBUS wave 6: PERFORM's VERB and ECHO pads, punch.c perf.thr: how far, AMOUNT; the
  * floor, ECHO's FDBK: thr_fb) thr_rev, thr_dly: the glide now, Q15 (fx.c mix_block, a block at a time) */
 static int32_t thr_rev, thr_dly, thr_fb;
+/* (29 Nov 2026) HOME's FX position, KNOB 3 SPACE (Ben: "SPACE (delay + reverb throw)"): 0..100 %, both throws held at least
+ * that far (the pads' own above it win); kept with the project (project.c PROJ_SPACE) */
+static uint8_t fx_space;
 static inline int32_t send_thr(int32_t s, int32_t g) { return g ? s + (((127 * 258 - s) * g) >> 15) : s; }   /* s 0..32766 */
 #define TSEL (&trk[song.sel])    /* the selected track */
 #define TDRUM (&trk[TRK_DRUM])

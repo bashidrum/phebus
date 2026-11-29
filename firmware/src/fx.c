@@ -366,7 +366,8 @@ static void duck_block(uint32_t adv)
  * to the knob (no zipper); at 0 it opens fully, then the filter is bypassed. (Wave 8, Ben 22 Nov 2026: "cut the spare
  * filters": the master's (GLO > MASTER FILT) and the synth tracks' hidden one (MIDI CC 74, now the voice filter's CUTOFF) are
  * gone; PERFORM's LP and HP do that job.) The drum track's FILTER (P_TFLT, its FX tab): its left, right, reverb send and,
- * 2.5, delay send */
+ * 2.5, delay send. (29 Nov 2026, Ben: "FILTER (DJ sweep: centre clean, left low-pass, right high-pass)") the whole mix's
+ * again, on HOME's FX position only (G_FILT, kept with the project) */
 typedef struct {
     int32_t cut;                                        /* now, 0..127 << 8 (CUTOFF_HZ index) */
     int8_t mode;                                        /* -1 LP, 1 HP, 0 off */
@@ -374,6 +375,7 @@ typedef struct {
     int32_t z[4][2];                                    /* the SVF states, per channel */
 } djf_t;
 static djf_t tflt_dr;                                  /* (the drum track's; wave 8: one, was one a track and the master's) */
+static djf_t djf_mix;                                  /* (29 Nov 2026) the whole mix's again: HOME's FX position, FILTER */
 
 /* the knob v -> this block's coefficients in *c; 0 = bypassed (nothing to do) */
 static int djf_block(djf_t *f, int32_t v, tsvf_t *c)
@@ -1374,7 +1376,9 @@ static void mix_block(int32_t *out, uint32_t n)
         send_c[i] = send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;
     {   /* REV / ECHO THROW (2.6; wave 6: PERFORM's VERB and ECHO pads, to their AMOUNT): the sends glide there and back
          * over ~12 ms (17 blocks); the pads as the block before left them (punch.c perf_block runs in events_block) */
-        int32_t tr = perf.thr[0], td = perf.thr[1];
+        int32_t tr = perf.thr[0], td = perf.thr[1], sp = (int32_t)(fx_space > 100u ? 100u : fx_space) * 32767 / 100;
+        tr = tr > sp ? tr : sp;                         /* (29 Nov 2026) HOME's SPACE: both throws held at least there */
+        td = td > sp ? td : sp;
         thr_rev = thr_rev < tr ? (thr_rev + 1928 > tr ? tr : thr_rev + 1928) : (thr_rev - 1928 < tr ? tr : thr_rev - 1928);
         thr_dly = thr_dly < td ? (thr_dly + 1928 > td ? td : thr_dly + 1928) : (thr_dly - 1928 < td ? td : thr_dly - 1928);
         thr_fb = perf.fb;
@@ -1546,6 +1550,14 @@ static void mix_block(int32_t *out, uint32_t n)
             stem_fx[0][i] = STEM_OF(2 * (mix_l[i] - stem_fx[0][i])), stem_fx[1][i] = STEM_OF(2 * (mix_r[i] - stem_fx[1][i]));   /* (as far down) */
     dust_process(mix_l, mix_r, n);
     punch_process(mix_l, mix_r, n);
+    {   /* (29 Nov 2026) HOME's FX position, KNOB 2 FILTER (G_FILT): the DJ filter on the whole mix, centre clean, left a
+         * low-pass closing, right a high-pass opening; bypassed at the centre once it has glided open */
+        tsvf_t fc;
+        if (n <= CTL && djf_block(&djf_mix, song.g[G_FILT], &fc)) {
+            tflt_run(&djf_mix, &fc, mix_l, n, 0);
+            tflt_run(&djf_mix, &fc, mix_r, n, 1);
+        }
+    }
     m1 = (int32_t)song.master_q12;
     m0 = master_cur < 0 ? m1 : master_cur;
     master_cur = m1;

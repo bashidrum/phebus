@@ -43,8 +43,22 @@ static uint32_t page_keys(void)
 /* (Ben: black keys "Only live when drawn") the black keys with no job here: the GRID, the drum voice's sounds (not CHROMATIC),
  * a chord mode where the modifiers are not drawn */
 static int key_strip_live(void);
+/* (29 Nov 2026) KEYS PROG on the selected voice (the keys play it, no step held): the white keys of its chords, as key bits */
+static uint32_t prog_keys(void)
+{
+    uint32_t k, m = 0, ti = song.sel % NPART, n;
+    if (kb_grid || is_drum(TSEL) || !kx[ti][KX_KEYS])
+        return 0;
+    for (n = hp_count(ti), k = 0; k < 27u; k++)
+        m |= (uint32_t)(prog_key(k) < n) << k;
+    return m;
+}
 static uint32_t keys_dead(void)
 {
+    uint32_t pk = prog_keys();
+    if (pk)                                             /* (KEYS PROG: the other keys play nothing; the black keys are the
+                                                         * modifiers where the strip draws them) */
+        return (0x7FFFFFFu & ~black_keys() & ~pk) | (key_strip_live() ? 0u : black_keys());
     return kb_grid || (is_drum(TSEL) && drum_keys != DK_CHROM) || (TSEL->p[P_CHORD] && !key_strip_live() && !is_drum(TSEL))
                ? black_keys() & ~page_keys() : 0u;
 }
@@ -334,6 +348,14 @@ static void ui_leds(void)
         } else {
             keys = fm1_in.notes & ~dead;
             ll_keys(keys, LL_LIT, LK_STATE);
+            if (prog_keys()) {                          /* (29 Nov 2026, Ben's pick "Loop shapes on the keys") the loop's keys
+                                                         * dim, the chord it is on lit */
+                uint32_t j = hp_last[song.sel % NPART], k;
+                ll_keys(prog_keys() & ~keys, LL_GLOW, LK_BACK);
+                for (k = 0; k < 27u && j != 0xFFu; k++)
+                    if (prog_key(k) == j && !((keys >> k) & 1u))
+                        ll_set(14u + k, LL_LIT, LK_STATE);
+            }
             if (key_strip_live())                       /* the chord modifiers, live (drawn, or under a screensaver) */
                 ll_keys(bk, LL_GLOW, LK_HINT);
             if (is_drum(TSEL) || lnotes)                /* the drum hits; NOTES: the synths' notes too */

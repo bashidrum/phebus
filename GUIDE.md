@@ -124,7 +124,7 @@ The tab row above the dials always shows **the categories of the button you pres
 | Buttons | **ENV**, **LFO**, **FX**, **EDIT**, **ARP**, **SEQ**, **GLO** | tap: the button's categories, one a press. Hold: a layer (below) |
 | Button | **SEL (PAGE)** | the next page of the category shown. Held: nothing |
 | Buttons | **OCT-**, **OCT+** | minus and plus of the screen; twice quickly: the octave; OCT+ is the latch, OCT- removes |
-| Knob | **ALGORITHM** | choose the voice: 1, 2, 3, DRUM, and nothing else, on every screen (the STUTTER lane is FX's **STUT**) |
+| Knob | **ALGORITHM** | choose the voice: 1, 2, 3, DRUM, on every screen; on HOME one more place past DRUM, **FX** (the whole mix's knobs: HOME, below) |
 | Knob | **PRESETS** | the voice's sounds. The drums: on the drum screen the selected slot's **sound**; on HOME the whole **kit**. With a button held: that button's broad parameter (its pair, below) |
 | Knob | **SELECT** | knob 5: the TYPE of a synth page; the SOUND on the drum screen. Never a page, never the tempo |
 | Knobs | **KNOB 1** to **KNOB 4** | the four values on the screen, under the four dials |
@@ -146,7 +146,7 @@ SEL is the button between FX and ENV (printed SEL; in this manual **SEL (PAGE)**
 | --- | --- | --- |
 | **Undo, not questions** | (Ben: "It should only check if I want to do something, if it can't be undone with undo") whatever **SAVE + OCT-** can take back happens **at once**, with no question, and the white bar says what was done and the way back, always the same way: **VOICE 1 CLEARED. UNDO: SAVE -** (hold SAVE, press OCT-). The same for VOICE 1 RESET, DRUMS CLEARED, PADS CLEARED, INIT LOADED, U07 LOADED, 808 LOADED. SAVE + OCT- then says what came back (**VOICE 1 BACK**, DRUMS BACK, KIT BACK, PADS BACK), SAVE + OCT+ does it again (VOICE 1 REDONE); with nothing to take back: NOTHING TO UNDO. There is **one** undo: the next thing done replaces it, whichever kind it is (a kit, a voice's steps and sound, the lane's pads) | clearing a voice (EDIT + OCT-, SEQ + OCT-, SAVE > TOOLS CLEAR), resetting it (EDIT + OCT- twice), SAVE > TOOLS INIT, SAVE > USER LOAD, a turn of PRESETS (one turn, one undo: back to the sound before it, edits and all), a whole kit loaded (HOME PRESETS, SAVE > KITS LOAD, MIDI program change), clearing the lane's pads |
 | **Big words** | (Ben: "would be great if when you did clear a pattern or a voice that it came up in large text that filled the whole screen") whatever **changes or erases your work** says so over the **whole screen** for **1.2 seconds**: black, the words in big letters (**VOICE 1 / CLEARED**: one size per message, 3x on one or two lines, 2x on up to three for the longer ones, clear of the edges), in the colour of what it belongs to (a voice's colour, teal for the drums and kits, white for the whole mix: patterns, the project, the PERFORM pads; red only for what is gone for good: an erased user preset or kit, CLEAR MIDI LEARN, a NEW over a kept spare), and the way back under them, large in light grey at the bottom (**HOLD SAVE + / OCT- TO UNDO**, after an undo **OCT+ TO REDO**). **Any button, key, knob or pad** takes it away at once and still does its own job. Hints stay small in the white bar (NOTHING TO CLEAR, LANE FULL, NOT ON THIS VOICE). It never covers the screensaver (the white bar shows there, as before) or a hold's ring, and a chooser's big list (below) wins over it | cleared, reset, loaded (INIT, a preset by MIDI, a kit, a user preset, a pattern), undone (VOICE 1 BACK), redone, saved, stored (PATTERN B STORED), copied or switched to the spare, a new project, a step, a lock or a lane move erased, a pattern doubled, transposed or lengthened |
-| **Choosing from a list** | (Ben: "We either need a big list on screen that stays for long enough to see what you're doing and auto times out quickly enough to get out of the way") every knob that steps through **named** things shows the **big list** from its first click: the whole screen, the chosen name **large in the middle** between two thin rules, in the colour of what it belongs to (a voice's, teal for the drums, white for GLO's settings and the PERFORM effects), **two names above and two below** in grey, and its place at the bottom (**12 / 94**; a drum sound: its group, **SNARE 9 / 41**). It stays while you turn and **1.5 seconds** after the last click, then the page comes back. Any other knob, a button, a key or a pad takes it away at once and does its own job. The names are as large as the list's longest one fits, never cut; a name too long for that size is one size smaller. Knobs that step through numbers (tempo, levels, MIDI channels) and settings of two (ON / OFF) show no list. Over a changed kit the first kit loaded says LOADED and the way back in the white bar, not over the list | PRESETS (a synth voice's sound on HOME, TRACKS, the GRID and SAVE > PRESETS, its KNOB 1 and KNOB 2; the drum screen's sound; HOME's kits), SELECT (OSC Type, FILT TYPE, LFO WAVE, an FX slot's TYPE, the SLICER's mode, the kit's INSERT and SLICER, the drum screen's sound, the lane's pad), SAVE > USER's KNOB 1, GLO's named settings (CLICK, SYNC, MIDI IN, KNOBS, DISCO, LIGHTS, KEYS, USB AUDIO) |
+| **Choosing from a list** | (Ben: "We either need a big list on screen that stays for long enough to see what you're doing and auto times out quickly enough to get out of the way") every knob that steps through **named** things shows the **big list** from its first click: the whole screen, the chosen name **large in the middle** between two thin rules, in the colour of what it belongs to (a voice's, teal for the drums, white for GLO's settings and the PERFORM effects), **two names above and two below** in grey, and its place at the bottom (**12 / 94**; a drum sound: its group, **SNARE 9 / 41**). Where the list has groups, the chosen one's **group is the heading at the top**, in the same colour, and it changes as the list crosses into the next group (a sound's or Type's engine: ACID, JUNO, PLAITS, ELEMENTS, MY SOUNDS; a drum sound's kind: KICK, SNARE ..; FACTORY or MY KITS; an FX slot type's family: MOD, SPACE, DRIVE, TONE; a progression's group). It stays while you turn and **1.5 seconds** after the last click, then the page comes back. Any other knob, a button, a key or a pad takes it away at once and does its own job. The names are as large as the list's longest one fits, never cut; a name too long for that size is one size smaller. Knobs that step through numbers (tempo, levels, MIDI channels) and settings of two (ON / OFF) show no list. Over a changed kit the first kit loaded says LOADED and the way back in the white bar, not over the list | PRESETS (a synth voice's sound on HOME, TRACKS, the GRID and SAVE > PRESETS, its KNOB 1 and KNOB 2; the drum screen's sound; HOME's kits), SELECT (OSC Type, FILT TYPE, LFO WAVE, an FX slot's TYPE, the SLICER's mode, the kit's INSERT and SLICER, the drum screen's sound, the lane's pad), SAVE > USER's KNOB 1, GLO's named settings (CLICK, SYNC, MIDI IN, KNOBS, DISCO, LIGHTS, KEYS, USB AUDIO), KEY > PROG's PROG and B-SIDE |
 | **Confirm** | only what undo cannot bring back (it is written to flash, or replaces something for good) asks first in a white bar, **HOLD SAVE TO ...** and what it does (HOLD SAVE TO START NEW, HOLD SAVE TO COPY TO SPARE, HOLD SAVE TO ERASE PRESET U07, HOLD SAVE TO STORE PATTERN B, HOLD SAVE TO CLEAR MIDI LEARN). **Hold SAVE** and the screen says it the same way every time: a title (what you are doing, START A NEW PROJECT), then what happens to your work (THIS ONE IS SAVED AS YOUR SPARE, or in red THIS ONE AND ITS PATTERNS WILL BE ERASED FOR GOOD); then a ring fills (about 1.3 seconds); full, it is done. The words and the ring are **red** when something is erased or replaced for good, **white** when nothing is lost (SAVE into an empty user preset; SWITCH TO SPARE; START NEW with the spare empty; a kit saved into an empty place while playing). Let go early: nothing, the question stays. Tap SAVE, press another button or leave the screen: the question goes. If SAVE is already held when the question comes (storing a pattern), the ring starts at once | SAVE > PROJECT (COPY over a used spare, SWITCH, NEW), SAVE > USER (ERASE, SAVE), storing over a used pattern, SAVE > KITS (ERASE, SAVE over a kit), GLO > MIDI 3 (CLEAR). A kit saved or erased **while playing** asks **HOLD SAVE TO STOP AND SAVE** (or STOP AND ERASE), and the hold screen says **THIS WILL STOP THE AUDIO** under its title: the kit is written with the interrupts off, so the sound, the sequencer, MIDI clock and USB are held for as long as the flash takes (up to about 2.75 seconds on the slower chip). Held to the end, the transport stops and then the kit is written; let go and nothing happens. The question stays when the button that asked is let go, so SAVE can be held after it |
 | **Minus and plus** | a **tap** of OCT- or OCT+ is the screen's minus or plus, at once; the legend at the right of the tab row says what (**[-] STEPS [+]**, **[-] RESO [+]**). No legend: a tap does nothing there | every screen (table in [section 12](#12-every-gesture)) |
 | **Octave** | **OCT- or OCT+ twice within 0.3 seconds**: the octave down or up (both at once: 0). The second tap takes back what the first did. The one double press, Ben's choice | everywhere nothing is held; on the drums' CHROMATIC its keys' octave. On pages where a tap loads something (SAVE > PRESETS, SEQ > A-D while stopped) a single tap waits out the 0.3 seconds before it loads |
@@ -200,7 +200,7 @@ Hold a button and turn **PRESETS**: that button's broad parameter (its pair) mov
 | **SEQ** | **SWING** | the selected voice's pattern swing (as PATTERN's KNOB 3) |
 | **ARP** | **TRANSP** | the selected synth voice's transpose (KEY 2's TRANS, -24 to +24) |
 | **EDIT** | **LEVEL** | the selected voice's level (the drums: the drum voice's) |
-| **ENV** | **ENV LENGTH** | every stage of the selected synth voice's amp envelope (attack, decay, release; sustain is a level) longer or shorter together, from a quarter to about four times; a scale, the stored values never change. The drums: the selected sound's decay |
+| **ENV** | **ENV LENGTH** | every stage of the selected synth voice's amp envelope (attack, decay, release; sustain is a level) longer or shorter together, from a quarter to about four times; a scale, the stored values never change. The drums: the selected sound's decay; on a CLASSIC sound its tone's DECAY and its noise's NS DEC together (so hats, claps, cymbals and the shaker follow), as HOME's DECAY does |
 | **LFO** | **MOD DEPTH** | the selected synth voice's modulation: every matrix amount from the LFOs and the envelopes (the six fixed cells and the free ones) scaled from none to about twice; the stored amounts never change. The drums: the selected sound's LFO DEPTH |
 | **GLO** | **TEMPO** | the tempo (as GLOBAL's KNOB 1) |
 
@@ -208,7 +208,7 @@ FX MIX, ENV LENGTH and MOD DEPTH are performance settings: not saved with the pr
 
 ### The black keys
 
-A black key does something **only where the screen draws it**, in the two-row strip under the header (F#3 to F#4 above, G#4 to F#5 below; PERFORM puts all eleven on one row, short names). Elsewhere it is a note on a synth voice, or nothing. The strip shows on: PERFORM (its mutes and four extras), hold SEQ (A B C D BAR), the mixer (the four voices on F#3 to C#4), ARP's KEY pages with a chord mode on (3RD 7TH SUS4 9TH INV, held: lit). On the steps (a synth voice's GRID, the drum screen and the STUTTER lane) F#3, G#3, A#3 and C#4 are the **page tiles**, drawn under the steps (BAR 1 to BAR 4; on the drum screen and the lane 1 to 4 at the right, under the title): see [the GRID](#the-grid-steps-on-the-keys).
+A black key does something **only where the screen draws it**, in the two-row strip under the header (F#3 to F#4 above, G#4 to F#5 below; PERFORM puts all eleven on one row, short names). Elsewhere it is a note on a synth voice, or nothing. The strip shows on: PERFORM (its mutes and four extras), hold SEQ (A B C D BAR), the mixer (the four voices on F#3 to C#4), ARP's KEY pages with a chord mode or KEYS PROG on (3RD 7TH SUS4 9TH INV, and BORROW on F#5; held: lit). On the steps (a synth voice's GRID, the drum screen and the STUTTER lane) F#3, G#3, A#3 and C#4 are the **page tiles**, drawn under the steps (BAR 1 to BAR 4; on the drum screen and the lane 1 to 4 at the right, under the title): see [the GRID](#the-grid-steps-on-the-keys).
 
 ### The screen
 
@@ -218,7 +218,7 @@ Every screen has the same frame, top to bottom:
 2. **The body.** What the screen is about: the steps, a graph, the pads. Where black keys have jobs, the **black-key strip** is its top two rows.
 3. **The tabs** (on every page screen, the steps, the drum screen and the lane): the categories of the button you pressed, the one shown filled, "2/4": the page inside it (SEL's), and at the far right the **-/+ legend**: a boxed minus, the word, a boxed plus (**[-] STEPS [+]**), what a tap of OCT- and OCT+ does here; no legend, a tap does nothing. On FX the voice's categories come first in the voice's colour, then a divider and **MIX STUT** in white: the whole mix (on the whole-mix screens the voice's names are grey too). Each category has one fixed short label, the same on every screen and never cut (the list is in the Dictionary, section 16). When the row does not fit beside the page count and the legend, the legend drops its word first (its boxed minus and plus stay), then the page count goes; on SAVE's six categories the legend goes last. With a step held on a synth voice's steps: **LOCK:** and the page. On a layer, the line under the header says what it does now, with the legend at its right; a message shows there as a white bar.
 4. **The dials.** Four dials, one over each knob: the name above, the value beside it in one tall face, always in a fixed 40-pixel column, so a value never runs into the next one. The knob you are turning has its name inverted and its value underlined. A grey value does nothing in the current setting. A value **locked** on the step you hold is drawn **inverted**. A short message replaces the dials as a white bar.
-5. **The strip.** The four voices' heads, numbered 1 2 3 DR. The selected voice is underlined and its number is in its colour. A yellow **M** means muted, an ice-blue **S** soloed, a red dot recording.
+5. **The strip.** The four voices' heads, numbered 1 2 3 DR. The selected voice is underlined and its number is in its colour. A yellow **M** means muted, an ice-blue **S** soloed, a red dot recording. On HOME the strip has a fifth place after DR, **FX** (ALGORITHM fully right), underlined in white-grey when picked.
 
 ### HOME: three zones
 
@@ -229,18 +229,33 @@ Tap **HOME**. The header says **PATTERN A** (to D) while a pattern plays, otherw
 | **deck** | BAR and the bar of the selected voice's loop; a strip of the **FLOW** backdrop, a band per voice in its colour that swells as that voice gets louder (it flows while something plays and stands still otherwise), with a **>** after it: HOME again opens it full screen; the patterns **A B C D**: the one playing filled white, the one asked for next outlined white, the stored ones outlined grey |
 | **SYNTH** | the three melodic voices side by side: each sound's name in its voice's colour, with **M**, **S** or a red dot, and under it a 4 px bar of the 16 steps in view (a note in the voice's colour, a tie dim, an empty step grey, the step playing white). **The selected voice's name is inverted.** A muted voice's name is grey |
 | **DRUM** | DRUM (inverted when the drums are selected), M or S for the drum voice, the kit's name while the 16 slots are the kit you loaded, **CUSTOM** once one differs, how many sounds the mixer has muted (yellow M and a number) or soloed (ice-blue S), the selected sound's name, and the 16 steps in view: a step with the selected sound's hit in teal, with other sounds' hits dim teal, with only muted sounds grey, the step playing underlined white |
-| **PERFORM** | **LANE ON** or **LANE OFF** for the STUTTER lane, at the right **FX>STUT** in grey (where the lane lives: FX, its STUT category) or, while pads are latched, their names in white (or "3 LATCHED" when the names do not fit), and the lane's 16 steps in view: a step any move plays over grey, a move drawn as one bar, the step playing underlined |
+| **PERFORM** | **PERFORM** (inverted on HOME's FX place), **LANE ON** or **LANE OFF** for the STUTTER lane, at the right **FX>STUT** in grey (where the lane lives: FX, its STUT category) or, while pads are latched, their names in white (or "3 LATCHED" when the names do not fit), and the lane's 16 steps in view: a step any move plays over grey, a move drawn as one bar, the step playing underlined |
 
-The HOME knobs play the selected voice while it plays:
+**ALGORITHM on HOME** has five places: **1**, **2**, **3**, **DR** and, turned on past DR (fully right), **FX**. The strip at the bottom of HOME shows all five; FX is underlined in white-grey while it is picked (the drums stay selected under it: the keys and PRESETS are the drums'). Off HOME, ALGORITHM stops at DR.
+
+On a voice (1, 2, 3 or DR) the HOME knobs play that voice while it plays, in its colour:
 
 | Knob | Does |
 | --- | --- |
 | **KNOB 1 CUTOFF** | the voice filter's cutoff (on the drums: the kit's FILTER, EDIT's KIT FLT) |
-| **KNOB 2 DECAY** | the amp envelope's DECAY, on every synth voice; on the drums the selected sound's decay, on every kit |
-| **KNOB 3 STUT** | the STUTTER lane ON (turn right) or OFF (turn left). White-grey: it acts on the whole mix |
-| **KNOB 4 LEVEL** | the voice's level. On a muted voice the first turn unmutes it |
+| **KNOB 2 DECAY** | how long a note lasts. A synth voice: the amp envelope's DECAY. All the way right the dial reads **SUS**: the note holds while the key or step does (the envelope's SUSTAIN is on). Turn left from there and SUSTAIN goes to 0: the note dies away over the DECAY time shown, shorter as you turn left. Turn back to the top and it holds again (SUSTAIN full). On the drums: the selected sound's decay, on every kit; on a CLASSIC sound its tone's DECAY and its noise's NS DEC move together (hats, claps, cymbals and the shaker are noise), and the dial shows the tone's (the noise's on a sound with no tone) |
+| **KNOB 3 SLICER** | the voice's own SLICER (on the drums: the kit's). Fully left **OFF**. One click right switches it on at DEPTH **0**, the type it had (STUT the first time); further right the DEPTH up to **100** |
+| **KNOB 4 SPICE** | the voice's SPICE (on the drums: theirs), 0 to 100, the same as its TRIG 2/2 page |
 
-All four values are in the same tall face as on every page. On HOME, **PRESETS** browses the selected voice's sounds (the drums: whole kits) and **HOME** again opens the screensaver, HOME's second category ([section 10](#10-settings-midi-and-usb)). SELECT does nothing on HOME. The tempo is set in one place: **GLO > GLOBAL, KNOB 1 BPM**; every header shows it.
+LEVEL is not on HOME: it is on the mixer (hold GLO) and hold EDIT + PRESETS.
+
+On **FX** the knobs act on the whole mix, in white and grey:
+
+| Knob | Does |
+| --- | --- |
+| **KNOB 1 LANE** | the FX sequence (the STUTTER lane) **ON** (turn right) or **OFF** (turn left), its moves kept |
+| **KNOB 2 FILTER** | a DJ filter on the whole mix: the centre **OFF** (clean), left a low-pass closing (**LP**), right a high-pass opening (**HP**) |
+| **KNOB 3 SPACE** | throws the whole mix into the delay and the reverb, 0 to 100 (as PERFORM's ECHO and VERB pads do; a pad held higher wins) |
+| **KNOB 4 FOLLOW** | FOLLOW for voices 2 and 3 together, **ON** or **OFF** (their CLASH, BASS and PEDAL stay as set on ARP > KEY > FOLLOW). If only one of them has it on, the dial says **V2** or **V3** |
+
+**Tap FX** on the FX place: the FX step sequencer (FX's STUT). HOME brings you back to the FX place.
+
+All four values are in the same tall face as on every page. FILTER, SPACE and FOLLOW are kept with the project (FILTER and SPACE are the project's, not a pattern's); LANE as the lane's ON always was. On HOME, **PRESETS** browses the selected voice's sounds (the drums: whole kits) and **HOME** again opens the screensaver, HOME's second category ([section 10](#10-settings-midi-and-usb)). SELECT does nothing on HOME. The tempo is set in one place: **GLO > GLOBAL, KNOB 1 BPM**; every header shows it.
 
 ---
 
@@ -260,11 +275,11 @@ This takes you from a new project to a saved groove. Start with **SAVE > PROJECT
 
 **3. A bass line (two minutes).** Turn **ALGORITHM** to **2** (the ACID bass). You stay on the GRID, now voice 1's. Press **PLAY** to stop. Tap **REC**: the title reads STEP REC and a red frame marks the step the next note goes on. Play a note on the keys: it lands on that step and the frame moves on. Press **SEQ** for a rest (rhythm), **ARP** to tie the note before (a note matter). OCT- / OCT+ move the red frame a step; twice quickly, the octave. Tap **REC** to finish. Press **PLAY**.
 
-**4. Open the filter (one minute).** Tap **HOME**. While it plays, turn **KNOB 1 CUTOFF** and **KNOB 2 DECAY**. For the full filter page tap **EDIT** twice (OSC, then FILT): KNOB 2 is RESO, and **SELECT** turns the filter's TYPE. After a turn of RESO, **OCT- / OCT+** step it one fine step at a time (the legend says [-] RESO [+]).
+**4. Open the filter (one minute).** Tap **HOME**. While it plays, turn **KNOB 1 CUTOFF** and **KNOB 2 DECAY** (left from SUS: shorter notes). For the full filter page tap **EDIT** twice (OSC, then FILT): KNOB 2 is RESO, and **SELECT** turns the filter's TYPE. After a turn of RESO, **OCT- / OCT+** step it one fine step at a time (the legend says [-] RESO [+]).
 
 **5. A chord track (two minutes).** Turn **ALGORITHM** to **1** (JUNO, polyphonic). Tap **SEQ** for its GRID, stop the song and tap **REC**. Hold three keys together and let go: the chord goes onto the step when the last key comes up. Write four chords, using **SEQ** for rests. Tap **REC** to finish and press **PLAY**.
 
-**6. PERFORM pads, played and recorded (one minute).** While it plays, tap **REC** (recording starts at once). **Hold FX**: the keys are now pads. Press **key 3** (the **1/4** pad) for a beat, then **key 9** (**ISO LO**: only the lows) and **C#4** (**KICKS**: the kicks out) together. Let go of FX and tap **REC** to stop. The pads you played are now in the STUTTER lane and play back every loop: tap **FX** until **STUT** is lit to see them (on voice 1: five taps). **KNOB 3 STUT** on HOME switches them off and on.
+**6. PERFORM pads, played and recorded (one minute).** While it plays, tap **REC** (recording starts at once). **Hold FX**: the keys are now pads. Press **key 3** (the **1/4** pad) for a beat, then **key 9** (**ISO LO**: only the lows) and **C#4** (**KICKS**: the kicks out) together. Let go of FX and tap **REC** to stop. The pads you played are now in the STUTTER lane and play back every loop: tap **FX** until **STUT** is lit to see them (on voice 1: five taps). On HOME, turn **ALGORITHM** fully right to **FX**: **KNOB 1 LANE** switches them off and on, and a tap of **FX** there opens the lane.
 
 **7. Save (one minute).** Stop the song. The working project saves itself a moment later: the white unsaved dot in the header goes out. To keep this groove as pattern A, **hold SAVE** and press **key 1**. To play pattern A again later, **hold SEQ** and press **F#3** (the first black key, drawn as A), or tap SEQ until **A-D** shows and turn KNOB 1.
 
@@ -387,7 +402,18 @@ On any of a synth voice's sound pages (OSC, FILT, ENV, FX, SENDS, SLICER, LFO, M
 
 **Locks.** The Rytm's way: hold a step, turn whatever is on the knobs. The page buttons and SEL change the page while you hold it (the lock view), so you can lock the cutoff, tap ENV and lock the decay in one hold. SELECT with a step held locks the page's type where it can (the filter's TYPE, the LFO's WAVE, the SLICER's mode); the oscillator Type, an FX slot's TYPE, VOICE, PRIOR and the matrix's cursor cannot be locked (TYPE: NOT LOCKABLE). A voice holds **24 locks**.
 
-**Spice and Dice.** On TRIG 2/2 with nothing held (SEL on TRIG): KNOB 1 **SPICE** (0 to 100 %: how much variation you hear; 0 is the pattern as written) and KNOB 2 **DICE** (each click right a new roll, left the roll before). A roll leaves notes out, moves some an octave, adds retrigs and changes velocities and lengths; the notes you wrote never change. Each pattern A to D keeps its own.
+**SPICE.** On TRIG 2/2 with nothing held (SEL on TRIG): KNOB 1 **SPICE**, 0 to 100 %, a knob to play your part with. The more you turn it, the wilder the part gets, in layers that come in one after the other and grow as you turn:
+
+| SPICE | what joins in |
+| --- | --- |
+| from 1 % | velocities and note lengths start to vary |
+| from 4 % | some notes nudged a step earlier or later onto an empty step: notes on the 16th offbeats move onto the 8ths first; notes on 8ths move off them only from 40 % |
+| from 18 % | octave jumps, up or down, inside the part's range (a bass line stays low) |
+| from 33 % | extra notes on empty steps, from the voice's scale (ARP > KEY's SCALE and ROOT; on CHR the notes the pattern already uses), near the note before. They go on the 8ths; from 50 % some go on the 16th offbeats, never more than about 3 for every 7 on 8ths. From 70 % some run up or down the scale as fills |
+| from 52 % | a ratchet (a note played twice in its step) once a bar; from 70 % twice a bar, never more, and no more than one for every 3 notes in the bar |
+| from 75 % | wider leaps (two octaves) and more of everything |
+
+The same SPICE sounds the same every time round, so you can find a setting you like and keep it; turn it back to **0 %** and you hear exactly what you wrote. Nothing is ever written into your steps, and recording writes only what you play. Ties, slides, a step's condition and its nudge are left as they are, and locks stay on their steps. The steps show it: a note SPICE moves is dimmed and struck through, a note it plays on an empty step is a white tile with its name, an octave an arrow, a ratchet dots at the right. Each pattern A to D keeps its own SPICE, on each voice. The drums have their own SPICE too (the drum screen's TRIG 2/2, below).
 
 **STEP REC.** With the song stopped, on a synth voice's GRID, tap **REC**. A red frame marks the step the next note goes on. Play a note or a chord (keys held together: written when the last comes up); the frame moves on. OCT- and OCT+ tapped move the frame a step back or on (twice quickly: the octave), KNOB 1 the octave, KNOB 2 moves the frame, KNOB 3 the velocity, KNOB 4 the pattern length. SEQ writes a rest (rhythm; keys held: their notes first), ARP a tie (a note matter). SAVE + OCT- undoes the whole pass. Tap **REC** again to finish. With the song playing, REC on the GRID records live instead (LIVE REC).
 
@@ -403,16 +429,37 @@ On any of a synth voice's sound pages (OSC, FILT, ENV, FX, SENDS, SLICER, LFO, M
 
 ### Key, scale and chords (ARP, then KEY)
 
-Ben chose to put them under ARP: tap **ARP** for the arpeggiator (SEL: ARP 2), tap it again for **KEY**:
+Ben chose to put them under ARP: tap **ARP** for the arpeggiator (SEL: ARP 2), tap it again for **KEY**, and **SEL** walks KEY's pages:
 
 | Page | KNOB 1 | KNOB 2 | KNOB 3 | KNOB 4 |
 | --- | --- | --- | --- | --- |
 | **KEY** | **ROOT**: the key of the song (all three synth voices) | **SCALE**: CHROM, MAJ, MIN, DOR, MIX, PEN, MPEN, HARM, PHRY, LYD, LOC, MEL, BLUES, WHOLE, DIMHW, DIMWH (all three voices) | **QUANT**: OFF, SNAP (keys round to the scale), WHITE (white keys walk the scale, black keys silent) | **CHORD**: OFF, TRIAD, 7TH, 9TH, SUS4, POWER |
-| **KEY 2** | **TRANS**: -24 to +24 semitones | **STRUM** | **VLEAD** (voice leading) | |
+| **KEY 2** | **TRANS**: -24 to +24 semitones | **STRUM** | **SMOOTH**: OFF, ON (smooth voicing, below) | |
+| **PROG** | **KEYS**: OPEN (the keys play chords as above) or PROG (the keys play a progression) | **PROG**: the progression, 1 to 27 (the big list, with its group at the top) | **B-SIDE**: A (the progression itself), RELATV, BORROW, PIVOT, CIRCLE, PEDAL | |
+| **FOLLOW** (voices 2 and 3) | **FOLLOW**: OFF, ON | **CLASH**: CHORD, NICE, SCALE, FREE | **BASS**: ROOT, 3RD, 5TH, 7TH, PEDAL | **PEDAL**: COMMON, 5TH, 3RD |
 
-With a chord mode on, the white keys walk the scale from C4 and each plays the chord of its degree. **On the KEY pages** the black keys change it while held, drawn in the black-key strip: F# **3RD** flips the third, G# **7TH** adds the 7th, A# **SUS4**, C# **9TH**, D# **INV** inverts it. Elsewhere the black keys do nothing in chord mode (Ben: black keys only live when drawn).
+With a chord mode on, the white keys walk the scale from C4 and each plays the chord of its degree. **On the KEY pages** the black keys change it while held, drawn in the black-key strip: F# **3RD** flips the third, G# **7TH** adds the 7th, A# **SUS4**, C# **9TH**, D# **INV** inverts it, and the last black key, F#5, **BORROW**: the chord of the same white key from the parallel mode (in a major key i, ii°, bIII, iv, v, bVI, bVII; in a minor key I, ii, iii, IV, V, vi, vii°). Elsewhere the black keys do nothing in chord mode (Ben: black keys only live when drawn). They keep working under a screensaver.
 
 **Hold ARP** (NOTES): **OCT- / OCT+** move every note of the selected voice's pattern a semitone down or up (one undo each; a double tap there is simply two semitones); **PRESETS** turns TRANS.
+
+#### Chords for French touch loops
+
+Ben asked for help writing Daft Punk and French touch chord loops without being a pianist, and for something that teaches what an unresolving loop feels like. Four tools do it, each a page under KEY:
+
+- **SMOOTH** (KEY 2, KNOB 3): each chord takes the inversion and octave **nearest the chord before**, the fewest semitones moved in all, so the body of the chords barely moves (Ben's notes: "1-3-5 triad, minimal inter-chordal movement"). The chords stay in two octaves around the key's tonic at the keys' octave (F#3 to E5 in C), so a loop never drifts up or down the keyboard. It works on chords you play, on KEYS PROG's chords, and what you record keeps the voicing you heard.
+- **KEYS PROG** (PROG, KNOB 1): the keyboard stops being a box of chords and becomes **one progression**: the white keys from **C4 upward** play its chords **in order** (up to ten: C4 to E5). Nothing else sounds, so there are no zones to remember. KNOB 2 picks the progression from a library of **27**, in five groups: **FLOAT** (bright, open loops ending on IV or a sus4), **DISCO** (filter disco: sevenths, ii-V movement), **MELANCHOLY** (minor loops, borrowed iv, bVI, bVII), **PEDAL** (chords that share a note, for a held bass), **LONG** (six to ten chords). Each is stored as scale degrees, so it plays in the voice's ROOT and SCALE: a minor progression in a major key plays on its relative minor (A minor in C), a major one in a minor key on its relative major. The keys show the loop's shape: its keys glow, the chord you played last is lit. The black keys still change the chord while held (BORROW included).
+- **B-SIDE** (PROG, KNOB 3): five suggestions for a **B section** that suits the chosen loop, worked out from it, and the keys play the one you pick: **RELATV** (the same loop a third down, a third up for a minor loop: two notes of three kept, the mood shifts), **BORROW** (the parallel key's colours: in major iii IV vi vii become bIII iv bVI bVII), **PIVOT** (the loop moved to the IV area), **CIRCLE** (a walk of fifths back into the loop's first chord), **PEDAL** (the same chords over one held bass note, the note they share most). Turn it back to **A** for the loop itself.
+- **FOLLOW** (FOLLOW, voices 2 and 3 only): voice 1 is the chords. With FOLLOW ON, everything voice 2 or 3 plays (its pattern, its arp, the keys) **moves with the chord voice 1 is sounding**: write the bass or the lead once, over voice 1's **first** chord (its progression's, or its pattern's first step; with neither, the key's I: the page says **WRITE OVER C (I)**), and when the chords go 4-3-1-5 the line goes with them, moved in the scale the short way round. A borrowed chord (bVI) moves it in the parallel mode's notes. **CLASH** then decides how much it may rub: **CHORD** every note goes to the nearest note of the chord, **NICE** the chord's notes and the good tensions (the 9th, the 13th, the 11th on a minor chord) stay, a note a semitone above a chord note (a b9, the 4th over a major 3rd) goes to the nearest chord note, **SCALE** any note of the scale, **FREE** moved and nothing else. **BASS** (Ben's 3-layer stack: "do not play the root in the bass"): the notes on the chord's root play its **3RD**, **5TH** or **7TH** instead (the scale's 7th if the chord has none), or the **PEDAL** note: **COMMON** the note voice 1's chords share most, **5TH** the key's 5th (Ben's "5th pillar"), **3RD** the 3rd of the first chord. A note held through a chord change moves to its new place; nothing is left hanging.
+
+**The screen teaches as you play.** On KEY and KEY 2 the chord the voice sounds is named at the top right, its **numeral and name** (**vi Am9**, **bVI Abmaj7**: numerals from the major scale of the key, lower case minor, ° diminished, ø half-diminished; grey once let go). The **PROG** page shows the progression's name and group (or what the B-SIDE did), its chords as tiles in key order with their numerals, the one playing lit, and under them the chord large. The **FOLLOW** page shows the chord voice 1 sounds now, large, in voice 1's colour, what the line is written over, and the twelve notes from the key's root: voice 1's chord notes in its colour, the others this CLASH lets through in grey, the rest dark, and a white bar under the note BASS sends the root to.
+
+**How to write a French touch loop on PHEBUS, five minutes:**
+
+1. **ARP, ARP**: KEY. Set ROOT and SCALE (A, MIN for a dark one; C, MAJ for a bright one). SEL: KEY 2, turn **SMOOTH** ON.
+2. SEL: **PROG**. Turn **KEYS** to PROG, then turn **PROG** through the list: try **SAD ROBOT** (i bVI bIII bVII) or **FLOAT 4** (I iii vi IV). Play C4, D4, E4, F4 in turn, a bar each, and loop it. Watch the numerals: the loops that feel endless end on IV, bVII, V or a sus4, never on I.
+3. Hold **F#5 (BORROW)** under one chord: the iv or bVI is the bittersweet note French touch lives on. Hold **9TH** (C#) or **7TH** (G#) for more colour.
+4. Record it on voice 1 (REC, play the four keys in time). Then select **voice 2**: on its KEY pages, SEL to **FOLLOW**, turn it ON, CLASH **CHORD**, BASS **ROOT**. Program a simple bass on its GRID on the first chord's root (A for SAD ROBOT): eighths, an octave jump. Press PLAY: the bass walks the progression on its own. Turn **BASS** to 3RD or **PEDAL** (COMMON) for the weightless, rootless sound.
+5. Select **voice 3**, FOLLOW ON, CLASH **NICE**, and play or record a lead over the first chord: it follows too, and its rough notes are smoothed. Try **SCALE** for more bite, **FREE** for the clashes. For the B section, go back to voice 1's PROG page and turn **B-SIDE**: RELATV or BORROW keep the mood, CIRCLE walks back into A.
 
 ---
 
@@ -496,7 +543,7 @@ A sound's **LEVEL** is KNOB 4 of SRC 1/3, the first page EDIT shows, on every so
 | **1/2** | **VEL** 1 to 127 | **RETRIG**: OFF, 1/1 .. 1/80 | **NUDGE** | **COND**: -, FILL, NOFL, CHNC |
 | **2/2** | **CHANCE** 1 to 99 % | **LENGTH** of the retrig, 1/8 step to 16 steps or INF | **CURVE** of the retrig's velocity, -128 to 127 | **NOTE** (a pitch lock) |
 
-With nothing held, TRIG's KNOB 1 is the velocity new hits get (100 to start); the other knobs say HOLD A STEP. A pattern holds 64 hits with a condition, chance, nudge or retrig (TRIG EXTRAS FULL: 64) and 128 sound locks (SOUND LOCKS FULL: 128).
+With nothing held, TRIG's KNOB 1 is the velocity new hits get (100 to start), and on TRIG 2/2 it is the drums' **SPICE** (0 to 100 %, as on a synth voice): from 1 % the velocities vary, from 4 % hits on the 16th offbeats move a step onto an 8th (hits on 8ths only from 40 %), from 18 % ghost notes come in on the snares, the rim and the hats, from 33 % extra hits on the sounds the beat uses and the ones next to them in the kit (hats and percussion mostly). Ghosts and extras go on the 8ths first; the 16th offbeats get some from 40 % (ghosts) and 55 % (extras), fewer than the 8ths. From 52 % one flam or two-hit roll a bar across the whole kit, from 70 % two, never more. The kick stays where you put it, and none is added, until 80 %. 0 % is your beat exactly; the same SPICE plays the same way every time. The other knobs say HOLD A STEP. A pattern holds 64 hits with a condition, chance, nudge or retrig (TRIG EXTRAS FULL: 64) and 128 sound locks (SOUND LOCKS FULL: 128).
 
 ### Hold LFO on a drum sound
 
@@ -690,7 +737,7 @@ The STUTTER lane is PHEBUS's FX track: a sequencer part that plays no notes, and
 | **hold a step + KNOB 1 LEN** | its move's length in steps, from the move's first step (past the lane's end it carries on from step 1) |
 | **hold a step + KNOB 2** | its move's amount, named as PERFORM names it: AMOUNT, TIME on STOP, RANGE on the sweeps. 1/1, 1/2, the mutes and the lane's own repeats have none |
 | **hold a step + OCT-** | the pad's move over that step goes, all of it (a step that press lit goes out again) |
-| **KNOB 2 ON** | the lane ON or OFF, its moves kept (HOME's KNOB 3 too) |
+| **KNOB 2 ON** | the lane ON or OFF, its moves kept (HOME's FX place, KNOB 1 LANE, too) |
 | **KNOB 3 PADS** | how many moves, of 31; turn it: every move goes at once (PADS CLEARED. UNDO: SAVE -); SAVE + OCT- brings them back |
 | **hold SEQ + OCT-** | the same clear as KNOB 3, at once (PADS CLEARED. UNDO: SAVE -). Hold SEQ + OCT+ does nothing here |
 | **KNOB 4 STEPS** | the lane's length, 1 to 64 |
@@ -1041,7 +1088,7 @@ The four ways ([section 2](#2-the-controls-and-the-screen)): a labelled button (
 | hold HOME | nothing (the FM-1's settings are GLO > DEVICE) |
 | tap EDIT, ENV, LFO, FX, SEQ, ARP, GLO, SAVE | that button's categories, one a press (the button map, section 2) |
 | tap SEL | the next page |
-| ALGORITHM | the voice: 1, 2, 3, DRUM, on every screen (never the lane: FX's STUT) |
+| ALGORITHM | the voice: 1, 2, 3, DRUM, on every screen; on HOME then FX (the whole mix's knobs) |
 | PRESETS | the sound (drums: on the drum screen the selected slot's sound, on HOME and SAVE > PRESETS the whole kit); with a button held, its pair |
 | MASTER | the volume, always |
 | a key held, then OCT- | that note or sound erased from the pattern |
@@ -1062,7 +1109,7 @@ The four ways ([section 2](#2-the-controls-and-the-screen)): a labelled button (
 | steps: hold a step + a page button / SEL | the lock view (LOCK: page); let go: TRIG |
 | steps: hold a step + knob or SELECT | lock (TRIG: NOTE LEN VEL COND; SEL: FLAG RETRIG NUDGE) |
 | steps: hold a step + OCT- | remove (TRIG: the step; a lock view: the last lock, every lock, the step) |
-| steps: nothing held, TRIG 1/2 / 2/2 | NOTE (pen), STEP, HIT, VEL / SPICE, DICE |
+| steps: nothing held, TRIG 1/2 / 2/2 | NOTE (pen), STEP, HIT, VEL / SPICE |
 | steps: OCT- / OCT+ tapped | pages of steps (OCT+ on the last adds one); the page picked stays put |
 | steps: black keys 1 to 4 | the page tiles: bar 1 to 4, as many as the pattern has; the bar picked stays put |
 | steps: tap REC | stopped: STEP REC; playing: LIVE REC |
@@ -1238,9 +1285,9 @@ Credits: see the [README](README.md#credits).
 | **RESET VOICE** | hold EDIT, OCT- twice: a voice's steps cleared and its sound back to its start |
 | **GATE** | how long a synth step sounds, as a share of the step: the pattern's GATE, on SEQ's PATTERN page and on KNOB 3 while SEQ is held. The drums have none |
 | **PROJECT** | this project (all patterns, kit, lane and sounds) and the spare beside it: SAVE's first category, tab PROJ |
-| **STUT** | FX's last category, the STUTTER lane (tab STUT, tag MIX); also HOME's KNOB 3 on/off |
+| **STUT** | FX's last category, the STUTTER lane (tab STUT, tag MIX); on/off on HOME's FX place, KNOB 1 LANE; a tap of FX there opens it |
 | **screensaver** | HOME's second category: FLOW, EYES, DESERT, THIRD EYE, BEACH. One opens at random (tap HOME again), SEL goes to the next; it also fades up by itself after 30 seconds without a knob or button (GLO > DEVICE > SCREEN > SAVER), the keys live under it |
-| **STUTTER lane** | the whole mix's stutter sequence, a part that plays no notes: FX's last category **STUT** (tag MIX, title STUTTER); on/off on HOME's KNOB 3 STUT |
+| **STUTTER lane** | the whole mix's stutter sequence, a part that plays no notes: FX's last category **STUT** (tag MIX, title STUTTER); on/off on HOME's FX place, KNOB 1 LANE |
 | **pattern** | one of A to D: all four voices' sounds and steps, the kit and the lane. SEQ plays them, SAVE stores them |
 | **kit** | the drum voice's 16 slots, the project's own; HOME names the kit you loaded, CUSTOM once a slot differs. Your kits: SAVE > KITS (MY KIT 1 to 6) |
 | **slot** | one of the kit's 16 places (one per white key; SELECT picks it on the drum screen). It holds one whole sound of either machine |
@@ -1287,3 +1334,8 @@ One spelling for each word on the screen, six characters or fewer, UK English wh
 | **SLICE** | the slicer's mode |
 | **VOICE** | one of the four instruments, never TRACK |
 | **RANGE** | the arp's octaves: +0 to +3 above the keys held |
+| **SMOOTH** | KEY 2: each chord voiced nearest the last |
+| **KEYS** | KEY > PROG: OPEN (chords on the keys) or PROG (the keys play a progression); GLO > LIGHTS has its own KEYS (which keys light) |
+| **PROG**, **B-SIDE** | KEY > PROG: the progression, and its B section (A, RELATV, BORROW, PIVOT, CIRCLE, PEDAL) |
+| **FOLLOW**, **CLASH**, **BASS**, **PEDAL** | KEY > FOLLOW (voices 2 and 3): move with voice 1's chords; how much they may rub (CHORD, NICE, SCALE, FREE); what the root plays (ROOT, 3RD, 5TH, 7TH, PEDAL); which pedal note (COMMON, 5TH, 3RD) |
+| **BORROW** | the KEY strip's last black key (F#5): the chord from the parallel mode |

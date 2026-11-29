@@ -98,14 +98,15 @@ static void bk_strip(const char *const lab[11], uint32_t on, uint32_t *cache)
     cv_begin(240, BK_H, C_BLACK);
     for (i = 0; i < 11u; i++) {
         int32_t r = i < 6u ? 0 : 1, c = i < 6u ? (int32_t)i : (int32_t)i - 6, x = 2 + c * 40, y = r * 13;
+        int32_t w = i == 10u && str_len(lab[i] ? lab[i] : "") > 4u ? 54 : 37;   /* (the last, a long word: the row's room) */
         if (!lab[i]) {
             continue;                                   /* (review V5: a key with no job here: not drawn, no empty row) */
         } else if ((on >> i) & 1u) {
-            cv_rect(x, y, 37, 12, C_WHITE);
-            te_text_c(x + 18, y - 2, lab[i], C_BLACK);
+            cv_rect(x, y, w, 12, C_WHITE);
+            te_text_c(x + w / 2, y - 2, lab[i], C_BLACK);
         } else {
-            cv_rect(x, y, 37, 12, TE_G1);
-            te_text_c(x + 18, y - 2, lab[i], TE_G4);
+            cv_rect(x, y, w, 12, TE_G1);
+            te_text_c(x + w / 2, y - 2, lab[i], TE_G4);
         }
     }
     cv_blit(0, BK_Y);
@@ -244,7 +245,8 @@ static void op_badge(int32_t x, int32_t y, char ch, uint16_t bg)   /* 10 x 14: a
 static void op_trackbar(uint32_t *cache)
 {
     static const char *const NAME[NTRK] = {"1", "2", "3", "DR"};
-    uint32_t i, sig = 1u + song.sel + song.rec * 16u + song.solo * 256u;
+    uint32_t i, sig = 1u + song.sel + song.rec * 16u + song.solo * 256u + op_bar_home * 4099u + home_fx * 8191u;
+    int32_t pitch = op_bar_home ? 47 : 58, uw = pitch - 4;   /* (HOME: five places, FX the fifth; 29 Nov 2026) */
     for (i = 0; i < NTRK; i++)
         sig = sig * 3u + (trk[i].p[P_MUTE] != 0);
     if (!ui.force && sig == *cache)
@@ -252,9 +254,16 @@ static void op_trackbar(uint32_t *cache)
     *cache = sig;
     cv_begin(240, OP_BAR_H, C_BLACK);
     cv_rect(0, 0, 240, 1, TE_G1);
+    if (op_bar_home) {                                  /* HOME's ALGORITHM past DR: FX, the whole mix's (white-grey, no head) */
+        int32_t x = 4 + pitch * NTRK;
+        cv_text(x + OP_HM_W + 4, 5, &FONT_S, "FX", home_fx ? C_WHITE : TE_G3);
+        if (home_fx)
+            cv_rect(x, 24, uw, 3, TE_G4);
+    }
     for (i = 0; i < NTRK; i++) {
-        int32_t x = 4 + 58 * (int32_t)i, nx = x + OP_HM_W + 4, bx;
-        uint32_t sel = song.sel == i;                   /* (wave 14: on the STUTTER lane too: the voice stays selected) */
+        int32_t x = 4 + pitch * (int32_t)i, nx = x + OP_HM_W + 4, bx;
+        uint32_t sel = song.sel == i && !(op_bar_home && home_fx);   /* (wave 14: on the STUTTER lane too: the voice stays
+                                                         * selected; HOME's FX: the drums under it, not underlined) */
         op_sprite_wh(OP_SPR_HM[i], OP_HM_W, OP_HM_H, x, 5, TE_COL[i]);
         bx = cv_text(nx, 5, &FONT_S, NAME[i], sel ? TE_COL[i] : TE_G3) + 3;
         if ((song.rec >> i) & 1u)
@@ -264,7 +273,7 @@ static void op_trackbar(uint32_t *cache)
         else if ((song.solo >> i) & 1u)
             op_badge(bx, 6, 'S', TE_SOLO);
         if (sel)
-            cv_rect(x, 24, 54, 3, TE_COL[i]);
+            cv_rect(x, 24, uw, 3, TE_COL[i]);
     }
     cv_blit(0, OP_BAR_Y);
 }
@@ -877,7 +886,8 @@ static void home_band(int32_t x0, int32_t y0, uint32_t w, uint32_t h);
  *            soloed (S) in MUTE mode, the selected sound's name; the 16 trigs in view: the selected sound's in teal, the
  *            other sounds' dim teal, only muted sounds' grey, the playhead white. Inverted DRUM: the drums are selected
  *   PERFORM  the STUTTER lane ON / OFF and the PERFORM pads latched (their names, or how many), white and grey (everyone's);
- *            the lane's 16 steps in view as spans (lit steps in a row with one length: one loop, one bar), the playhead
+ *            the lane's 16 steps in view as spans (lit steps in a row with one length: one loop, one bar), the playhead.
+ *            Inverted PERFORM: HOME's FX position (ALGORITHM past DR, 29 Nov 2026), its knobs the whole mix's
  * The colour rule: a voice's colour only on that voice's things; the deck, PERFORM and the zone names white and grey. */
 #define HB_X 64                                         /* the FLOW strip: x, y in the deck, its size (2 x 2 blocks) */
 #define HB_Y 2
@@ -887,7 +897,8 @@ static void home_band(int32_t x0, int32_t y0, uint32_t w, uint32_t h);
 #define HZ_DECK 18                                      /* the deck's height, then three zones of HZ_H rows */
 #define HZ_H 38
 static uint32_t home_zone_sig[4];                       /* (the host tests read what each zone last drew) */
-static uint8_t home_inv_zone;                           /* the zone whose name or voice is inverted: 0..2 a voice, 3 DRUM */
+static uint8_t home_inv_zone;                           /* the zone whose name or voice is inverted: 0..2 a voice, 3 DRUM, 4
+                                                         * PERFORM (HOME's FX position) */
 static void hz_label(int32_t x, int32_t y, const char *s, uint16_t c, int inv)   /* a zone's or voice's name; inverted: selected */
 {
     if (inv) {
@@ -922,7 +933,7 @@ static void op_home_body(void)
     op_band_tick();
     moving = disco == DISCO_QUIET ? 0u : home_band_tick();   /* (the voices' levels into the strip; 1: it flows. Wave 11: QUIET,
                                                          * it stands still) */
-    home_inv_zone = (uint8_t)(song.sel & 3u);
+    home_inv_zone = (uint8_t)(home_fx ? 4u : song.sel & 3u);
     sig = playing * 3u + (playing ? spos / 16u * 31u : 0u) + ready * 5u + (uint32_t)(live_sec + 1) * 77u + slen * 13u +
           (uint32_t)(live_req + 1) * 7u + (moving ? ui.frame / 2u * 7919u + 1u : 0u);
     if (ui.force || sig != top_sig) {                   /* the deck */
@@ -1006,6 +1017,7 @@ static void op_home_body(void)
         char nm[12];
         home_kit_name(nm);
         sig = studio_hash(l * 7u + muted * 3u + solo * 5u + rec * 11u + dm * 13u + ds * 17u + len * 19u + (song.sel == TRK_DRUM) * 23u +
+                          home_fx * 29u +
                           (playing ? pos + 1u : 0u) * 977u + bank, nm);
         for (j = 0; j < 16u; j++)
             sig = sig * 31u + (bank * 16u + j < len ? dt_mask(bank * 16u + j) : 0u);
@@ -1018,7 +1030,7 @@ static void op_home_body(void)
                 audible = ds;
             cv_begin(240, HZ_H, C_BLACK);
             cv_rect(0, 0, 240, 1, TE_G1);
-            hz_label(4, 1, "DRUM", muted ? TE_G3 : TE_DRUM, song.sel == TRK_DRUM);
+            hz_label(4, 1, "DRUM", muted ? TE_G3 : TE_DRUM, song.sel == TRK_DRUM && !home_fx);
             x = hz_badge(4 + text_w(&FONT_S, "DRUM") + 3, 0, muted, solo, rec);
             x = cv_text(x + 4, 1, &FONT_S, nm, TE_G3) + 4;
             if (dm || ds) {                             /* the sounds muted or soloed in MUTE mode, how many */
@@ -1052,7 +1064,7 @@ static void op_home_body(void)
     /* PERFORM: the STUTTER lane and the latched pads */
     {
         uint32_t L = stl.len ? stl.len : 16u, pg = playing ? stl_pos / 16u : 0u, lat = perf.lat;
-        sig = stl.act * 3u + lat * 7u + L * 13u + (playing ? stl_pos + 1u : 0u) * 977u + pg;
+        sig = stl.act * 3u + lat * 7u + L * 13u + (playing ? stl_pos + 1u : 0u) * 977u + pg + home_fx * 7919u;
         for (j = 0; j < sizeof stl; j++)                /* (the lit steps and the moves) */
             sig = sig * 31u + ((const uint8_t *)&stl)[j];
         home_zone_sig[2] = sig;
@@ -1062,7 +1074,8 @@ static void op_home_body(void)
             zsig[2] = sig;
             cv_begin(240, HZ_H, C_BLACK);
             cv_rect(0, 0, 240, 1, TE_G1);
-            x = cv_text(4, 1, &FONT_S, "PERFORM", TE_G3) + 6;
+            hz_label(4, 1, "PERFORM", home_fx ? C_WHITE : TE_G3, home_fx);   /* (HOME's FX position: this zone selected) */
+            x = 4 + text_w(&FONT_S, "PERFORM") + 6;
             cv_text(x, 1, &FONT_S, stl.act ? "LANE ON" : "LANE OFF", stl.act ? TE_G4 : TE_G3);
             str_cpy(t, "FX>STUT", sizeof t);             /* (wave 14) where the lane lives, while no pad is latched */
             if (lat) {                                  /* the latched pads by name, else how many */
