@@ -49,8 +49,8 @@ static struct {
     uint8_t cursor;              /* the synth GRID's cursor step (KNOB 2 moves it) */
     uint8_t entry_open;          /* SEQ: keys held since the first press of this entry */
     uint8_t hot_col, hot_t;      /* column whose knob was just turned (drawn white) */
-    uint8_t menu;                /* 0 off, 1 list, 2 about (HOME held) */
-    uint8_t menu_sig;            /* (ABOUT drawn: 2) */
+    uint8_t menu;                /* 0 off, 1 list, 2 about (HOME held), 3 TOOLS > LOAD */
+    uint8_t menu_sig;            /* (ABOUT drawn: 2, LOAD: 3) */
     uint8_t arp_from;            /* (29 Nov 2026) the synth's ARP page (+ 1) the drum voice was taken from to CHROMATIC: a synth
                                   * voice selected again in CHROMATIC returns there (page_fix); the drums leaving CHROMATIC
                                   * forget it */

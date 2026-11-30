@@ -164,24 +164,31 @@ static void jn_vcf_coef(jn_coef_t *c, uint32_t dac, uint32_t res)
 static inline int32_t jn_vcf_run(jn_vcf_t *f, const jn_coef_t *c, int32_t input)
 {
     int32_t in_abs = input < 0 ? -input : input, decay = (f->env_follow * 32734) >> 15;
-    int32_t z0 = f->z[0] >> 9, z1 = f->z[1] >> 9, z2 = f->z[2] >> 9, z3 = f->z[3] >> 9, zs, energy;
-    int32_t sum_z, S, diff, sat, ota, direct, fb, u, uq;
+    int32_t z0 = f->z[0] >> 9, z1 = f->z[1] >> 9, z2 = f->z[2] >> 9, z3 = f->z[3] >> 9;
+    int32_t direct, fb = 0, u, uq;
     int j;
     f->env_follow = in_abs > decay ? in_abs : decay;
-    zs = (z0 < 0 ? -z0 : z0) + (z1 < 0 ? -z1 : z1) + (z2 < 0 ? -z2 : z2) + (z3 < 0 ? -z3 : z3);
-    energy = f->env_follow > zs ? f->env_follow : zs;
     f->noise_seed = f->noise_seed * 196314165u + 907633515u;
-    if (energy < 50) {
-        int32_t white = (int32_t)(f->noise_seed >> 16) - 32768;
-        input += (white * (327 / (1 + (energy >> 2)))) >> 15;
+    /* (30 Nov 2026, the same samples for less work) the energy (the larger of the input's follower and the integrators)
+     * matters only under 50: the integrators are summed only then; with no resonance (k 0) the feedback is 0, so its
+     * saturator is not worked out */
+    if (f->env_follow < 50) {
+        int32_t zs = (z0 < 0 ? -z0 : z0) + (z1 < 0 ? -z1 : z1) + (z2 < 0 ? -z2 : z2) + (z3 < 0 ? -z3 : z3);
+        int32_t energy = f->env_follow > zs ? f->env_follow : zs;
+        if (energy < 50) {
+            int32_t white = (int32_t)(f->noise_seed >> 16) - 32768;
+            input += (white * (327 / (1 + (energy >> 2)))) >> 15;
+        }
     }
-    sum_z = (int32_t)(((int64_t)z0 * c->g1_3 + (int64_t)z1 * c->g1_2 + (int64_t)z2 * c->g1) >> 15) + z3;
-    S = (int32_t)(((int64_t)(32768 - c->g1) * sum_z) >> 15);
-    diff = (int32_t)(((int64_t)input * 2130) >> 15) - S;
-    sat = jn_ota_sat((int32_t)(((int64_t)diff * c->fb) >> 12));
-    ota = (int32_t)(((int64_t)sat * c->ifb) >> 12);
+    if (c->k) {
+        int32_t sum_z = (int32_t)(((int64_t)z0 * c->g1_3 + (int64_t)z1 * c->g1_2 + (int64_t)z2 * c->g1) >> 15) + z3;
+        int32_t S = (int32_t)(((int64_t)(32768 - c->g1) * sum_z) >> 15);
+        int32_t diff = (int32_t)(((int64_t)input * 2130) >> 15) - S;
+        int32_t sat = jn_ota_sat((int32_t)(((int64_t)diff * c->fb) >> 12));
+        int32_t ota = (int32_t)(((int64_t)sat * c->ifb) >> 12);
+        fb = (int32_t)(((int64_t)c->k * ota) >> 12);
+    }
     direct = (int32_t)(((int64_t)input * 4653) >> 15);
-    fb = (int32_t)(((int64_t)c->k * ota) >> 12);
     u = (int32_t)(((int64_t)(direct + fb) * c->invden) >> 12);
     uq = u << 9;
     for (j = 0; j < 4; j++) {

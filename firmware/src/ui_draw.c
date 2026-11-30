@@ -3,6 +3,7 @@
 /* Felucca UI drawing: status bar (top), columns + gauges, graphs, focus readout,
  * footer (steps + engine / preset / page). */
 static void draw_about(void);
+static void draw_load(void);
 static int dev_dim(uint32_t id);                       /* (review U5: ui_menu.c) */
 static uint32_t str_hash(uint32_t h, const char *s);
 static uint32_t projpg_sig(void);                       /* (the bank: SAVE > PROJECT, below) */
@@ -857,7 +858,10 @@ static void ui_draw(void)
         ui.force = 1;
     }
     if (ui.menu) {
-        draw_about();
+        if (ui.menu == 3u)
+            draw_load();                                /* (30 Nov 2026) TOOLS > LOAD */
+        else
+            draw_about();
         ui_timers();
         ui.force = 0;
         return;

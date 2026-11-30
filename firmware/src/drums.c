@@ -83,6 +83,14 @@ static void drums_hex_pre(uint32_t n)          /* CPU1 */
     hx_pre_mask = (uint8_t)m;
 }
 
+static int drums_hex_any(void)                 /* (30 Nov 2026) a HEX voice sounds: CPU1's to render (fx.c mix_block) */
+{
+    uint32_t k;
+    for (k = 0; k < HX_PRE_N; k++)
+        if (drums.v[k].active && drums.synth[k] == 2)
+            return 1;
+    return 0;
+}
 static uint32_t sl_kfx_off(uint32_t l);         /* (drum_snd.c: a sound's KIT FX OFF) */
 /* voice k stops (stolen, choked, ended): what it was playing fades out, its sends too (drums_mix) */
 static void drum_cut(uint32_t k)

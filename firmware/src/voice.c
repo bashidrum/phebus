@@ -138,13 +138,23 @@ static void voice_kill_n(voice_t *v, uint32_t blocks)   /* fade out over the nex
 static void voice_kill(voice_t *v) { voice_kill_n(v, KILL_BLOCKS); }
 
 /* overload (after Felucca 1.0; audio.c asks for it when two halves in a row took > 85 % of their time). Its stages, each
- * request taking the first that has something to give: PERFORM's colour effects eased out (punch.c perf_shed), PLAITS'
- * MODAL modes, a drum tail (while 4 or more drums sound), a quiet releasing tail; from 95 % or a late half only, then:
+ * request taking the first that has something to give: PERFORM's ISO and PHASER thinned, never silenced (punch.c
+ * perf_shed), PLAITS' MODAL modes, a drum tail (while 4 or more drums sound), a quiet releasing tail; from 95 % or a late half only, then:
  * fade one voice out over SHED_BLOCKS (~7 ms: no click), one more each half while it lasts. A
  * single late half (a USB burst, a flash write) sheds nothing. First the quietest releasing voice; else
  * the oldest held one that is not a part's lowest POLY note nor its MONO / LEGATO / UNISON lead, as the
  * voice budget keeps them: a dense chord on a heavy engine thins out from the top, bass and lead stay. */
 static uint32_t shed_count;
+/* (30 Nov 2026) GLO > DEVICE > TOOLS > LOAD (ui_menu.c draw_load): each core's load over the last ~3 s (audio.c fills it,
+ * on the FM-1 only) and what the guard did since power-on */
+#define LOAD_WIN 512u                           /* halves (~3 s) a window */
+static struct {
+    uint32_t n, sum0, max0, sum1, max1, b1;     /* this window, timer ticks a half: CPU0 (the render and TIMER5 nested in it, as
+                                                 * the guard sees it), CPU1 (its jobs); b1: CPU1's count at the last half */
+    volatile uint32_t wn, wsum0, wmax0, wsum1, wmax1;   /* the last whole window's */
+    volatile uint32_t light, hard, late;        /* the guard asked (85 %; 95 % or a late half), halves late (a dropout) */
+    volatile uint32_t modal, drum, tail, note;  /* what it let go: MODAL's modes, drum voices, quiet tails, notes */
+} gld;
 
 static int modal_shed(void);
 static int perf_shed(int hard);
@@ -152,16 +162,18 @@ __attribute__((noinline)) static void shed_voice(int hard)   /* (3.1.3: out of t
 {
     uint32_t p, i;
     voice_t *best = 0;
-    if (perf_shed(hard)) {                      /* (29 Nov 2026, Ben's pick) PERFORM's colour effects eased out first */
+    if (perf_shed(hard)) {                      /* (29 Nov 2026, Ben's pick) PERFORM's colour effects thinned first */
         shed_count++;
         return;
     }
     if (modal_shed()) {                         /* (3.1.3) MODAL's highest modes first, */
         shed_count++;
+        gld.modal++;
         return;
     }
     if (drum_shed()) {                          /* (3.1.2) the drums first while 4 or more sound (drums.c) */
         shed_count++;
+        gld.drum++;
         return;
     }
     voice_t *loud = 0;                          /* (3.1.3) a releasing voice still loud: the last resort */
@@ -180,6 +192,7 @@ __attribute__((noinline)) static void shed_voice(int hard)   /* (3.1.3: out of t
     if (best) {                                 /* 1. a tail already quiet (under 1/8, -18 dB) */
         voice_kill_n(best, SHED_BLOCKS);
         shed_count++;
+        gld.tail++;
         return;
     }
     if (!hard)                                  /* (3.1.3) light (85 %): notes stay until 95 % or a late half */
@@ -200,6 +213,7 @@ __attribute__((noinline)) static void shed_voice(int hard)   /* (3.1.3: out of t
     if (best) {
         voice_kill_n(best, SHED_BLOCKS);
         shed_count++;
+        gld.note++;
     }
 }
 

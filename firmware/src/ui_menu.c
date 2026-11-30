@@ -23,7 +23,7 @@ static const param_desc_t *dev_desc(uint32_t id, int16_t **valp)
         [V_LOWCUT - V_DEV0] = PE("LOWCUT", N_ONOFF, 0), [V_USB - V_DEV0] = PE("USB", USB_NAME, 0),
         [V_CALIB - V_DEV0] = PE("CALIB", N_GO, 0),
         [V_ABOUT - V_DEV0] = PE("ABOUT", N_GO, 0), [V_LCLEAR - V_DEV0] = PE("CLEAR", N_GO, 0),
-        [V_SAVER - V_DEV0] = PE("SAVER", SAVER_NAME, 1),
+        [V_SAVER - V_DEV0] = PE("SAVER", SAVER_NAME, 1), [V_LOAD - V_DEV0] = PE("LOAD", N_GO, 0),
     };
     int32_t v = 0;
     switch (id) {
@@ -34,7 +34,7 @@ static const param_desc_t *dev_desc(uint32_t id, int16_t **valp)
     case V_LOWCUT: v = settings.lowcut != 0; break;
     case V_USB: v = usb_stems_set ? 2 : usb_full ? 1 : 0; break;
     case V_SAVER: v = !ui.saver_off; break;
-    default: break;                                    /* (CALIB, ABOUT, CLEAR: actions, "--") */
+    default: break;                                    /* (CALIB, ABOUT, CLEAR, LOAD: actions, "--") */
     }
     vtype_shown = (int16_t)v;
     *valp = &vtype_shown;
@@ -101,6 +101,12 @@ static void dev_edit(uint32_t id, int32_t s)
             ui.force = 1;
         }
         return;
+    case V_LOAD:                                       /* (30 Nov 2026) the LOAD screen, as ABOUT: OCT- back to TOOLS */
+        if (s > 0) {
+            ui.menu = 3;
+            ui.force = 1;
+        }
+        return;
     case V_LCLEAR:                                     /* (2.6) every learned CC: asks, as every action that loses
                                                          * something (hold SAVE) */
         if (s > 0) {
@@ -157,6 +163,93 @@ static void draw_about(void)
             cv_text(4, 50 + L[i].y, &FONT_S, L[i].s, L[i].c == 1u ? C_AMB : L[i].c ? C_DIM : C_HI);
         cv_text(236 - text_w(&FONT_S, "HUGELTON.COM"), 50 + 45, &FONT_S, "HUGELTON.COM", C_AMB);
         cv_text(236 - text_w(&FONT_S, __DATE__), 50 + 75, &FONT_S, __DATE__, C_GRAY);   /* build date (by GITHUB's line) */
+        cv_oy = 0;
+        cv_blit(0, 22 + pass * 124u);
+    }
+}
+
+/* (30 Nov 2026, so the FM-1's own numbers can be read off) TOOLS > LOAD, KNOB 3 turned right: each processor's load over the
+ * last ~3 s, average and peak, as a share of the time a half buffer (5.8 ms) gives (CPU0's as the overload guard measures it,
+ * its wait for CPU1 included; CPU1's its jobs), on a bar with the guard's 85 % marked; then, since power-on, how often the
+ * guard was asked (HEAVY: 95 % or a late half) and what it did. Redrawn twice a second; OCT- back to TOOLS, as ABOUT */
+#ifdef FM1_TICKS_PER_US
+#define LD_TPU FM1_TICKS_PER_US
+#else
+#define LD_TPU 24u                                     /* (the host: no timer, every figure 0) */
+#endif
+static void str_cat(char *d, const char *s, unsigned max) { unsigned l = str_len(d); str_cpy(d + l, s, max - l); }
+static uint32_t ld_pct(uint32_t ticks, uint32_t n)     /* ticks over n halves -> % of a half's time */
+{
+    uint64_t half = (uint64_t)(HALF_FRAMES * 1000000u / FS) * LD_TPU * (n ? n : 1u);
+    return (uint32_t)(((uint64_t)ticks * 100u + half / 2u) / half);
+}
+static void ld_core(int32_t y, const char *name, int on, uint32_t sum, uint32_t peak, uint32_t n)
+{
+    char b[24], v[12];
+    uint32_t a = ld_pct(sum, n), p = ld_pct(peak, 1u);
+    cv_text(4, y, &FONT_S, name, C_HI);
+    if (!on || !n) {
+        cv_text(64, y, &FONT_S, !on ? "OFF" : "--", C_GRAY);
+        cv_rect(4, y + 18, 232, 8, TE_G1);
+        return;
+    }
+    str_cpy(b, "AVG ", sizeof b);
+    fmt_int(v, (int32_t)a);
+    str_cat(b, v, sizeof b);
+    str_cat(b, " %", sizeof b);
+    cv_text(64, y, &FONT_S, b, C_HI);
+    str_cpy(b, "PEAK ", sizeof b);
+    fmt_int(v, (int32_t)p);
+    str_cat(b, v, sizeof b);
+    str_cat(b, " %", sizeof b);
+    cv_text(236 - text_w(&FONT_S, b), y, &FONT_S, b, p >= 85u ? TE_RED : C_HI);
+    cv_rect(4, y + 18, 232, 8, TE_G2);                 /* the bar: 0 .. 100 %, the average filled, the peak a tick */
+    cv_rect(4, y + 18, (int32_t)(a > 100u ? 100u : a) * 232 / 100, 8, TE_G4);
+    cv_rect(4 + 232 * 85 / 100, y + 16, 1, 12, C_GRAY); /* (the guard's 85 %) */
+    cv_rect(4 + (int32_t)(p > 100u ? 100u : p) * 230 / 100, y + 16, 2, 12, p >= 85u ? TE_RED : C_WHITE);
+}
+static void ld_count(int32_t y, const char *name, uint32_t n, uint32_t heavy, int with_heavy)
+{
+    char b[24], v[12];
+    cv_text(4, y, &FONT_S, name, C_GRAY);
+    fmt_int(b, (int32_t)n);
+    if (with_heavy) {
+        str_cat(b, " (", sizeof b);
+        fmt_int(v, (int32_t)heavy);
+        str_cat(b, v, sizeof b);
+        str_cat(b, " HEAVY)", sizeof b);
+    }
+    cv_text(236 - text_w(&FONT_S, b), y, &FONT_S, b, n ? C_HI : C_GRAY);
+}
+static void draw_load(void)
+{
+    static uint16_t t_last;
+    uint32_t pass, wn = gld.wn;
+    int c1 = 0;
+#if KARMA_DUAL_CORE
+    c1 = audio_worker_online;
+#endif
+    if (!ui.force && ui.menu_sig == 3u && (uint16_t)(fm1_ms - t_last) < 500u)
+        return;
+    t_last = (uint16_t)fm1_ms;
+    if (ui.menu_sig != 3u || ui.force)
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+    ui.menu_sig = 3u;
+    op_header("GLO", TE_G4, "LOAD", &ui.head_sig);
+    for (pass = 0; pass < 2u; pass++) {                /* the canvas holds 124 rows: two bands, 22 .. 237 */
+        cv_begin(240, pass ? 92u : 124u, C_BLACK);
+        cv_oy = pass ? -124 : 0;
+        cv_text(4, 4, &FONT_S, "LAST 3 SECONDS", C_GRAY);
+        ld_core(22, "CPU0", 1, gld.wsum0, gld.wmax0, wn);
+        ld_core(56, "CPU1", c1, gld.wsum1, gld.wmax1, wn);
+        cv_text(4, 92, &FONT_S, "SINCE POWER-ON", C_GRAY);
+        ld_count(108, "OVERLOADS", gld.light + gld.hard, gld.hard, 1);
+        ld_count(122, "DROPOUTS", gld.late, 0, 0);
+        ld_count(136, "EFFECTS THINNED", px_thin_n, 0, 0);
+        ld_count(150, "DRUM SOUNDS CUT", gld.drum, 0, 0);
+        ld_count(164, "TAILS FADED", gld.tail, 0, 0);
+        ld_count(178, "NOTES FADED", gld.note, 0, 0);
+        ld_count(192, "MODAL MODES CUT", gld.modal, 0, 0);
         cv_oy = 0;
         cv_blit(0, 22 + pass * 124u);
     }

@@ -1105,11 +1105,12 @@ static void fx_prev(void)
         wet_l[i] = wet_r[i] = 0;
 }
 #if KARMA_DUAL_CORE
+static volatile uint32_t cpu1_busy;             /* (30 Nov 2026) CPU1's ticks in its jobs (written by CPU1 alone; the LOAD screen) */
 static void core1_parts(void *ctx)
 {
-    uint32_t i, k, n = w_n, m = w_job, t0;
+    uint32_t i, k, n = w_n, m = w_job, t0, tj;
     (void)ctx;
-    t0 = fm1_ticks();
+    tj = t0 = fm1_ticks();
     if (w_fx)                                   /* (3.1.3) the effects on the last block's sends (fx_prev), */
         fx_prev();
     if (w_hex)                                  /* .. the drums' HEX voices (CPU0 mixes them after the join) */
@@ -1133,6 +1134,7 @@ static void core1_parts(void *ctx)
 #if KARMA_BAL_MEAS
     w_end = fm1_ticks();                        /* (test 10) when CPU1's job ended: CPU0 compares it with its own */
 #endif
+    cpu1_busy += fm1_ticks() - tj;
 }
 #if KARMA_BAL_MEAS
 /* (3.1.5 test 10) the split from what the two cores did, not from adding up estimates (test 9 put all three tracks on
@@ -1447,113 +1449,11 @@ static __attribute__((noinline)) void stem_take(uint32_t k, uint32_t n, int post
             stem_buf[k][i] = STEM_OF(mix_l[i] + mix_r[i] - stem_pre[i]);
 }
 
-/* the parts of mix_block (PROF marks each one's end: the drums' time, for the balance, is measured from the mark before
- * them). The host has no timer: 0 */
-enum { PF_EVENTS, PF_T1, PF_T2, PF_T3, PF_DRUMS, PF_BUSES, PF_FXP, PF_OUT, PF_N };   /* (PF_FXP: the effects in the wait
-                                                         * (KARMA_FX_WAIT) and the sends' copy; it was named for the cut CLOUD) */
-#ifdef FM1_TICKS_PER_US
-#define PROF_NOW() fm1_ticks()
-#else
-#define PROF_NOW() 0u
-#endif
-#define PROF(k) (prof_t0 = PROF_NOW())               /* (a part of the block ends: the drums' time below starts here) */
-static void mix_block(int32_t *out, uint32_t n)
+/* the drum track into the mix and its sends (mix_block): (3.1.3) after the parts' join when CPU1 renders their HEX voices; (30
+ * Nov 2026) with none of them sounding, in CPU0's wait for CPU1 instead (integer sums: the same output whatever the order) */
+static void mix_drums(uint32_t n)
 {
-    uint32_t i, prof_t0 = PROF_NOW();
-    int32_t m0, m1;
-    int fx_done = 0;                                    /* (3.1.3) CPU1 ran this block's effects (fx_prev) */
-    int fx_wait = 0;                                    /* (test 8) CPU0 ran them in its wait */
-    for (i = 0; i < n; i++)
-        send_c[i] = send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;
-    {   /* REV / ECHO THROW (2.6; wave 6: PERFORM's VERB and ECHO pads, to their AMOUNT): the sends glide there and back
-         * over ~12 ms (17 blocks); the pads as the block before left them (punch.c perf_block runs in events_block) */
-        int32_t tr = perf.thr[0], td = perf.thr[1], sp = (int32_t)(fx_space > 100u ? 100u : fx_space) * 32767 / 100;
-        tr = tr > sp ? tr : sp;                         /* (29 Nov 2026) HOME's SPACE: both throws held at least there */
-        td = td > sp ? td : sp;
-        thr_rev = thr_rev < tr ? (thr_rev + 1928 > tr ? tr : thr_rev + 1928) : (thr_rev - 1928 < tr ? tr : thr_rev - 1928);
-        thr_dly = thr_dly < td ? (thr_dly + 1928 > td ? td : thr_dly + 1928) : (thr_dly - 1928 < td ? td : thr_dly - 1928);
-        thr_fb = perf.fb;
-    }
-#if KARMA_PCOST
-    {
-        uint32_t ev_t0 = fm1_ticks();
-        events_block(n);
-        karma_pc_add(PC_EV_ALL, ev_t0);                 /* (3.1.5 test 13) */
-    }
-#else
-    events_block(n);
-#endif
-    duck_block(n * (uint32_t)song.g[G_BPM]);
-    PROF(PF_EVENTS);
-#if KARMA_DUAL_CORE
-    int w_on = 0;
-    audio_worker_check();                               /* (a CPU1 that faulted or misread: retired, one core) */
-    if (n <= CTL && w_mask) {                           /* (USB STEMS too: each core takes its parts' stems) */
-        w_n = n;
-        w_job = w_mask;
-        w_hex = (uint8_t)(KARMA_CPU1_HEX && !(TDRUM->att >= 32767 && trk_silent(TDRUM)));   /* (3.1.3: muted all through:
-                                                         * nothing to render) */
-        w_fx = KARMA_CPU1_FX;                           /* (3.1.3: the effects on the last block's sends, fx_prev) */
-        w_on = audio_worker_submit(core1_parts, 0);
-    }
-    if (w_on) {
-        for (i = 0; i < NPART; i++)                     /* CPU0's parts, measured as CPU1's are */
-            if (!((w_job >> i) & 1u)) {
-                uint32_t t0 = PROF_NOW();
-                if (fx_stems)
-                    stem_take(i, n, 0);
-                mix_part(&trk[i], n);
-                if (fx_stems)
-                    stem_take(i, n, 1);
-                cost_put0(i, PROF_NOW() - t0);              /* (3.1.5: the balance in CPU1's time) */
-            }
-        PROF(PF_T1);
-#if KARMA_FX_WAIT
-        fx_prev();                                      /* (test 8) the effects while CPU1 still renders */
-        fx_wait = 1;
-        PROF(PF_FXP);                                   /* (karma_prof "fxp": the effects in the wait) */
-#endif
-    } else
-#endif
-    for (i = 0; i < NPART; i++) {
-        if (fx_stems)
-            stem_take(i, n, 0);
-        mix_part(&trk[i], n);
-        if (fx_stems)
-            stem_take(i, n, 1);
-        PROF(PF_T1 + i);
-    }
-#if KARMA_DUAL_CORE
-    if (w_on) {                                         /* CPU1's tracks: wait, then into the mix and the sends */
-#if KARMA_BAL_MEAS
-        uint32_t c0_end = fm1_ticks();                  /* (test 10) CPU0 ready to join */
-#endif
-        if (!audio_worker_join()) {
-            hx_pre_mask = 0;                            /* (3.1.3: CPU1 gave up mid-job: the drums render here, */
-            if (w_fx) {                                 /*  its effects' block is lost: silence for one block) */
-                for (i = 0; i < CTL; i++)
-                    wet_l[i] = wet_r[i] = 0;
-                fx_done = 1;
-            }
-        } else {
-            fx_done = w_fx;                             /* (3.1.4: only when CPU1 ran them; else CPU0 runs them below) */
-#if KARMA_BAL_MEAS
-            bal_sum += (int32_t)(w_end - c0_end);       /* (test 10) + CPU0 waited, - CPU1 was done first */
-            bal_n++;
-#endif
-        }
-        if (audio_worker_online)
-            for (i = 0; i < n; i++) {
-                mix_l[i] += w_l[i], mix_r[i] += w_r[i];
-                send_c[i] += w_c[i], send_d[i] += w_d[i], send_r[i] += w_v[i];
-            }
-        PROF(PF_T2);                                    /* (CPU0's wait and the sum; track3: 0) */
-        core_balance();
-    }
-#endif
-    if (fx_wait)
-        fx_done = 1;
-    /* (3.1.3) the drums after the join: their HEX voices may be CPU1's block (drums.c hx_pre_buf) */
+    uint32_t i;
     if (fx_stems)
         stem_take(TRK_DRUM, n, 0);
     drums.a0 = TDRUM->att;                              /* the drum track's mute / solo fade */
@@ -1596,9 +1496,130 @@ static void mix_block(int32_t *out, uint32_t n)
     }
     if (fx_stems)
         stem_take(TRK_DRUM, n, 1);                      /* the drums' stem */
-#if KARMA_DUAL_CORE
-    cost_put(NPART, PROF_NOW() - prof_t0);              /* (the drums' time, for the balance) */
+}
+/* the parts of mix_block (PROF marks each one's end: the drums' time, for the balance, is measured from the mark before
+ * them). The host has no timer: 0 */
+enum { PF_EVENTS, PF_T1, PF_T2, PF_T3, PF_DRUMS, PF_BUSES, PF_FXP, PF_OUT, PF_N };   /* (PF_FXP: the effects in the wait
+                                                         * (KARMA_FX_WAIT) and the sends' copy; it was named for the cut CLOUD) */
+#ifdef FM1_TICKS_PER_US
+#define PROF_NOW() fm1_ticks()
+#else
+#define PROF_NOW() 0u
 #endif
+#define PROF(k) (prof_t0 = PROF_NOW())               /* (a part of the block ends: the drums' time below starts here) */
+static void mix_block(int32_t *out, uint32_t n)
+{
+    uint32_t i, prof_t0 = PROF_NOW();
+    int32_t m0, m1;
+    int fx_done = 0;                                    /* (3.1.3) CPU1 ran this block's effects (fx_prev) */
+    int fx_wait = 0;                                    /* (test 8) CPU0 ran them in its wait */
+    int drums_done = 0;                                 /* (30 Nov 2026) CPU0 rendered the drums in its wait */
+    for (i = 0; i < n; i++)
+        send_c[i] = send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;
+    {   /* REV / ECHO THROW (2.6; wave 6: PERFORM's VERB and ECHO pads, to their AMOUNT): the sends glide there and back
+         * over ~12 ms (17 blocks); the pads as the block before left them (punch.c perf_block runs in events_block) */
+        int32_t tr = perf.thr[0], td = perf.thr[1], sp = (int32_t)(fx_space > 100u ? 100u : fx_space) * 32767 / 100;
+        tr = tr > sp ? tr : sp;                         /* (29 Nov 2026) HOME's SPACE: both throws held at least there */
+        td = td > sp ? td : sp;
+        thr_rev = thr_rev < tr ? (thr_rev + 1928 > tr ? tr : thr_rev + 1928) : (thr_rev - 1928 < tr ? tr : thr_rev - 1928);
+        thr_dly = thr_dly < td ? (thr_dly + 1928 > td ? td : thr_dly + 1928) : (thr_dly - 1928 < td ? td : thr_dly - 1928);
+        thr_fb = perf.fb;
+    }
+#if KARMA_PCOST
+    {
+        uint32_t ev_t0 = fm1_ticks();
+        events_block(n);
+        karma_pc_add(PC_EV_ALL, ev_t0);                 /* (3.1.5 test 13) */
+    }
+#else
+    events_block(n);
+#endif
+    duck_block(n * (uint32_t)song.g[G_BPM]);
+    PROF(PF_EVENTS);
+#if KARMA_DUAL_CORE
+    int w_on = 0;
+    audio_worker_check();                               /* (a CPU1 that faulted or misread: retired, one core) */
+    if (n <= CTL && w_mask) {                           /* (USB STEMS too: each core takes its parts' stems) */
+        w_n = n;
+        w_job = w_mask;
+        w_hex = (uint8_t)(KARMA_CPU1_HEX && !(TDRUM->att >= 32767 && trk_silent(TDRUM)) && drums_hex_any());   /* (3.1.3:
+                                                         * muted all through: nothing to render; 30 Nov 2026: none
+                                                         * sounding, the drums are CPU0's, in its wait) */
+        w_fx = KARMA_CPU1_FX;                           /* (3.1.3: the effects on the last block's sends, fx_prev) */
+        w_on = audio_worker_submit(core1_parts, 0);
+    }
+    if (w_on) {
+        for (i = 0; i < NPART; i++)                     /* CPU0's parts, measured as CPU1's are */
+            if (!((w_job >> i) & 1u)) {
+                uint32_t t0 = PROF_NOW();
+                if (fx_stems)
+                    stem_take(i, n, 0);
+                mix_part(&trk[i], n);
+                if (fx_stems)
+                    stem_take(i, n, 1);
+                cost_put0(i, PROF_NOW() - t0);              /* (3.1.5: the balance in CPU1's time) */
+            }
+        PROF(PF_T1);
+#if KARMA_FX_WAIT
+        fx_prev();                                      /* (test 8) the effects while CPU1 still renders */
+        fx_wait = 1;
+        PROF(PF_FXP);                                   /* (karma_prof "fxp": the effects in the wait) */
+#endif
+        if (!w_hex) {                                   /* (30 Nov 2026) no HEX voice for CPU1: the drums while it still
+                                                         * renders, not after the join (measured on the host, about a
+                                                         * fifth of a block that CPU0 no longer adds after its wait) */
+            mix_drums(n);
+            drums_done = 1;
+            cost_put(NPART, PROF_NOW() - prof_t0);      /* (the drums' time, for the balance) */
+            PROF(PF_DRUMS);
+        }
+    } else
+#endif
+    for (i = 0; i < NPART; i++) {
+        if (fx_stems)
+            stem_take(i, n, 0);
+        mix_part(&trk[i], n);
+        if (fx_stems)
+            stem_take(i, n, 1);
+        PROF(PF_T1 + i);
+    }
+#if KARMA_DUAL_CORE
+    if (w_on) {                                         /* CPU1's tracks: wait, then into the mix and the sends */
+#if KARMA_BAL_MEAS
+        uint32_t c0_end = fm1_ticks();                  /* (test 10) CPU0 ready to join */
+#endif
+        if (!audio_worker_join()) {
+            hx_pre_mask = 0;                            /* (3.1.3: CPU1 gave up mid-job: the drums render here, */
+            if (w_fx) {                                 /*  its effects' block is lost: silence for one block) */
+                for (i = 0; i < CTL; i++)
+                    wet_l[i] = wet_r[i] = 0;
+                fx_done = 1;
+            }
+        } else {
+            fx_done = w_fx;                             /* (3.1.4: only when CPU1 ran them; else CPU0 runs them below) */
+#if KARMA_BAL_MEAS
+            bal_sum += (int32_t)(w_end - c0_end);       /* (test 10) + CPU0 waited, - CPU1 was done first */
+            bal_n++;
+#endif
+        }
+        if (audio_worker_online)
+            for (i = 0; i < n; i++) {
+                mix_l[i] += w_l[i], mix_r[i] += w_r[i];
+                send_c[i] += w_c[i], send_d[i] += w_d[i], send_r[i] += w_v[i];
+            }
+        PROF(PF_T2);                                    /* (CPU0's wait and the sum; track3: 0) */
+        core_balance();
+    }
+#endif
+    if (fx_wait)
+        fx_done = 1;
+    /* (3.1.3) the drums after the join: their HEX voices may be CPU1's block (drums.c hx_pre_buf) */
+    if (!drums_done) {
+        mix_drums(n);
+#if KARMA_DUAL_CORE
+        cost_put(NPART, PROF_NOW() - prof_t0);          /* (the drums' time, for the balance) */
+#endif
+    }
     PROF(PF_DRUMS);
     click_render(mix_l, mix_r, n);                      /* the metronome: its own voice (drums.c), any kit, any mute */
     if (fx_stems)                                       /* the FX return: what is added from here (not the metronome) */

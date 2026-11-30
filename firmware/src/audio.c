@@ -74,7 +74,7 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
     t5_nested_ticks = 0;
     fm1_audio_ack_aux(p);
     if (p & FM1_AUDIO_HALF) {
-        uint32_t half = fm1_audio_free_half(), b, us;
+        uint32_t half = fm1_audio_free_half(), b, us, all0;
         int32_t *o = &abuf[half * HALF_WORDS];
         fm1_audio_ack_half();                           /* first (KARMA 3.0, after JIANT FM 0.8.9): a flip during a late
                                                          * render stays pending and this ISR runs again for the other
@@ -95,6 +95,7 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         {   /* the deadline sees the render and TIMER5 nested in it (the USB audio stream); the load
              * figures the render alone (after Felucca 1.0) */
             uint32_t all = fm1_ticks() - t0;
+            all0 = all;
             us = (all - t5_nested_ticks) / FM1_TICKS_PER_US;
             uint32_t pct = all / FM1_TICKS_PER_US * 100u;   /* (no divide more in the ISR) */
             shed_over = (uint8_t)(shed_over << 1 | (pct > (HALF_FRAMES * 1000000u / FS) * 85u));
@@ -103,19 +104,32 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         if (us > audio_max_us)
             audio_max_us = us;
         if ((shed_hot & 3u) == 3u || fm1_audio_free_half() != half)
-            shed_req = 2;                               /* (3.1.3) two in a row over 95 %, or this one late: a note */
+            shed_req = 2, gld.hard++;                   /* (3.1.3) two in a row over 95 %, or this one late: a note */
         else if ((shed_over & 3u) == 3u)
-            shed_req = 1;                               /* two in a row over 85 %: effects and quiet tails only
+            shed_req = 1, gld.light++;                  /* two in a row over 85 %: effects and quiet tails only
                                                          * (Ariel 2026-11-14: OMEN BELL + drums lost notes at ~85 %) */
+        {   /* (30 Nov 2026) the LOAD screen (ui_menu.c draw_load): each core's ticks this half, a window of ~3 s */
+            uint32_t all = all0, c1 = 0;
+#if KARMA_DUAL_CORE
+            c1 = cpu1_busy - gld.b1;                    /* (CPU1 is idle here: every job of the half joined) */
+            gld.b1 += c1;
+#endif
+            gld.sum0 += all, gld.max0 = all > gld.max0 ? all : gld.max0;
+            gld.sum1 += c1, gld.max1 = c1 > gld.max1 ? c1 : gld.max1;
+            if (++gld.n >= LOAD_WIN) {
+                gld.wsum0 = gld.sum0, gld.wmax0 = gld.max0, gld.wsum1 = gld.sum1, gld.wmax1 = gld.max1, gld.wn = gld.n;
+                gld.n = gld.sum0 = gld.max0 = gld.sum1 = gld.max1 = 0;
+            }
+        }
         {
             int calm_no = (int)(shed_over & 1u) | guard_hold_half();   /* (3.1.5 test 12: not in a stop's first ~10 s) */
             drum_calm_half(calm_no);                    /* (3.1.2: the drums' voices come back after ~2 s calm, */
             modal_calm_half(calm_no);                   /*  MODAL's modes after ~1 s) */
-            perf_calm_half(calm_no);                    /* (29 Nov 2026) an eased PERFORM colour effect after ~1 s */
+            perf_calm_half(calm_no);                    /* (29 Nov 2026) a thinned PERFORM colour effect after ~1 s */
         }
         song.cpu_q8 = (song.cpu_q8 * 15u + (us * 256u) / (HALF_FRAMES * 1000000u / FS)) / 16u;
         if (fm1_audio_free_half() != half)
-            felucca_dbg.late++;                         /* the DMA moved on while we rendered */
+            felucca_dbg.late++, gld.late++;             /* the DMA moved on while we rendered */
         felucca_dbg.halves++;
         felucca_dbg.last_us = us;
         if (us > felucca_dbg.max_us)

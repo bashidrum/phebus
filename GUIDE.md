@@ -882,7 +882,7 @@ Tap **GLO** for its categories, one a press: **GLOBAL**, **SYSTEM**, **MIDI** (S
 | **SCREEN** (DEVICE) | SAVER (30S, OFF) | | | |
 | **LIGHTS** (DEVICE) | DISCO | LIGHTS | KEYS | NOTES |
 | **AUDIO** (DEVICE) | LOWCUT | USB (MIX, FULL, STEMS) | | |
-| **TOOLS** (DEVICE) | CALIB (the hardware calibration: turn right) | ABOUT (turn right) | | |
+| **TOOLS** (DEVICE) | CALIB (the hardware calibration: turn right) | ABOUT (turn right) | LOAD (turn right) | |
 
 ### The mixer (hold GLO)
 
@@ -942,9 +942,9 @@ GLO's last category, **DEVICE** (tap GLO until it shows). Its four pages are nor
 | **SCREEN** | SAVER (KNOB 1; 30S: the screensaver comes on by itself after 30 seconds without a knob or button; OFF: never) |
 | **LIGHTS** | DISCO, LIGHTS, KEYS (OFF, C, WHITE, ALL), NOTES |
 | **AUDIO** | LOWCUT (the speaker's), USB (USB audio: MIX, FULL, STEMS) |
-| **TOOLS** | CALIB (the hardware calibration), ABOUT |
+| **TOOLS** | CALIB (the hardware calibration), ABOUT, LOAD |
 
-USB takes effect at the next start (the row says RESTART until then). CALIB and ABOUT open with a turn right; ABOUT shows PHEBUS, its version, the flash chip and the credits, and OCT- goes back to TOOLS. MIDI LEARN's CLEAR is on GLO > MIDI 3, beside LEARN.
+USB takes effect at the next start (the row says RESTART until then). CALIB, ABOUT and LOAD open with a turn right; ABOUT shows PHEBUS, its version, the flash chip and the credits, and OCT- goes back to TOOLS. LOAD shows how hard the two processors are working: CPU0 and CPU1, the average and the peak over the last 3 seconds (100 % is all the time there is; from 85 % the overload guard starts to lighten the load, so a peak from 85 % shows in red), then since power-on how often the guard stepped in (OVERLOADS, HEAVY ones at 95 %), DROPOUTS (moments the sound could not keep up), and what it lightened: EFFECTS THINNED (ISO and PHASER in their lighter form, still heard), DRUM SOUNDS CUT, TAILS FADED, NOTES FADED and MODAL MODES CUT. It updates twice a second; OCT- goes back to TOOLS. MIDI LEARN's CLEAR is on GLO > MIDI 3, beside LEARN.
 
 ### The lights and DISCO
 
@@ -1073,7 +1073,7 @@ The four ways ([section 2](#2-the-controls-and-the-screen)): a labelled button (
 | every other page (the sound pages, ARP, KEY, GLO, FX's MIX) | the knob last turned there (or SELECT) one fine step down / up; nothing turned yet: nothing | the knob's name (RESO, BPM, TYPE ...) |
 | SAVE > TOOLS and SAVE > PROJECT (their knobs are GO knobs) | nothing | none |
 | HOME, the screensaver, the REC screen | nothing | none |
-| ABOUT (GLO > DEVICE > TOOLS) | OCT- goes back to TOOLS | none |
+| ABOUT and LOAD (GLO > DEVICE > TOOLS) | OCT- goes back to TOOLS | none |
 | a layer | the layer's own (the table in section 2) | at the right of the line under the header |
 | the mixer (hold GLO) | OCT-: every mute and solo off; OCT+ held with a key: solo | CLEAR, SOLO |
 
@@ -1180,11 +1180,11 @@ The four ways ([section 2](#2-the-controls-and-the-screen)): a labelled button (
 | SEL, HOME, REC | | nothing |
 | any | hold 0.4 s untouched, let go | keep it open (LOCK) |
 
-### Screensaver, ABOUT, power-on
+### Screensaver, ABOUT, LOAD, power-on
 
 | Gesture | Does |
 | --- | --- |
-| OCT- (ABOUT) | back to TOOLS; another button closes it and does its own job |
+| OCT- (ABOUT, LOAD) | back to TOOLS; another button closes it and does its own job |
 | SEL (screensaver) | the next one |
 | any knob, OCT, a panel button (the screensaver that came by itself) | wakes it, nothing more; PLAY and REC as always |
 | hold OCT- while switching on | USB rescue |

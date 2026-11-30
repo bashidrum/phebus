@@ -12,8 +12,12 @@ static audio_worker_fn aw_fn;
 static void *aw_ctx;
 static int aw_pending;
 static uint32_t aw_jobs;
+static int aw_dead;                     /* (30 Nov 2026) a test's CPU1 that stops answering: the next join fails and the worker
+                                         * retires, as audio_worker.h's after its 10 ms (the job never runs) */
 static int audio_worker_submit(audio_worker_fn fn, void *context)
 {
+    if (!audio_worker_online)
+        return 0;
     aw_fn = fn;
     aw_ctx = context;
     aw_pending = 1;
@@ -21,6 +25,11 @@ static int audio_worker_submit(audio_worker_fn fn, void *context)
 }
 static int audio_worker_join(void)
 {
+    if (aw_dead && aw_pending) {
+        aw_pending = 0;
+        audio_worker_online = 0;
+        return 0;
+    }
     if (aw_pending) {
         aw_pending = 0;
         aw_fn(aw_ctx);

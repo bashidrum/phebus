@@ -1040,7 +1040,7 @@ static void dt_load_tick(uint32_t pressed)              /* each frame: the windo
 static int pm_go_id(uint32_t id)
 {
     return id == G_LOAD || id == G_SAVE || id == G_CLRSEQ || id == G_INITSND || id == G_NEWPRJ || id == V_MK4 || id == V_CALIB ||
-           id == V_ABOUT || id == V_LCLEAR;
+           id == V_ABOUT || id == V_LCLEAR || id == V_LOAD;
 }
 static void dt_save(void)
 {
@@ -1372,7 +1372,7 @@ static void ui_input(void)
                                                          * on the white keys follow the playhead onto its next page, as on
                                                          * the drum screen (ui_studio.c) */
         sg_follow();
-    if (ui.menu) {                                      /* (review U5) ABOUT, over GLO > DEVICE > TOOLS: OCT- back to TOOLS;
+    if (ui.menu) {                                      /* (review U5) ABOUT (and LOAD), over GLO > DEVICE > TOOLS: OCT- back to TOOLS;
                                                          * another button closes it and does what it does; knobs nothing */
         if (!pressed && home != BT_TAP) {
             enc_drop();

@@ -15,13 +15,18 @@
  *            ECHO and VERB throw (the tails die out to exact silence)
  *   iso      ISO with one band works out only that band's filters (the others' cleared); a band pressed later fades in
  *            from rest, no jump
- *   guard    under overload (voice.c shed_voice) PERFORM's colour effects are eased out first, the heaviest first, over
- *            ~23 ms (not cut), with no chord note, drum voice or drum cap touched while one is left; then the drums and
- *            notes as before; ~1 s calm gives one back, the lightest first; a pad let go and pressed again is whole
+ *   guard    under overload (voice.c shed_voice) PERFORM's ISO, then PHASER, are thinned first (a crossfade of 256 samples
+ *            to their thinner forms, their wet share whole), with no chord note, drum voice or drum cap touched while one
+ *            is left; then the drums and notes as before; ~1 s calm gives one back whole, PHASER first; a pad let go and
+ *            pressed again is whole
+ *   heard    ISO MID and PHASER pressed with the guard asked for more every half, and (two cores) with CPU1 stopping a
+ *            second in: thinned, and in every quarter second the render differs from the same with their AMOUNT at 0 by
+ *            at least -12 dB of the dry mix
  *   cpu1     PERFORM's colour effects over the beat, the render's hash printed: built with KARMA_DUAL_CORE and
  *            tests/dualcore_host.h (the right side on CPU1) it must be the one-core build's (tests/run_tests.sh)
  * Exit status: the number of failed checks. */
 #include <stdint.h>
+#include <sys/mman.h>
 #define main hostsim_main
 #include "hostsim.c"
 #undef main
@@ -232,8 +237,8 @@ static uint32_t chord_sounding(void)
 static void t_guard(void)
 {
     static int32_t o[2u * CTL];
-    uint32_t b, kills0, cap0, ok_first = 1, ok_order = 1, ok_gradual = 1, ok_back = 1, ok_notes = 1, h;
-    int32_t pg_prev;
+    uint32_t b, kills0, cap0, ok_first = 1, ok_order = 1, ok_gradual = 1, ok_back = 1, ok_notes = 1, ok_whole = 1, h, nb;
+    float xf_prev;
     setup(11u, 0);
     perf.lat = PFB(PF_ISOM) | PFB(PF_PHASER) | PFB(PF_VOWEL);
     transport_req = 1;
@@ -241,50 +246,125 @@ static void t_guard(void)
         mix_block(o, CTL);
     kills0 = voice_kills, cap0 = drum_cap;
     shed_voice(0);                                      /* a light request: ISO first */
-    ok_order &= px_eased == (1u << PP_ISO);
-    pg_prev = punch.pg[PP_ISO];
-    for (b = 0; b < 40u; b++) {                         /* ~29 ms: it eases out, never in one step */
-        if (b < 30u)
+    ok_order &= px_thin == 1u;
+    xf_prev = pxs.xf[0];
+    for (b = nb = 0; b < 12u; b++) {                    /* ~9 ms: it crossfades over 256 samples, never in one step */
+        if (b < 4u)
             shed_voice(0);                              /* (light requests meanwhile wait for it) */
         mix_block(o, CTL);
-        ok_gradual &= pg_prev - punch.pg[PP_ISO] <= 32767 / 24;
-        pg_prev = punch.pg[PP_ISO];
+        ok_gradual &= pxs.xf[0] - xf_prev <= (float)CTL / 256.0f;
+        nb += pxs.xf[0] != xf_prev;
+        xf_prev = pxs.xf[0];
     }
-    ok_gradual &= punch.pg[PP_ISO] == 0 && px_eased == (1u << PP_ISO);
-    shed_voice(0);                                      /* the next: PHASER, then VOWEL */
-    ok_order &= px_eased == ((1u << PP_ISO) | (1u << PP_PHASER));
-    for (b = 0; b < 40u; b++)
+    ok_gradual &= pxs.xf[0] == 1.0f && nb == 256u / CTL && px_thin == 1u;
+    ok_whole &= punch.pg[PP_ISO] == 32767 && punch.pg[PP_PHASER] == 32767 && punch.pg[PP_VOWEL] == 32767;
+    shed_voice(0);                                      /* the next: PHASER */
+    ok_order &= px_thin == 3u;
+    for (b = 0; b < 12u; b++)
         mix_block(o, CTL);
-    shed_voice(1);                                      /* a hard one: VOWEL, at the fast rate */
-    ok_order &= px_eased == ((1u << PP_ISO) | (1u << PP_PHASER) | (1u << PP_VOWEL));
+    ok_order &= pxs.xf[1] == 1.0f;
+    ok_whole &= punch.pg[PP_ISO] == 32767 && punch.pg[PP_PHASER] == 32767 && punch.pg[PP_VOWEL] == 32767;
+    ok_first &= voice_kills == kills0 && drum_cap == cap0 && chord_sounding() == trk[0].seq_n;
+    for (b = 0; b < 3u; b++)                            /* nothing left to thin: the later stages, as before */
+        shed_voice(1), mix_block(o, CTL);
+    ok_notes &= voice_kills > kills0 && px_thin == 3u;
+    ok_whole &= punch.pg[PP_ISO] == 32767 && punch.pg[PP_PHASER] == 32767 && punch.pg[PP_VOWEL] == 32767;
+    for (h = 0; h < PX_THIN_CALM - 1u; h++)             /* ~1 s calm: one back whole, PHASER first */
+        perf_calm_half(0);
+    ok_back &= px_thin == 3u;
+    perf_calm_half(0);
+    ok_back &= px_thin == 1u;
+    for (b = 0; b < 12u; b++)
+        mix_block(o, CTL);
+    ok_back &= pxs.xf[1] == 0.0f;
+    for (h = 0; h < PX_THIN_CALM; h++)                  /* another second: ISO */
+        perf_calm_half(0);
+    ok_back &= px_thin == 0u;
+    for (b = 0; b < 12u; b++)
+        mix_block(o, CTL);
+    ok_back &= pxs.xf[0] == 0.0f;
+    shed_voice(0);                                      /* thinned again, then let go ... */
+    for (b = 0; b < 12u; b++)
+        mix_block(o, CTL);
+    ok_back &= px_thin == 1u && pxs.xf[0] == 1.0f;
+    perf.lat = PFB(PF_PHASER) | PFB(PF_VOWEL);
     for (b = 0; b < 4u; b++)
         mix_block(o, CTL);
-    ok_order &= punch.pg[PP_VOWEL] == 0;
-    ok_first &= voice_kills == kills0 && drum_cap == cap0 && chord_sounding() == trk[0].seq_n;
-    for (b = 0; b < 3u; b++)                            /* nothing left to ease: the notes stage, as before */
-        shed_voice(1), mix_block(o, CTL);
-    ok_notes &= voice_kills > kills0;
-    for (h = 0; h < PX_EASE_CALM - 1u; h++)             /* ~1 s calm: one back, the lightest (VOWEL) */
-        perf_calm_half(0);
-    ok_back &= px_eased == ((1u << PP_ISO) | (1u << PP_PHASER) | (1u << PP_VOWEL));
-    perf_calm_half(0);
-    ok_back &= px_eased == ((1u << PP_ISO) | (1u << PP_PHASER));
-    for (h = 0; h < PX_EASE_CALM; h++)                  /* another second: PHASER */
-        perf_calm_half(0);
-    ok_back &= px_eased == (1u << PP_ISO);
-    perf.lat = PFB(PF_PHASER) | PFB(PF_VOWEL);          /* ISO let go ... */
-    mix_block(o, CTL);
-    ok_back &= !((px_eased >> PP_ISO) & 1u) && px_eg[PP_ISO] == 0;   /* ... pressed again later: whole */
+    ok_back &= px_thin == 0u && pxs.xf[0] == 0.0f;     /* ... faded out: pressed again, whole */
     transport_req = 2;
     mix_block(o, CTL);
     mix_block(o, CTL);
     perf.lat = 0;
-    mix_block(o, CTL);
-    check(ok_order, "guard: the colour effects eased first, heaviest first (ISO, PHASER, VOWEL); a hard request at the pad's rate");
-    check(ok_gradual, "guard: an effect eases out over ~23 ms (no step over 1/24), light requests wait for it");
-    check(ok_first, "guard: while an effect was left to ease, no chord note, drum voice or drum cap given up");
-    check(ok_notes, "guard: with nothing left to ease, the later stages as before");
-    check(ok_back, "guard: ~1 s calm gives one back, the lightest first; a pad let go comes back whole");
+    for (b = 0; b < 8u; b++)                            /* (all faded out: nothing thin for the next test) */
+        mix_block(o, CTL);
+    ok_back &= px_thin == 0u;
+    check(ok_order, "guard: ISO thinned first, then PHASER, one a request");
+    check(ok_gradual, "guard: a crossfade of 256 samples to the thinner form (no step), light requests wait for it");
+    check(ok_whole, "guard: the pads' wet share stays whole (thinned, never eased out)");
+    check(ok_first, "guard: while one was left to thin, no chord note, drum voice or drum cap given up");
+    check(ok_notes, "guard: with both thin, the later stages as before");
+    check(ok_back, "guard: ~1 s calm gives one back whole, PHASER first; a pad let go comes back whole");
+}
+
+/* ---- heard: ISO MID and PHASER pressed under a guard asked for more every half (shed_voice(1), as audio.c with every half
+ * over 95 %), and with CPU1 stopping answering a second in (two-core build): the render against the same with the two
+ * pads' AMOUNT at 0 (the guard's choices the same: it looks at the pads, not their amount) */
+static void heard_render(int32_t amt, int dead, int32_t *out, uint32_t nb, uint32_t *thin)
+{
+    static int32_t o[2u * CTL];
+    uint32_t b;
+    (void)dead;
+    setup(15u, 1);
+    perf.par[PF_ISOL][3] = (int16_t)amt;
+    perf.par[PF_PHASER][3] = (int16_t)amt;
+    transport_req = 1;
+    for (b = 0; b < nb; b++) {
+        perf.lat = b >= 64u ? PFB(PF_ISOM) | PFB(PF_PHASER) : 0u;
+#if KARMA_DUAL_CORE
+        if (dead && b == FS / CTL)
+            aw_dead = 1;
+#endif
+        if (b % (HALF_FRAMES / CTL) == 0u) {
+            shed_voice(1);
+            perf_calm_half(1), drum_calm_half(1), modal_calm_half(1);
+        }
+        mix_block(o, CTL);
+        memcpy(out + 2u * CTL * b, o, sizeof o);
+    }
+    *thin = px_thin | (pxs.xf[0] == 1.0f && pxs.xf[1] == 1.0f) << 2;
+}
+static void t_heard(int dead)
+{
+    uint32_t nb = 3u * FS / CTL, b, i, w, wn = FS / 4u / CTL, worst = 0xFFFFFFFFu, thin_a = 0, ok = 1;
+    size_t sz = (size_t)nb * 2u * CTL * sizeof(int32_t);
+    int32_t *a = mmap(0, 2u * sz + 64u, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0), *d = a + nb * 2u * CTL;
+    uint32_t *th = (uint32_t *)(d + nb * 2u * CTL);
+    char what[160];
+    int k;
+    for (k = 0; k < 2; k++) {                           /* (each from power-on's state, in a child) */
+        pid_t pid = fork();
+        if (!pid) {
+            heard_render(k ? 0 : 100, dead, k ? d : a, nb, &th[k]);
+            _exit(0);
+        }
+        waitpid(pid, 0, 0);
+    }
+    thin_a = th[0];
+    for (w = (64u + 2u * HALF_FRAMES / CTL) / wn + 1u; (w + 1u) * wn <= nb; w++) {   /* each quarter second once pressed */
+        double e = 0, x = 0;
+        for (b = w * wn; b < (w + 1u) * wn; b++)
+            for (i = 0; i < 2u * CTL; i++) {
+                double v = a[b * 2u * CTL + i], u = d[b * 2u * CTL + i];
+                e += (v - u) * (v - u), x += u * u;
+            }
+        if (x > 0 && (uint32_t)(1000.0 * sqrt(e / x)) < worst)
+            worst = (uint32_t)(1000.0 * sqrt(e / x));
+        ok &= x > 0 && e > x * 0.0625;                  /* (the effects' share at least -12 dB of the dry mix) */
+    }
+    snprintf(what, sizeof what, "heard: ISO MID + PHASER under a guard asked every half%s: thinned, heard (least %u.%u %% of the dry mix)",
+             dead ? ", CPU1 stopping" : "", worst / 10u, worst % 10u);
+    check(ok && thin_a == 7u, what);
+    munmap(a, 2u * sz + 64u);
 }
 
 /* ---- cpu1: PERFORM's colour effects over the whole beat; its hash printed (tests/run_tests.sh: the two-core build's must be the
@@ -356,6 +436,8 @@ int main(void)
     check(h0 == h1, "rest: the output at rest, through a throw and after, the same as the buses run in full");
     t_iso();
     t_guard();
+    t_heard(0);
+    t_heard(1);
     t_px_hash();
     printf("voices together: %d failed\n", fails);
     return fails;

@@ -588,9 +588,10 @@ _Static_assert(P_COUNT < V_LEARN && G_COUNT < V_LEARN, "V_LEARN above every para
 /* (review U5, Ben 26 Nov 2026: "Redraw in the GLO frame") GLO > DEVICE's settings as knobs of normal GLO pages: the FM-1's own
  * settings (kept with the settings, not a project: ui_menu.c dev_desc, dev_edit); and (MIDI 3) LEARN's CLEAR beside LEARN */
 enum { V_COLOR_GONE = 0xD0, V_ZOOM_GONE, V_DISCO, V_LIGHTS, V_KEYS, V_NOTES, V_LOWCUT, V_USB, V_SERIAL_GONE, V_CALIB, V_ABOUT, V_LCLEAR,
-       V_SAVER };              /* (Ben, 26 Nov 2026) SCREEN > SAVER: the screensaver after 30 s untouched, or OFF */
+       V_SAVER,                /* (Ben, 26 Nov 2026) SCREEN > SAVER: the screensaver after 30 s untouched, or OFF */
+       V_LOAD };               /* (30 Nov 2026) TOOLS > LOAD: the processor's load and what the overload guard did */
 #define V_DEV0 V_COLOR_GONE
-#define V_DEVN V_SAVER
+#define V_DEVN V_LOAD
 _Static_assert(P_COUNT < V_DEV0 && G_COUNT < V_DEV0 && V_DEVN < 0xE8u, "the DEVICE ids above every parameter, below 0xE8");
 /* (29 Nov 2026) the chord tools' knobs, each voice's (core.h kx): page_desc */
 enum { V_HKEYS = 0xE0, V_PROG, V_BSIDE, V_FOLLOW, V_CLASH, V_BASS, V_PEDAL };
@@ -682,7 +683,7 @@ static const page_t PAGES[] = {
                                                          * on KNOB 1) */
     {"LIGHTS", FAM_GLO, SC_GLOBAL, GR_NONE, {V_DISCO, V_LIGHTS, V_KEYS, V_NOTES}, SEL_NONE, CT_DEVICE},
     {"AUDIO", FAM_GLO, SC_GLOBAL, GR_NONE, {V_LOWCUT, V_USB, 0xFF, 0xFF}, SEL_NONE, CT_DEVICE},
-    {"TOOLS", FAM_GLO, SC_GLOBAL, GR_NONE, {V_CALIB, V_ABOUT, 0xFF, 0xFF}, SEL_NONE, CT_DEVICE},
+    {"TOOLS", FAM_GLO, SC_GLOBAL, GR_NONE, {V_CALIB, V_ABOUT, V_LOAD, 0xFF}, SEL_NONE, CT_DEVICE},
     /* (29 Nov 2026, Ben: chord tools for French touch loops) KEY's third and fourth pages, after KEY 2 (last in the list so no
      * page moves its index): PROG, the keys locked to a progression (KEYS OPEN / PROG, the progression, its B-SIDE); FOLLOW,
      * voices 2 and 3 moving with voice 1's chords (FOLLOW, CLASH, BASS, PEDAL; not on voice 1) */

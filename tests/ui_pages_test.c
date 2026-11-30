@@ -6794,6 +6794,37 @@ int main(int argc, char **argv)
             ok &= ui.saver_off == 0;
             check(ok, "saver: GLO > DEVICE > SCREEN, KNOB 1 SAVER (its one setting): 30S by default, OFF; kept in the settings' word, an older word 30S");
         }
+        {   /* (30 Nov 2026) GLO > DEVICE > TOOLS, KNOB 3 LOAD turned right: the LOAD screen (each core's load, what the guard did);
+             * OCT- back to TOOLS. The host has no timer: figures put in as the FM-1's audio ISR would */
+            int16_t *vp;
+            const param_desc_t *d;
+            for (i = 0; i < NPAGES && !(str_eq(PAGES[i].title, "TOOLS") && PAGES[i].cat == CT_DEVICE); i++)
+                ;
+            ok = i < NPAGES && PAGES[i].id[2] == V_LOAD;
+            d = page_desc(&PAGES[i % NPAGES], 2, &vp);
+            ok &= d && str_eq(d->label, "LOAD");
+            ok &= chain_goto(FAM_GLO, "TOOLS");
+            frames(2);
+            ppm("page-tools");
+            {
+                uint64_t h = (uint64_t)(HALF_FRAMES * 1000000u / FS) * LD_TPU;
+                gld.wn = LOAD_WIN, gld.wsum0 = (uint32_t)(LOAD_WIN * h * 72u / 100u), gld.wmax0 = (uint32_t)(h * 91u / 100u);
+                gld.wsum1 = (uint32_t)(LOAD_WIN * h * 48u / 100u), gld.wmax1 = (uint32_t)(h * 63u / 100u);
+            }
+            gld.light = 9, gld.hard = 3, gld.late = 1, gld.drum = 7, gld.tail = 2, gld.note = 1;
+            px_thin_n = 2;
+            encs[panel.enc[EN_K3]] = 1; frames(3);
+            ok &= ui.menu == 3u && ui.menu_sig == 3u;
+            ppm("page-load");
+            ok &= ld_pct(gld.wsum0, gld.wn) == 72u && ld_pct(gld.wmax0, 1u) == 91u;
+            frames(40);
+            ok &= ui.menu == 3u;
+            tap(B_OCTDN); frames(2);
+            ok &= ui.menu == 0u && str_eq(cur_page()->title, "TOOLS");
+            memset((void *)&gld, 0, sizeof gld);
+            px_thin_n = 0;
+            check(ok, "load: GLO > DEVICE > TOOLS, KNOB 3 LOAD turned right shows each core's load and the guard's counts; OCT- back");
+        }
         #undef GUARD
         #undef MINQ
         #undef SV_ON
