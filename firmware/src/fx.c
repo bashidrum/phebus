@@ -1042,6 +1042,7 @@ static uint32_t w_mask = 6u;                    /* tracks 2 and 3 to start */
 #endif
 #if KARMA_BAL_MEAS
 static volatile uint32_t w_end;                 /* (test 10) the tick CPU1's job ended */
+static uint32_t w_t0;                           /* (30 Nov 2026) the tick CPU0 gave CPU1 its job (CPU0's) */
 #endif
 static uint32_t core_cost[NPART + 2];           /* ticks x 8: the three parts, the drums (a running mean: the console's) */
 /* (3.0.4, 2026-11-06: Ariel's FM-1 moved its tracks between the cores every second or so: the 8-block mean swung from a
@@ -1106,6 +1107,7 @@ static void fx_prev(void)
 }
 #if KARMA_DUAL_CORE
 static volatile uint32_t cpu1_busy;             /* (30 Nov 2026) CPU1's ticks in its jobs (written by CPU1 alone; the LOAD screen) */
+static uint32_t cpu0_wait;                      /* (30 Nov 2026) CPU0's ticks waiting for CPU1 at the join (CPU0's; the LOAD screen) */
 static void core1_parts(void *ctx)
 {
     uint32_t i, k, n = w_n, m = w_job, t0, tj;
@@ -1138,46 +1140,73 @@ static void core1_parts(void *ctx)
 }
 #if KARMA_BAL_MEAS
 /* (3.1.5 test 10) the split from what the two cores did, not from adding up estimates (test 9 put all three tracks on
- * CPU1: one core running three engines is slower than their costs added). Each block CPU0 notes how much later than
- * itself CPU1 finished (+: CPU0 waited, -: CPU1 sat idle); every CORE_DWELL blocks, if the mean is off by more than
- * BAL_THR, one track moves to the core that finished first, only when its cost (both cores' prices) brings the gap to
- * under 3/4 of what it was, and CPU1 never gets all of them */
-static int32_t bal_sum;
-static uint32_t bal_n;
+ * CPU1: one core running three engines is slower than their costs added).
+ * (30 Nov 2026, Ben's FM-1: LOAD showed CPU0 63 % on average, peaks 88 %, CPU1 14 %: voice 1's chords on CPU0, the bass
+ * and the lead on CPU1, and no single move could even them: voice 1 to CPU1 would have given CPU1 all three, which was
+ * never allowed, and the bass or the lead back to CPU0 only made CPU0 slower.) Now each block CPU0 notes how long each
+ * core took from the job's start: itself to its join (its parts, then the effects and the drums in its wait), CPU1 to its
+ * job's end. Every CORE_DWELL blocks the split whose slower core would finish first is taken: any of the 7 (all three
+ * parts on CPU1 too, CPU0 then running the effects and the drums alongside), each worked out from the means measured
+ * and the parts' costs at each core's price, but never better than what that split measured when last used (bal_seen,
+ * kept ~1 minute: a split that turned out slower is not tried again at once). A move must gain more than BAL_THR and an 8th:
+ * no back and forth */
+static uint32_t bal_s0, bal_s1, bal_n;          /* this window's sums of CPU0's and CPU1's times from the job's start (ticks) */
+static uint32_t bal_seen[1u << NPART];          /* what each split measured last (the slower core's mean, ticks) */
+static uint8_t bal_age[1u << NPART];            /* windows since (BAL_KEEP: forgotten) */
+#define BAL_KEEP 80u                            /* windows (~1 minute: a split the parts' costs say is better but that
+                                                 * measured slower is tried again at most once a minute) */
 #ifdef FM1_TICKS_PER_US
 #define BAL_THR (40 * FM1_TICKS_PER_US)
 #else
 #define BAL_THR (40 * 24)
 #endif
+/* the split to take, from mask cur: m0, m1 the cores' mean times under cur, c1[k] part k's cost in CPU1's time (all ticks).
+ * Returns cur when none is clearly better */
+static uint32_t bal_pick(uint32_t cur, int32_t m0, int32_t m1, const int32_t *c1)
+{
+    uint32_t m, k, best = cur;
+    int32_t now = m0 > m1 ? m0 : m1, bp = now;
+    for (m = 1; m < (1u << NPART); m++) {
+        int32_t p0 = m0, p1 = m1, p;
+        if (m == cur)
+            continue;
+        for (k = 0; k < NPART; k++) {
+            int32_t c0 = c1[k] * (int32_t)CPU0_DEN / (int32_t)CPU0_NUM;
+            if ((cur >> k & 1u) && !(m >> k & 1u))
+                p0 += c0, p1 -= c1[k];              /* to CPU0 */
+            else if (!(cur >> k & 1u) && (m >> k & 1u))
+                p0 -= c0, p1 += c1[k];              /* to CPU1 */
+        }
+        p0 = p0 < 0 ? 0 : p0;
+        p1 = p1 < 0 ? 0 : p1;
+        p = p0 > p1 ? p0 : p1;
+        if (bal_age[m] < BAL_KEEP && (int32_t)bal_seen[m] > p)
+            p = (int32_t)bal_seen[m];               /* (measured slower when last used) */
+        if (p < bp)
+            bp = p, best = m;
+    }
+    if (best != cur && (now - bp <= BAL_THR || bp * 8 >= now * 7))
+        best = cur;
+    return best;
+}
 static void core_balance(void)                  /* CPU0, after the join: the next block's split */
 {
     static uint32_t since;
-    uint32_t k, best = w_mask, all = (1u << NPART) - 1u;
-    int32_t d, ad, bd;
+    uint32_t k;
+    int32_t m0, m1, c1[NPART];
     if (++since < CORE_DWELL || bal_n < 64u)
         return;
-    d = bal_sum / (int32_t)bal_n;
-    bal_sum = 0;
-    bal_n = 0;
+    m0 = (int32_t)(bal_s0 / bal_n);
+    m1 = (int32_t)(bal_s1 / bal_n);
+    bal_s0 = bal_s1 = bal_n = 0;
     since = 0;
-    ad = d < 0 ? -d : d;
-    if (ad < BAL_THR)
-        return;
-    bd = ad;
-    for (k = 0; k < NPART; k++) {
-        uint32_t bit = 1u << k;
-        int32_t c1 = (int32_t)(core_peak[k] >> 4), c = c1 + c1 * (int32_t)CPU0_DEN / (int32_t)CPU0_NUM, nd, an;
-        if (d > 0 && (w_mask & bit) && (w_mask & ~bit))
-            nd = d - c;                             /* CPU1 slower: this one of its tracks to CPU0 */
-        else if (d < 0 && !(w_mask & bit) && (w_mask | bit) != all)
-            nd = d + c;                             /* CPU0 slower: this one of its tracks to CPU1 */
-        else
-            continue;
-        an = nd < 0 ? -nd : nd;
-        if (an * 4 < ad * 3 && an < bd)
-            bd = an, best = w_mask ^ bit;
-    }
-    w_mask = best;
+    for (k = 0; k < (1u << NPART); k++)
+        bal_age[k] = (uint8_t)(bal_age[k] < 255u ? bal_age[k] + 1u : 255u);
+    bal_seen[w_mask] = (uint32_t)(m0 > m1 ? m0 : m1);
+    bal_age[w_mask] = 0;
+    for (k = 0; k < NPART; k++)
+        c1[k] = (int32_t)(core_peak[k] >> 4);
+    w_mask = bal_pick(w_mask, m0, m1, c1);
 }
 #else
 static void core_balance(void)                  /* CPU0, after the join: the next block's split */
@@ -1546,6 +1575,9 @@ static void mix_block(int32_t *out, uint32_t n)
                                                          * muted all through: nothing to render; 30 Nov 2026: none
                                                          * sounding, the drums are CPU0's, in its wait) */
         w_fx = KARMA_CPU1_FX;                           /* (3.1.3: the effects on the last block's sends, fx_prev) */
+#if KARMA_BAL_MEAS
+        w_t0 = fm1_ticks();                             /* (the cores' times from here: core_balance) */
+#endif
         w_on = audio_worker_submit(core1_parts, 0);
     }
     if (w_on) {
@@ -1588,7 +1620,11 @@ static void mix_block(int32_t *out, uint32_t n)
 #if KARMA_BAL_MEAS
         uint32_t c0_end = fm1_ticks();                  /* (test 10) CPU0 ready to join */
 #endif
-        if (!audio_worker_join()) {
+        int joined = audio_worker_join();
+#if KARMA_BAL_MEAS
+        cpu0_wait += fm1_ticks() - c0_end;              /* (30 Nov 2026) CPU0's wait for CPU1 (the LOAD screen) */
+#endif
+        if (!joined) {
             hx_pre_mask = 0;                            /* (3.1.3: CPU1 gave up mid-job: the drums render here, */
             if (w_fx) {                                 /*  its effects' block is lost: silence for one block) */
                 for (i = 0; i < CTL; i++)
@@ -1598,7 +1634,8 @@ static void mix_block(int32_t *out, uint32_t n)
         } else {
             fx_done = w_fx;                             /* (3.1.4: only when CPU1 ran them; else CPU0 runs them below) */
 #if KARMA_BAL_MEAS
-            bal_sum += (int32_t)(w_end - c0_end);       /* (test 10) + CPU0 waited, - CPU1 was done first */
+            bal_s0 += c0_end - w_t0;                    /* (test 10; 30 Nov 2026) each core's time from the job's start */
+            bal_s1 += w_end - w_t0;
             bal_n++;
 #endif
         }

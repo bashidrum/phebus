@@ -46,6 +46,8 @@ static struct {
     int32_t btail, btrev, btdly; /* (KIT FX OFF) the same declick of a sound past the kit's effects: past them too */
     int32_t gs[NDRUM][2];        /* each voice's reverb and delay send gains in the last block, Q15 */
     int32_t peak;                /* largest |output| since the UI last looked (TRACKS meter) */
+    int32_t vpk[NDRUM];          /* (30 Nov 2026) each voice's largest |output| in its last block (drum_quietest; a voice
+                                  * just started: the most, till it has sounded) */
     uint8_t trim[NDRUM];         /* (wave 12) the level trim of the slot's sound (its kit's: DRUM_KIT_TRIM's index, 7 none) */
     uint8_t synth[NDRUM];        /* the voice plays a synthesised kit (vx[].ds) */
     union {                      /* (PHEBUS wave 3: one or the other, never both: 720 bytes of RAM back) */
@@ -427,12 +429,30 @@ static voice_t *drum_oldest(void)               /* the oldest that is not a kick
     }
     return v;
 }
+/* (30 Nov 2026, Ben: "the only thing that's dropping noticeably now is the clap"; his pick: the quietest tail first) under
+ * the guard the drum voice let go is the quietest sounding now (its last block's peak), not a kick; all kicks: the quietest
+ * of them. The oldest was nearly always the clap: its tail rings longest, the hats start over on their own voice. Normal
+ * stealing with the cap whole (all six voices sounding) still takes the oldest (drum_pick) */
+static voice_t *drum_quietest(void)
+{
+    voice_t *v = 0;
+    uint32_t i, best = 0xFFFFFFFFu;
+    for (i = 0; i < NDRUM; i++) {
+        uint32_t kick = drums.v[i].note == 35u || drums.v[i].note == 36u;
+        uint32_t key = (kick ? 0x80000000u : 0u) | ((uint32_t)drums.vpk[i] & 0x7FFFFFFFu);
+        if (drums.v[i].active && key < best) {
+            best = key;
+            v = &drums.v[i];
+        }
+    }
+    return v;
+}
 static int drum_shed(void)                      /* audio.c's overload: 1 = a drum voice let go */
 {
     uint32_t n = drum_active();
     voice_t *v;
     drum_calm = 0;
-    if (n <= DRUM_CAP_MIN || !(v = drum_oldest()))
+    if (n <= DRUM_CAP_MIN || !(v = drum_quietest()))
         return 0;
     v->active = 0;
     drum_cut((uint32_t)(v - drums.v));          /* (its sound and sends fade: no click) */
@@ -448,24 +468,30 @@ static void drum_calm_half(int over)            /* each half: no overload for a 
         drum_calm = 0;
     }
 }
-static voice_t *drum_pick(uint32_t note)
+static voice_t *drum_pick_(uint32_t note)
 {
     voice_t *v = 0;
-    uint32_t i, best = 0xFFFFFFFFu, room = drum_active() < drum_cap;
+    uint32_t i, room = drum_active() < drum_cap;
     for (i = 0; i < NDRUM && room; i++)         /* (a free one while under the cap) */
         if (!drums.v[i].active)
             return &drums.v[i];
     for (i = 0; i < NDRUM; i++)
         if (drums.v[i].active && drums.v[i].note == note)   /* (its own, still sounding: it starts over) */
             return &drums.v[i];
-    (void)best;
-    v = drum_oldest();                              /* the oldest that is not a kick; all kicks: the oldest */
+    v = drum_cap < NDRUM ? drum_quietest()          /* (30 Nov 2026) the guard's cap: the quietest that is not a kick, */
+                         : drum_oldest();           /* all six sounding: the oldest that is not a kick; all kicks: the oldest */
     if (v)
         return v;
     for (i = 0; i < NDRUM; i++)                     /* (none sounds: a free one) */
         if (!drums.v[i].active)
             return &drums.v[i];
     return &drums.v[0];
+}
+static voice_t *drum_pick(uint32_t note)
+{
+    voice_t *v = drum_pick_(note);
+    drums.vpk[v - drums.v] = 0x7FFFFFFF;            /* (starting: the loudest till its first block has sounded) */
+    return v;
 }
 
 /* (PHEBUS wave 2, 3) the locks of the hit about to start (seq.c dhit sets them just before trk_note_on, and clears them
@@ -788,12 +814,13 @@ static inline void drums_mix(int32_t *ml, int32_t *mr, int32_t *rev, int32_t *dl
                     ds_buf[i] = ((ds_buf[i] >> 2) * (g0 + (((g1 - g0) * (int32_t)i) >> CTL_LOG2))) >> 13;
             }
         }
+        int32_t vp = 0;                             /* (30 Nov 2026) this voice's peak this block (drum_quietest) */
         for (i = 0; i < m; i++) {
             int32_t s = mulq15(ds_buf[i], mulq15(lvl, 32767 - drums.a0 - (((drums.a1 - drums.a0) * (int32_t)i) >> CTL_LOG2)));
             s = soft_knee((s * kboost) >> 8, DRUM_KNEE);   /* louder, the hits' tips rounded (2026-10-20) */
             v->s[7] = s;
-            if (s > pk || -s > pk)
-                pk = s < 0 ? -s : s;
+            if (s > vp || -s > vp)
+                vp = s < 0 ? -s : s;
             if (vm) {
                 vm[i] += s;
                 if (send)
@@ -809,6 +836,9 @@ static inline void drums_mix(int32_t *ml, int32_t *mr, int32_t *rev, int32_t *dl
             if (dsend)
                 vd[i] += mulq15(s, dsend);
         }
+        drums.vpk[k] = vp;
+        if (vp > pk)
+            pk = vp;
         if (!v->active) {
             drum_cut(k);                            /* ended: no step at the end */
             v->s[7] = 0;

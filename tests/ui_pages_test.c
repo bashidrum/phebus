@@ -6765,7 +6765,30 @@ int main(int argc, char **argv)
             boot_t = 0; frames(20);
             ok &= !vis_on;
             frames(BOOT_END); ok &= SV_ON();
-            boot_t = 0xFFFFu; encs[panel.enc[EN_K1]] = 1; frames(3);
+            {   /* (30 Nov 2026, Ben's pick) the guard at work: the picture held, its clock stopped; calm again: it goes on */
+                static uint16_t sc0[240 * 240];
+                uint32_t tq0, held, moved;
+                frames(4);
+                gld.ask_ms = fm1_ms | 1u;
+                frames(2);
+                tq0 = vs.tq;
+                memcpy(sc0, screen, sizeof sc0);
+                for (held = 1, i = 0; i < 10u; i++) {
+                    gld.ask_ms = fm1_ms | 1u;               /* (asked again and again: an overload that lasts) */
+                    frames(1);
+                    held &= vs.tq == tq0 && !memcmp(sc0, screen, sizeof sc0) && SV_ON();
+                }
+                frames(VIS_GUARD_MS / 16u + 4u);
+                moved = vs.tq != tq0 && memcmp(sc0, screen, sizeof sc0);
+                gld.ask_ms = 0;
+                if (!(held && moved)) printf("  guard pause: held %u moved %u tq %u -> %u sv %d\n", held, moved, tq0, vs.tq, SV_ON());
+                check(held && moved, "saver: while the overload guard is at work the picture holds (no drawing), then goes on from where it paused");
+            }
+            {
+                int sv_on = gld.saver;                  /* (30 Nov 2026) the LOAD screen's SAVER ON: the flag the audio reads */
+                boot_t = 0xFFFFu; encs[panel.enc[EN_K1]] = 1; frames(3);
+                check(sv_on && !gld.saver, "saver: while it shows, the audio's LOAD figures know it (gld.saver); woken, not");
+            }
             check(ok, "saver: never over a message (an error: after it), nor the boot picture (after it)");
         }
         {   /* GLO > DEVICE > SCREEN > SAVER: 30S (the default), OFF; kept in the settings' word (bit 3), an older word: 30S */
@@ -6812,18 +6835,24 @@ int main(int argc, char **argv)
                 gld.wsum1 = (uint32_t)(LOAD_WIN * h * 48u / 100u), gld.wmax1 = (uint32_t)(h * 63u / 100u);
             }
             gld.light = 9, gld.hard = 3, gld.late = 1, gld.drum = 7, gld.tail = 2, gld.note = 1;
+            {   /* (30 Nov 2026) the peak's split (WORK 81 WAIT 9 I/O 1 %) and the overloads with a screensaver showing */
+                uint64_t h = (uint64_t)(HALF_FRAMES * 1000000u / FS) * LD_TPU;
+                gld.wpw0 = (uint32_t)(h * 9u / 100u), gld.wpt0 = (uint32_t)(h * 1u / 100u);
+                gld.sv_n = 5, gld.sv_max0 = (uint32_t)(h * 93u / 100u);
+            }
             px_thin_n = 2;
             encs[panel.enc[EN_K3]] = 1; frames(3);
             ok &= ui.menu == 3u && ui.menu_sig == 3u;
             ppm("page-load");
             ok &= ld_pct(gld.wsum0, gld.wn) == 72u && ld_pct(gld.wmax0, 1u) == 91u;
+            ok &= ld_pct(gld.wpw0, 1u) == 9u && ld_pct(gld.wpt0, 1u) == 1u && ld_pct(gld.sv_max0, 1u) == 93u;
             frames(40);
             ok &= ui.menu == 3u;
             tap(B_OCTDN); frames(2);
             ok &= ui.menu == 0u && str_eq(cur_page()->title, "TOOLS");
             memset((void *)&gld, 0, sizeof gld);
             px_thin_n = 0;
-            check(ok, "load: GLO > DEVICE > TOOLS, KNOB 3 LOAD turned right shows each core's load and the guard's counts; OCT- back");
+            check(ok, "load: GLO > DEVICE > TOOLS, KNOB 3 LOAD turned right shows each core's load, CPU0's peak split (work, wait, I/O), the guard's counts and those with a screensaver showing; OCT- back");
         }
         #undef GUARD
         #undef MINQ

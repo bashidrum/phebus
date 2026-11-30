@@ -776,9 +776,12 @@ static int boot_draw(void);                     /* ui_vis.c: the boot animation 
 static int vis_shown(void);
 static int vis_over_lock(void);                 /* ui_input.c */
 static uint8_t vis_on, vis_shown_last, vis_name_t;   /* the visualiser (ui_vis.c): on, drawn last frame, its name's time */
+static uint8_t vis_drawn;                               /* (30 Nov 2026) a screensaver was drawn this frame (vis_draw) */
 static void ui_draw(void)
 {
     ui.frame++;
+    gld.saver = vis_drawn;                              /* (the LOAD screen: overloads while one shows; audio.c) */
+    vis_drawn = 0;
     if (boot_draw())                                    /* (KARMA 3.0: the boot animation first) */
         return;
     page_fix();                                         /* (a voice changed after ui_input's own page_fix, by ALGORITHM or a

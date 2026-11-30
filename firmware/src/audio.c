@@ -104,21 +104,31 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         if (us > audio_max_us)
             audio_max_us = us;
         if ((shed_hot & 3u) == 3u || fm1_audio_free_half() != half)
-            shed_req = 2, gld.hard++;                   /* (3.1.3) two in a row over 95 %, or this one late: a note */
+            shed_req = 2, gld.hard++, gld.sv_n += gld.saver, gld.ask_ms = fm1_ms | 1u;   /* (3.1.3) two in a row over 95 %, or this one late: a note */
         else if ((shed_over & 3u) == 3u)
-            shed_req = 1, gld.light++;                  /* two in a row over 85 %: effects and quiet tails only
+            shed_req = 1, gld.light++, gld.sv_n += gld.saver, gld.ask_ms = fm1_ms | 1u; /* two in a row over 85 %: effects and quiet tails only
                                                          * (Ariel 2026-11-14: OMEN BELL + drums lost notes at ~85 %) */
-        {   /* (30 Nov 2026) the LOAD screen (ui_menu.c draw_load): each core's ticks this half, a window of ~3 s */
-            uint32_t all = all0, c1 = 0;
+        {   /* (30 Nov 2026) the LOAD screen (ui_menu.c draw_load): each core's ticks this half, a window of ~3 s; at CPU0's
+             * peak, how much of it was waiting for CPU1 and how much TIMER5 (keys, lights, USB) nested in it; while a
+             * screensaver shows, its overloads (above) and CPU0's peak */
+            uint32_t all = all0, c1 = 0, wt = 0;
 #if KARMA_DUAL_CORE
             c1 = cpu1_busy - gld.b1;                    /* (CPU1 is idle here: every job of the half joined) */
             gld.b1 += c1;
+#if KARMA_BAL_MEAS
+            wt = cpu0_wait;
+            cpu0_wait = 0;
 #endif
-            gld.sum0 += all, gld.max0 = all > gld.max0 ? all : gld.max0;
-            gld.sum1 += c1, gld.max1 = c1 > gld.max1 ? c1 : gld.max1;
+#endif
+            gld.sum0 += all, gld.sum1 += c1, gld.max1 = c1 > gld.max1 ? c1 : gld.max1;
+            if (all > gld.max0)
+                gld.max0 = all, gld.pw0 = wt, gld.pt0 = t5_nested_ticks;
+            if (gld.saver && all > gld.sv_max0)
+                gld.sv_max0 = all;
             if (++gld.n >= LOAD_WIN) {
                 gld.wsum0 = gld.sum0, gld.wmax0 = gld.max0, gld.wsum1 = gld.sum1, gld.wmax1 = gld.max1, gld.wn = gld.n;
-                gld.n = gld.sum0 = gld.max0 = gld.sum1 = gld.max1 = 0;
+                gld.wpw0 = gld.pw0, gld.wpt0 = gld.pt0;
+                gld.n = gld.sum0 = gld.max0 = gld.sum1 = gld.max1 = gld.pw0 = gld.pt0 = 0;
             }
         }
         {

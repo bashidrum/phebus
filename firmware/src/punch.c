@@ -980,7 +980,14 @@ static void px_sides(const pxb_t *B, int32_t *l, int32_t *r, int32_t *pg, float 
     if (B->n <= CTL && audio_worker_online && audio_worker_submit(px_right_job, (void *)B)) {
         uint32_t i;
         px_side(B, 0u, l, l, pg, ig);
+#if KARMA_BAL_MEAS
+        i = fm1_ticks();
+        int joined = audio_worker_join();
+        cpu0_wait += fm1_ticks() - i;                   /* (30 Nov 2026) CPU0's wait for CPU1 (the LOAD screen) */
+        if (joined) {
+#else
         if (audio_worker_join()) {
+#endif
             for (i = 0; i < B->n; i++)
                 r[i] = w_l[i];
             return;

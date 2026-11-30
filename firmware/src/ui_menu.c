@@ -224,6 +224,42 @@ static void ld_count(int32_t y, const char *name, uint32_t n, uint32_t heavy, in
     }
     cv_text(236 - text_w(&FONT_S, b), y, &FONT_S, b, n ? C_HI : C_GRAY);
 }
+/* (30 Nov 2026) under CPU0's bar: its peak half split into its own work, its wait for CPU1 (CPU1 the slower that half) and
+ * I/O (TIMER5 nested in it: the keys, the lights, the USB audio) */
+static void ld_split(int32_t y, uint32_t n)
+{
+    char b[32], v[12];
+    uint32_t p = ld_pct(gld.wmax0, 1u), w = ld_pct(gld.wpw0, 1u), io = ld_pct(gld.wpt0, 1u);
+    if (!n)
+        return;
+    w = w > p ? p : w;
+    io = io > p - w ? p - w : io;
+    str_cpy(b, "PEAK: WORK ", sizeof b);
+    fmt_int(v, (int32_t)(p - w - io));
+    str_cat(b, v, sizeof b);
+    str_cat(b, " WAIT ", sizeof b);
+    fmt_int(v, (int32_t)w);
+    str_cat(b, v, sizeof b);
+    str_cat(b, " I/O ", sizeof b);
+    fmt_int(v, (int32_t)io);
+    str_cat(b, v, sizeof b);
+    str_cat(b, " %", sizeof b);
+    cv_text(4, y, &FONT_S, b, C_GRAY);
+}
+/* (30 Nov 2026) under OVERLOADS: how many of them came while a screensaver showed, and CPU0's highest half then */
+static void ld_saver(int32_t y)
+{
+    char b[32], v[12];
+    cv_text(20, y, &FONT_S, "SAVER ON", C_GRAY);
+    fmt_int(b, (int32_t)gld.sv_n);
+    if (gld.sv_max0) {
+        str_cat(b, " (PEAK ", sizeof b);
+        fmt_int(v, (int32_t)ld_pct(gld.sv_max0, 1u));
+        str_cat(b, v, sizeof b);
+        str_cat(b, " %)", sizeof b);
+    }
+    cv_text(236 - text_w(&FONT_S, b), y, &FONT_S, b, gld.sv_n ? C_HI : C_GRAY);
+}
 static void draw_load(void)
 {
     static uint16_t t_last;
@@ -239,20 +275,22 @@ static void draw_load(void)
         lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.menu_sig = 3u;
     op_header("GLO", TE_G4, "LOAD", &ui.head_sig);
-    for (pass = 0; pass < 2u; pass++) {                /* the canvas holds 124 rows: two bands, 22 .. 237 */
-        cv_begin(240, pass ? 92u : 124u, C_BLACK);
+    for (pass = 0; pass < 2u; pass++) {                /* the canvas holds 124 rows: two bands, 22 .. 239 */
+        cv_begin(240, pass ? 94u : 124u, C_BLACK);
         cv_oy = pass ? -124 : 0;
-        cv_text(4, 4, &FONT_S, "LAST 3 SECONDS", C_GRAY);
-        ld_core(22, "CPU0", 1, gld.wsum0, gld.wmax0, wn);
-        ld_core(56, "CPU1", c1, gld.wsum1, gld.wmax1, wn);
+        cv_text(4, 2, &FONT_S, "LAST 3 SECONDS", C_GRAY);
+        ld_core(16, "CPU0", 1, gld.wsum0, gld.wmax0, wn);
+        ld_split(46, wn);
+        ld_core(60, "CPU1", c1, gld.wsum1, gld.wmax1, wn);
         cv_text(4, 92, &FONT_S, "SINCE POWER-ON", C_GRAY);
-        ld_count(108, "OVERLOADS", gld.light + gld.hard, gld.hard, 1);
-        ld_count(122, "DROPOUTS", gld.late, 0, 0);
-        ld_count(136, "EFFECTS THINNED", px_thin_n, 0, 0);
-        ld_count(150, "DRUM SOUNDS CUT", gld.drum, 0, 0);
-        ld_count(164, "TAILS FADED", gld.tail, 0, 0);
-        ld_count(178, "NOTES FADED", gld.note, 0, 0);
-        ld_count(192, "MODAL MODES CUT", gld.modal, 0, 0);
+        ld_count(107, "OVERLOADS", gld.light + gld.hard, gld.hard, 1);
+        ld_saver(120);
+        ld_count(133, "DROPOUTS", gld.late, 0, 0);
+        ld_count(146, "EFFECTS THINNED", px_thin_n, 0, 0);
+        ld_count(159, "DRUM SOUNDS CUT", gld.drum, 0, 0);
+        ld_count(172, "TAILS FADED", gld.tail, 0, 0);
+        ld_count(185, "NOTES FADED", gld.note, 0, 0);
+        ld_count(198, "MODAL MODES CUT", gld.modal, 0, 0);
         cv_oy = 0;
         cv_blit(0, 22 + pass * 124u);
     }

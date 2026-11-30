@@ -154,6 +154,12 @@ static struct {
     volatile uint32_t wn, wsum0, wmax0, wsum1, wmax1;   /* the last whole window's */
     volatile uint32_t light, hard, late;        /* the guard asked (85 %; 95 % or a late half), halves late (a dropout) */
     volatile uint32_t modal, drum, tail, note;  /* what it let go: MODAL's modes, drum voices, quiet tails, notes */
+    uint32_t pw0, pt0;                          /* (30 Nov 2026) at this window's CPU0 peak: its wait for CPU1, TIMER5 nested */
+    volatile uint32_t wpw0, wpt0;               /* .. the last whole window's */
+    volatile uint32_t sv_n, sv_max0;            /* since power-on, while a screensaver showed: the guard asked, CPU0's peak */
+    volatile uint8_t saver;                     /* a screensaver shows (the main loop sets it each frame: ui_draw.c) */
+    volatile uint32_t ask_ms;                   /* (30 Nov 2026) when the guard was last asked (fm1_ms | 1; 0: never): the
+                                                 * screensaver pauses meanwhile (ui_vis.c vis_guard) */
 } gld;
 
 static int modal_shed(void);

@@ -765,12 +765,30 @@ static void vis_paint(void)
         cv_blit(0, pass * 120u);
     }
 }
+/* (30 Nov 2026, Ben's pick) the screensaver's picture pauses while the overload guard is at work: asked within the last
+ * VIS_GUARD_MS (audio.c). Drawing it runs a lot of code on CPU0 between the audio's halves, and on Ben's FM-1 the sound
+ * dropped in and out with the screensaver's cycle; held still, it costs nothing. Its clock stops too: it goes on from
+ * where it paused, no jump */
+#define VIS_GUARD_MS 250u
+static int vis_guard(void)
+{
+    uint32_t a = gld.ask_ms;
+    return a && fm1_ms - (a & ~1u) < VIS_GUARD_MS;   /* (| 1 marks it set: the ms itself is a & ~1, or one before) */
+}
 static void vis_draw(void)
 {
+    vis_drawn = 1, gld.saver = 1;                       /* (the LOAD screen: audio.c counts what happens while it shows) */
     if (!vis_shown_last || ui.force) {
         vis_shown_last = 1;
         lcd_fill(0, 0, 240, 240, C_BLACK);
+        if (vis_guard()) {                              /* (opened under the guard: black till it is calm) */
+            vs.last_ms = fm1_ms;
+            return;
+        }
     } else if (ui.frame & 1u) {
+        return;
+    } else if (vis_guard()) {                           /* the guard at work: the picture held, its clock stopped */
+        vs.last_ms = fm1_ms;
         return;
     }
     vis_update();

@@ -420,6 +420,187 @@ static uint64_t rest_render(int force, uint32_t *rest_blocks)   /* (in a child: 
     return res.h;
 }
 
+/* ---- split: Ben's kind of jam (chords, bass, lead, the 606 with its clap, FOLLOW, sends into the three effects) rendered
+ * with each of the 7 splits of the three voices between the cores (fx.c core_balance: all three on CPU1 too) and with
+ * CPU0 alone (the worker off, as after CPU1 is retired) in the same two-core build: the same output bit for bit (with the
+ * effects a block behind in a two-core build, KARMA_FX_WAIT, a one-core build's output differs once anything is sent).
+ * fallback: with each split, CPU1 stops answering a second in: CPU0 renders every voice from then on, all three sound */
+typedef struct { uint64_t h; uint32_t ok, jobs_after, online; } split_res_t;
+static split_res_t split_render_(int mask, int dead_at)
+{
+    static int32_t o[2u * CTL];
+    split_res_t r = {1469598103934665603ull, 0, 0, 1};
+    uint32_t nb = 3u * FS / CTL, b, i, k, pk[NPART] = {0, 0, 0}, j0 = 0;
+    setup(15u, 1);
+    trk[0].p[P_REV] = 50, trk[1].p[P_DLY] = 40, trk[2].p[P_CHOR] = 60, trk[2].p[P_REV] = 30;
+#if KARMA_DUAL_CORE
+    if (mask)
+        w_mask = (uint32_t)mask;
+    else
+        audio_worker_online = 0;                       /* (one core: CPU0 renders every voice) */
+#else
+    (void)mask;
+#endif
+    transport_req = 1;
+    for (b = 0; b < nb; b++) {
+#if KARMA_DUAL_CORE
+        if (dead_at && b == (uint32_t)dead_at * FS / CTL)
+            aw_dead = 1, j0 = aw_jobs;
+#endif
+        mix_block(o, CTL);
+        for (i = 0; i < 2u * CTL; i++)
+            r.h = (r.h ^ (uint32_t)o[i]) * 1099511628211ull;
+        for (k = 0; k < NPART; k++) {
+            if (b >= nb - FS / CTL && (uint32_t)trk[k].peak > pk[k])
+                pk[k] = (uint32_t)trk[k].peak;          /* (the last second: each voice heard) */
+            trk[k].peak = 0;
+        }
+    }
+    transport_req = 2;
+    mix_block(o, CTL);
+    mix_block(o, CTL);
+    r.ok = pk[0] > 64u && pk[1] > 64u && pk[2] > 64u;
+#if KARMA_DUAL_CORE
+    r.jobs_after = dead_at ? aw_jobs - j0 : 0u;
+    r.online = (uint32_t)audio_worker_online;
+#endif
+    (void)j0;
+    return r;
+}
+static split_res_t split_render(int mask, int dead_at)   /* (in a child: from power-on's state) */
+{
+    split_res_t r;
+    int fd[2];
+    pid_t pid;
+    memset(&r, 0, sizeof r);
+    if (pipe(fd))
+        return r;
+    pid = fork();
+    if (!pid) {
+        r = split_render_(mask, dead_at);
+        if (write(fd[1], &r, sizeof r) != (ssize_t)sizeof r)
+            _exit(1);
+        _exit(0);
+    }
+    if (read(fd[0], &r, sizeof r) != (ssize_t)sizeof r)
+        r.h = 0;
+    waitpid(pid, 0, 0);
+    close(fd[0]);
+    close(fd[1]);
+    return r;
+}
+static void t_split(void)
+{
+    split_res_t one = split_render(0, 0);
+    check(one.h && one.ok, "split: chords, bass and lead all heard in Ben's kind of jam (one core)");
+#if KARMA_DUAL_CORE
+    {
+        int m, same = 1, fall = 1;
+        char w[160];
+        for (m = 1; m < (1 << NPART); m++) {
+            split_res_t r = split_render(m, 0), d = split_render(m, 1);
+            same &= r.h == one.h;
+            fall &= d.h != 0u && d.ok && d.jobs_after == 0u && !d.online;
+            if (r.h != one.h || !(d.ok && d.jobs_after == 0u && !d.online)) {
+                snprintf(w, sizeof w, "split: voices %s%s%s on CPU1 (hash %016llx; CPU1 stopped: heard %u, jobs after %u)",
+                         m & 1 ? "1 " : "", m & 2 ? "2 " : "", m & 4 ? "3 " : "", (unsigned long long)r.h, d.ok, d.jobs_after);
+                check(0, w);
+            }
+        }
+        check(same, "split: every split of the three voices between the cores (all three on CPU1 too) gives the one-core output bit for bit");
+        check(fall, "split: CPU1 stopping a second in, with any split: CPU0 renders every voice from then on, all three heard");
+    }
+#endif
+}
+
+/* ---- quiet: the guard's drum choice (Ben, 30 Nov 2026, "the only thing that's dropping noticeably now is the clap"; his
+ * pick: the quietest tail first, the kick kept). On the beat (606, clap, snares, hats), the guard asking whenever 4 or
+ * more drums sound (once a bar here): each voice it lets go is the quietest non-kick sounding at that moment, and not always the clap;
+ * with the cap lowered a new hit takes the quietest; with all six sounding and the cap whole, the oldest (as before) */
+static void t_drum_quiet(void)
+{
+    static int32_t o[2u * CTL];
+    uint32_t b, nb = 8u * FS / CTL, i, cuts = 0, rule = 1, clap = 0, kick = 0, note_clap = 0, old_clap = 0;
+    char w[160];
+    setup(8u, 0);
+    transport_req = 1;
+    for (b = 0; b < nb; b++) {
+        mix_block(o, CTL);
+        if (drum_active() > DRUM_CAP_MIN) {             /* (the guard asked: the first block 4 or more sound) */
+            int32_t q = 0x7FFFFFFF;
+            voice_t *v;
+            for (i = 0; i < NDRUM; i++)
+                if (drums.v[i].active && drums.v[i].note != 35u && drums.v[i].note != 36u && drums.vpk[i] < q)
+                    q = drums.vpk[i];
+            v = drum_oldest();
+            old_clap += v && lane_of_note(v->note) == 3u;   /* (what the oldest-first rule would have let go) */
+            v = drum_quietest();
+            if (drum_shed()) {
+                cuts++;
+                rule &= v && !v->active && drums.vpk[v - drums.v] == q;
+                kick += v && (v->note == 35u || v->note == 36u);
+                clap += v && lane_of_note(v->note) == 3u;
+            }
+            drum_cap = NDRUM;                           /* (each ask on its own: the cap whole again) */
+        }
+        for (i = 0; i < NDRUM; i++)
+            if (drums.v[i].active && lane_of_note(drums.v[i].note) == 3u)
+                note_clap = 1;
+    }
+    transport_req = 2;
+    mix_block(o, CTL);
+    mix_block(o, CTL);
+    snprintf(w, sizeof w, "quiet: the guard let %u drum voices go, each the quietest non-kick then; kicks %u, the clap %u (oldest first: %u)",
+             cuts, kick, clap, old_clap);
+    check(cuts >= 3u && rule && !kick && note_clap && clap < cuts, w);
+    {   /* drum_pick: cap lowered -> the quietest; cap whole, all six sounding -> the oldest */
+        voice_t *v1, *v2, *v3;
+        for (i = 0; i < NDRUM; i++) {
+            drums.v[i].active = 1, drums.v[i].note = (uint8_t)(38u + i), drums.v[i].age = 100u + i;
+            drums.vpk[i] = 1000 * (int32_t)(i + 1);
+        }
+        drums.v[2].age = 50u;                           /* the oldest */
+        drums.vpk[4] = 10;                              /* the quietest */
+        drums.vpk[1] = 5, drums.v[1].note = 36u;        /* a kick, quieter still: kept */
+        drum_cap = NDRUM;
+        v1 = drum_pick(70u);
+        drum_cap = 4u;
+        v2 = drum_pick(71u);
+        v3 = drum_pick(70u);                            /* (picked: the loudest now, till it sounds) */
+        check(v1 == &drums.v[2] && v2 == &drums.v[4] && v3 != &drums.v[4] && v3 != &drums.v[1],
+              "quiet: a new hit with the guard's cap lowered takes the quietest non-kick; all six sounding, cap whole: the oldest");
+        for (i = 0; i < NDRUM; i++)
+            drums.v[i].active = 0, drums.vpk[i] = 0;
+        drum_cap = NDRUM;
+    }
+}
+
+/* ---- balance: fx.c bal_pick on Ben's FM-1's case (LOAD, 30 Nov 2026: CPU0 63 %, CPU1 14 %; voice 1's chords on CPU0,
+ * the bass and the lead on CPU1): it gives voice 1 to CPU1 (all three were never allowed there); a split measured slower
+ * when last used is not taken again; nothing moves when the cores are even or the gain is small */
+static void t_balance(void)
+{
+#if KARMA_DUAL_CORE && KARMA_BAL_MEAS
+    const int32_t blk = (int32_t)(CTL * 1000000u / FS) * 24;   /* a block, in the FM-1's ticks (24 a us) */
+    int32_t c1[NPART] = {blk * 18 / 100, blk * 10 / 100, blk * 4 / 100}, m0 = blk * 50 / 100, m1 = blk * 14 / 100;
+    uint32_t k, p, p2, p3, p4;
+    for (k = 0; k < (1u << NPART); k++)
+        bal_age[k] = 255, bal_seen[k] = 0;
+    p = bal_pick(6u, m0, m1, c1);
+    bal_age[p] = 0, bal_seen[p] = (uint32_t)m0;         /* (that split measured as slow as before) */
+    p2 = bal_pick(6u, m0, m1, c1);
+    for (k = 0; k < (1u << NPART); k++)
+        bal_age[k] = 255, bal_seen[k] = 0;
+    p3 = bal_pick(6u, blk * 30 / 100, blk * 28 / 100, c1);   /* even: stays */
+    p4 = bal_pick(6u, blk * 31 / 100, blk * 14 / 100, (const int32_t[]){blk * 2 / 100, blk * 10 / 100, blk * 4 / 100});
+    printf("voices together: balance picks %u, then %u; even %u; small gain %u\n", p, p2, p3, p4);
+    check((p & 1u) && p != 6u, "balance: Ben's case (CPU0 50 %, CPU1 14 %, voice 1's chords the heaviest): voice 1 goes to CPU1");
+    check(p2 != p, "balance: a split measured no better when last used is not taken again");
+    check(p3 == 6u, "balance: cores already even: the split stays");
+    check(p4 == 6u, "balance: a gain under 40 us a block moves nothing");
+#endif
+}
+
 int main(void)
 {
     uint32_t r0, r1;
@@ -439,6 +620,9 @@ int main(void)
     t_heard(0);
     t_heard(1);
     t_px_hash();
+    t_split();
+    t_balance();
+    t_drum_quiet();
     printf("voices together: %d failed\n", fails);
     return fails;
 }
