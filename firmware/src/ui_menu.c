@@ -178,10 +178,13 @@ static void draw_about(void)
 #define LD_TPU 24u                                     /* (the host: no timer, every figure 0) */
 #endif
 static void str_cat(char *d, const char *s, unsigned max) { unsigned l = str_len(d); str_cpy(d + l, s, max - l); }
-static uint32_t ld_pct(uint32_t ticks, uint32_t n)     /* ticks over n halves -> % of a half's time */
+static uint32_t ld_pct(uint32_t ticks, uint32_t n)     /* ticks over n halves -> % of a half's time (32-bit: no 64-bit divide on the device) */
 {
-    uint64_t half = (uint64_t)(HALF_FRAMES * 1000000u / FS) * LD_TPU * (n ? n : 1u);
-    return (uint32_t)(((uint64_t)ticks * 100u + half / 2u) / half);
+    uint32_t half = (uint32_t)(HALF_FRAMES * 1000000u / FS) * LD_TPU;
+    if (!n) n = 1u;
+    uint32_t avg = (ticks + n / 2u) / n;
+    if (avg > 0xFFFFFFFFu / 100u) avg = 0xFFFFFFFFu / 100u;
+    return (avg * 100u + half / 2u) / half;
 }
 static void ld_core(int32_t y, const char *name, int on, uint32_t sum, uint32_t peak, uint32_t n)
 {
