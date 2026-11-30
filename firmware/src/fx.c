@@ -1006,6 +1006,11 @@ static void mix_part(track_t *t, uint32_t n) { mix_part_to(t, n, &BUS0); }
 #ifndef KARMA_CPU1_FX
 #define KARMA_CPU1_FX 0
 #endif
+#ifndef KARMA_CPU1_PX                                   /* (29 Nov 2026, Ben: "I never had fx distort there") PERFORM's colour
+                                                         * effects: the right side on CPU1 after the parts' join, the left on
+                                                         * CPU0 at the same time (punch.c px_sides). 0: both on CPU0, as before */
+#define KARMA_CPU1_PX 1
+#endif
 #ifndef KARMA_FX_WAIT                                   /* (3.1.5 test 8) CPU0 runs the effects (on the last block's sends, as
                                                          * 3.1.3) in its wait for CPU1, not after the join: measured on Ariel's
                                                          * FM-1 (2026-11-17) CPU0 waited ~150 us a block for CPU1, then ran

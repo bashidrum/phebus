@@ -137,14 +137,17 @@ static const struct {
 #define PUNCH_SH 2
 static int16_t punch_ring[PUNCH_N] __attribute__((section(".pool")));
 #define PUNCH_PUT(i, v) (punch_ring[(i) & (PUNCH_N - 1u)] = (int16_t)(v))
-/* (wave 13) the COLOUR effects' states, float (the AC79's FPU, as the voice filter): two channels each */
+/* (wave 13) the COLOUR effects' states, float (the AC79's FPU, as the voice filter). (29 Nov 2026) Each side's on cache lines of
+ * its own (pxc_t): the right side may be worked out on CPU1 while CPU0 works out the left (punch_colour) */
 typedef struct {
-    float iso[2][7][2];           /* the isolator: seven SVFs a side (Linkwitz-Riley 24 dB/oct at both crossovers) */
-    float ig[3];                  /* its bands' gains (0..1) */
-    float mo[2][2], vo[2][2][2], ph[2][4], pfb[2];   /* motion's SVF, vowel's two formants, the phaser's four stages and
-                                                      * its feedback */
-    float sw[2][2][2][2];         /* the sweeps (down, up): two SVFs a side */
-    float swp[2];                 /* .. where each is in its LENGTH, 0..1 */
+    float iso[7][2];              /* the isolator: seven SVFs (Linkwitz-Riley 24 dB/oct at both crossovers) */
+    float mo[2], vo[2][2], ph[4], pfb;   /* motion's SVF, vowel's two formants, the phaser's four stages and its feedback */
+    float sw[2][2][2];            /* the sweeps (down, up): two SVFs */
+} __attribute__((aligned(32))) pxc_t;
+typedef struct {
+    pxc_t c[2];                   /* left, right */
+    float ig[3];                  /* the isolator's bands' gains (0..1) */
+    float swp[2];                 /* the sweeps: where each is in its LENGTH, 0..1 */
 } pxs_t;
 static pxs_t pxs;
 static struct {
@@ -725,6 +728,131 @@ static void px_ease_block(uint32_t n)                   /* each block, before th
         px_egs = (uint8_t)((px_egs & ~(1u << j)) | (uint32_t)(px_eg[j] != 0) << j);
     }
 }
+/* (29 Nov 2026) the float colour effects of one block, one side: c 0 left, 1 right, in place in buf. The gains' runs (each
+ * effect's wet gain, the isolator's bands) start from the block's values in B and go as they went with both sides together:
+ * each side works them out alike, the left's are kept (pg, ig). Everything a side writes is its own (pxs.c[c], buf) */
+typedef struct {
+    uint32_t n, run, iso_use;
+    int32_t tg[PP_N], pg0[PP_N];
+    float ib[3], ig0[3], pa[2], vk, swg[2], fb;
+    fsvf_t ci1, ci2, cmo, cv1, cv2, csw[2][2];
+    int32_t *r;                                         /* (the right side, for CPU1) */
+} pxb_t;
+static void px_side(const pxb_t *B, uint32_t c, const int32_t *in, int32_t *out, int32_t *pg, float *ig)
+{
+    pxc_t *S = &pxs.c[c];
+    uint32_t i, j, k, run = B->run, iso_use = B->iso_use;
+    for (j = 0; j < PP_N; j++)
+        pg[j] = B->pg0[j];
+    for (k = 0; k < 3u; k++)
+        ig[k] = B->ig0[k];
+    for (i = 0; i < B->n; i++) {
+        float o = (float)in[i] * PX_IN, bp, lp, hp, w;
+        if (run & 1u << PP_ISO) {                       /* LOW = LP4 at X1 (then the all-pass of X2, so the bands add up);
+                                                         * MID = LP4 at X2 of HP4 at X1; HIGH = HP4 at X2 of HP4 at X1 */
+            float (*s)[2] = S->iso, x0 = o, lpa, hpa, low = 0.0f, hi1, lpb, hpb, mid = 0.0f, high = 0.0f, b2;
+            for (k = 0; k < 3u; k++) {                  /* (a band in or out: 64 samples end to end) */
+                float dl = B->ib[k] - ig[k];
+                ig[k] += dl > 0.0156f ? 0.0156f : dl < -0.0156f ? -0.0156f : dl;
+            }
+            pg[PP_ISO] = px_ramp(pg[PP_ISO], B->tg[PP_ISO]);
+            w = (float)pg[PP_ISO] * (1.0f / 32767.0f);
+            lpa = fsvf(&B->ci1, s[0], x0, &bp);
+            hpa = FSVF_HP(&B->ci1, x0, lpa, bp);
+            if (iso_use & 1u) {                         /* (only the bands in use: iso_use) */
+                low = fsvf(&B->ci1, s[1], lpa, &bp);
+                (void)fsvf(&B->ci2, s[6], low, &b2);
+                low -= 2.0f * B->ci2.k * b2;            /* (the all-pass of X2: LOW in step with MID and HIGH) */
+            }
+            if (iso_use & 6u) {
+                lp = fsvf(&B->ci1, s[2], hpa, &bp);
+                hi1 = FSVF_HP(&B->ci1, hpa, lp, bp);
+                lpb = fsvf(&B->ci2, s[3], hi1, &bp);
+                hpb = FSVF_HP(&B->ci2, hi1, lpb, bp);
+                if (iso_use & 2u)
+                    mid = fsvf(&B->ci2, s[4], lpb, &bp);
+                if (iso_use & 4u) {
+                    lp = fsvf(&B->ci2, s[5], hpb, &bp);
+                    high = FSVF_HP(&B->ci2, hpb, lp, bp);
+                }
+            }
+            o = x0 + (ig[0] * low + ig[1] * mid + ig[2] * high - x0) * w;
+        }
+        if (run & 1u << PP_MOTION) {
+            pg[PP_MOTION] = px_ramp(pg[PP_MOTION], B->tg[PP_MOTION]);
+            w = (float)pg[PP_MOTION] * (1.0f / 32767.0f);
+            (void)fsvf(&B->cmo, S->mo, o, &bp);
+            o += (bp * B->cmo.k * 1.4f - o) * w;
+        }
+        if (run & 1u << PP_VOWEL) {
+            float b2;
+            pg[PP_VOWEL] = px_ramp(pg[PP_VOWEL], B->tg[PP_VOWEL]);
+            w = (float)pg[PP_VOWEL] * (1.0f / 32767.0f);
+            (void)fsvf(&B->cv1, S->vo[0], o, &bp);
+            (void)fsvf(&B->cv2, S->vo[1], o, &b2);
+            o += ((bp + 0.6f * b2) * B->vk * 1.2f - o) * w;
+        }
+        if (run & 1u << PP_PHASER) {
+            float a = B->pa[c], v = o + B->fb * S->pfb, q;
+            uint32_t st;
+            pg[PP_PHASER] = px_ramp(pg[PP_PHASER], B->tg[PP_PHASER]);
+            w = (float)pg[PP_PHASER] * (1.0f / 32767.0f);
+            for (st = 0; st < 4u; st++) {               /* (a first-order all-pass, one state: y = a x + s; s = x - a y) */
+                q = a * v + S->ph[st];
+                S->ph[st] = v - a * q;
+                v = q;
+            }
+            S->pfb = v;
+            o += ((o + v) * 0.5f - o) * w;
+        }
+        for (j = PP_SWDN; j <= PP_SWUP; j++)
+            if (run & 1u << j) {
+                uint32_t d = j - PP_SWDN;
+                float v = o;
+                pg[j] += pg[j] < B->tg[j] ? (pg[j] + 16 > B->tg[j] ? B->tg[j] - pg[j] : 16)
+                                          : (pg[j] - 16 < B->tg[j] ? B->tg[j] - pg[j] : -16);   /* (let go: back in about
+                                                         * 46 ms, a smooth return) */
+                w = (float)pg[j] * (1.0f / 32767.0f);
+                if (B->swg[d] != 0.0f) {
+                    lp = fsvf(&B->csw[d][0], S->sw[d][0], v, &bp);
+                    v = d ? FSVF_HP(&B->csw[d][0], v, lp, bp) : lp;
+                }
+                lp = fsvf(&B->csw[d][1], S->sw[d][1], v, &bp);
+                hp = d ? FSVF_HP(&B->csw[d][1], v, lp, bp) : lp;
+                o += (hp - o) * w;
+            }
+        out[i] = px_out(o);
+    }
+}
+#if KARMA_DUAL_CORE && KARMA_CPU1_PX
+static void px_right_job(void *ctx)                     /* CPU1: the right side into w_l (fx.c: free after the parts' join) */
+{
+    const pxb_t *B = (const pxb_t *)ctx;
+    int32_t pg[PP_N];
+    float ig[3];
+    px_side(B, 1u, B->r, w_l, pg, ig);
+}
+#endif
+/* both sides: the right one on CPU1 while CPU0 works out the left (one core, or CPU1 retired: one after the other, as
+ * before). pg, ig: the gains' runs at the block's end */
+static void px_sides(const pxb_t *B, int32_t *l, int32_t *r, int32_t *pg, float *ig)
+{
+    int32_t pgr[PP_N];
+    float igr[3];
+#if KARMA_DUAL_CORE && KARMA_CPU1_PX
+    if (B->n <= CTL && audio_worker_online && audio_worker_submit(px_right_job, (void *)B)) {
+        uint32_t i;
+        px_side(B, 0u, l, l, pg, ig);
+        if (audio_worker_join()) {
+            for (i = 0; i < B->n; i++)
+                r[i] = w_l[i];
+            return;
+        }                                               /* (CPU1 gave up: retired for the session; the right here) */
+    } else
+#endif
+        px_side(B, 0u, l, l, pg, ig);
+    px_side(B, 1u, r, r, pgr, igr);
+}
 static void punch_colour(int32_t *l, int32_t *r, uint32_t n, uint32_t beat)
 {
     uint32_t i, j, on = 0, run = 0, bits = 0, hold = 1, c, iso_use = 0;
@@ -770,15 +898,15 @@ static void punch_colour(int32_t *l, int32_t *r, uint32_t n, uint32_t beat)
             if (ib[c] != 0.0f || pxs.ig[c] != 0.0f)
                 iso_use |= 1u << c;
         if (!(iso_use & 1u))
-            memset(pxs.iso[0][1], 0, sizeof pxs.iso[0][1]), memset(pxs.iso[1][1], 0, sizeof pxs.iso[1][1]),
-            memset(pxs.iso[0][6], 0, sizeof pxs.iso[0][6]), memset(pxs.iso[1][6], 0, sizeof pxs.iso[1][6]);
+            memset(pxs.c[0].iso[1], 0, sizeof pxs.c[0].iso[1]), memset(pxs.c[1].iso[1], 0, sizeof pxs.c[1].iso[1]),
+            memset(pxs.c[0].iso[6], 0, sizeof pxs.c[0].iso[6]), memset(pxs.c[1].iso[6], 0, sizeof pxs.c[1].iso[6]);
         if (!(iso_use & 6u))
-            memset(pxs.iso[0][2], 0, sizeof pxs.iso[0][2]), memset(pxs.iso[1][2], 0, sizeof pxs.iso[1][2]),
-            memset(pxs.iso[0][3], 0, sizeof pxs.iso[0][3]), memset(pxs.iso[1][3], 0, sizeof pxs.iso[1][3]);
+            memset(pxs.c[0].iso[2], 0, sizeof pxs.c[0].iso[2]), memset(pxs.c[1].iso[2], 0, sizeof pxs.c[1].iso[2]),
+            memset(pxs.c[0].iso[3], 0, sizeof pxs.c[0].iso[3]), memset(pxs.c[1].iso[3], 0, sizeof pxs.c[1].iso[3]);
         if (!(iso_use & 2u))
-            memset(pxs.iso[0][4], 0, sizeof pxs.iso[0][4]), memset(pxs.iso[1][4], 0, sizeof pxs.iso[1][4]);
+            memset(pxs.c[0].iso[4], 0, sizeof pxs.c[0].iso[4]), memset(pxs.c[1].iso[4], 0, sizeof pxs.c[1].iso[4]);
         if (!(iso_use & 4u))
-            memset(pxs.iso[0][5], 0, sizeof pxs.iso[0][5]), memset(pxs.iso[1][5], 0, sizeof pxs.iso[1][5]);
+            memset(pxs.c[0].iso[5], 0, sizeof pxs.c[0].iso[5]), memset(pxs.c[1].iso[5], 0, sizeof pxs.c[1].iso[5]);
     }
     if (run & 1u << PP_MOTION) {                        /* MOTION: a band-pass up and down once in RATE, DEPTH octaves */
         float ph = px_phase(PL_MRATE16[clamp(pf_val(PF_MOTION, 0), 0, 3)], beat);
@@ -826,10 +954,9 @@ static void punch_colour(int32_t *l, int32_t *r, uint32_t n, uint32_t beat)
             fsvf_set(&csw[d][1], px_hz(idx), k2);       /* (the resonance on the last stage) */
             swg[d] = pf_val(p, 3) ? 1.0f : 0.0f;        /* (24 dB: both stages; 12 dB: the last only) */
         }
-    for (i = 0; i < n; i++) {
-        int32_t x = l[i], y = r[i];
-        if (run & 1u << PP_CRUSH) {
-            int32_t tx = x, ty = y;
+    if (run & 1u << PP_CRUSH)                           /* CRUSH first, both sides together (its RATE's count is shared) */
+        for (i = 0; i < n; i++) {
+            int32_t x = l[i], y = r[i], tx = x, ty = y;
             if (thin) {                                 /* THIN: the lows a step down (a one-pole low-pass taken away) */
                 punch.thl += ((x - punch.thl) >> 5) - ((x - punch.thl) >> 8);
                 punch.thr += ((y - punch.thr) >> 5) - ((y - punch.thr) >> 8);
@@ -842,111 +969,46 @@ static void punch_colour(int32_t *l, int32_t *r, uint32_t n, uint32_t beat)
                 punch.held_r = ty >= 0 ? ty & ~((1 << bits) - 1) : -((-ty) & ~((1 << bits) - 1));
             }
             punch.pg[PP_CRUSH] = px_ramp(punch.pg[PP_CRUSH], tg[PP_CRUSH]);
-            x = PX_WET(x, punch.held_l, punch.pg[PP_CRUSH]), y = PX_WET(y, punch.held_r, punch.pg[PP_CRUSH]);
+            l[i] = PX_WET(x, punch.held_l, punch.pg[PP_CRUSH]), r[i] = PX_WET(y, punch.held_r, punch.pg[PP_CRUSH]);
         }
-        if (run & ~1u) {                                /* the float ones */
-            float o[2] = {(float)x * PX_IN, (float)y * PX_IN}, bp, lp, hp, w;
-            if (run & 1u << PP_ISO) {                   /* LOW = LP4 at X1 (then the all-pass of X2, so the bands add up);
-                                                         * MID = LP4 at X2 of HP4 at X1; HIGH = HP4 at X2 of HP4 at X1 */
-                for (c = 0; c < 3u; c++) {              /* (a band in or out: 64 samples end to end) */
-                    float dl = ib[c] - pxs.ig[c];
-                    pxs.ig[c] += dl > 0.0156f ? 0.0156f : dl < -0.0156f ? -0.0156f : dl;
-                }
-                punch.pg[PP_ISO] = px_ramp(punch.pg[PP_ISO], tg[PP_ISO]);
-                w = (float)punch.pg[PP_ISO] * (1.0f / 32767.0f);
-                for (c = 0; c < 2u; c++) {
-                    float (*s)[2] = pxs.iso[c], x0 = o[c], lpa, hpa, low = 0.0f, hi1, lpb, hpb, mid = 0.0f, high = 0.0f, b2;
-                    lpa = fsvf(&ci1, s[0], x0, &bp);
-                    hpa = FSVF_HP(&ci1, x0, lpa, bp);
-                    if (iso_use & 1u) {                 /* (only the bands in use: iso_use) */
-                        low = fsvf(&ci1, s[1], lpa, &bp);
-                        (void)fsvf(&ci2, s[6], low, &b2);
-                        low -= 2.0f * ci2.k * b2;       /* (the all-pass of X2: LOW in step with MID and HIGH) */
-                    }
-                    if (iso_use & 6u) {
-                        lp = fsvf(&ci1, s[2], hpa, &bp);
-                        hi1 = FSVF_HP(&ci1, hpa, lp, bp);
-                        lpb = fsvf(&ci2, s[3], hi1, &bp);
-                        hpb = FSVF_HP(&ci2, hi1, lpb, bp);
-                        if (iso_use & 2u)
-                            mid = fsvf(&ci2, s[4], lpb, &bp);
-                        if (iso_use & 4u) {
-                            lp = fsvf(&ci2, s[5], hpb, &bp);
-                            high = FSVF_HP(&ci2, hpb, lp, bp);
-                        }
-                    }
-                    o[c] = x0 + (pxs.ig[0] * low + pxs.ig[1] * mid + pxs.ig[2] * high - x0) * w;
-                }
-            }
-            if (run & 1u << PP_MOTION) {
-                punch.pg[PP_MOTION] = px_ramp(punch.pg[PP_MOTION], tg[PP_MOTION]);
-                w = (float)punch.pg[PP_MOTION] * (1.0f / 32767.0f);
-                for (c = 0; c < 2u; c++) {
-                    (void)fsvf(&cmo, pxs.mo[c], o[c], &bp);
-                    o[c] += (bp * cmo.k * 1.4f - o[c]) * w;
-                }
-            }
-            if (run & 1u << PP_VOWEL) {
-                float b2;
-                punch.pg[PP_VOWEL] = px_ramp(punch.pg[PP_VOWEL], tg[PP_VOWEL]);
-                w = (float)punch.pg[PP_VOWEL] * (1.0f / 32767.0f);
-                for (c = 0; c < 2u; c++) {
-                    (void)fsvf(&cv1, pxs.vo[c][0], o[c], &bp);
-                    (void)fsvf(&cv2, pxs.vo[c][1], o[c], &b2);
-                    o[c] += ((bp + 0.6f * b2) * vk * 1.2f - o[c]) * w;
-                }
-            }
-            if (run & 1u << PP_PHASER) {
-                punch.pg[PP_PHASER] = px_ramp(punch.pg[PP_PHASER], tg[PP_PHASER]);
-                w = (float)punch.pg[PP_PHASER] * (1.0f / 32767.0f);
-                for (c = 0; c < 2u; c++) {
-                    float a = pa[c], v = o[c] + fb * pxs.pfb[c], q;
-                    uint32_t st;
-                    for (st = 0; st < 4u; st++) {       /* (a first-order all-pass, one state: y = a x + s; s = x - a y) */
-                        q = a * v + pxs.ph[c][st];
-                        pxs.ph[c][st] = v - a * q;
-                        v = q;
-                    }
-                    pxs.pfb[c] = v;
-                    o[c] += ((o[c] + v) * 0.5f - o[c]) * w;
-                }
-            }
-            for (j = PP_SWDN; j <= PP_SWUP; j++)
-                if (run & 1u << j) {
-                    uint32_t d = j - PP_SWDN;
-                    punch.pg[j] += punch.pg[j] < tg[j] ? (punch.pg[j] + 16 > tg[j] ? tg[j] - punch.pg[j] : 16)
-                                                      : (punch.pg[j] - 16 < tg[j] ? tg[j] - punch.pg[j] : -16);   /* (let go: back
-                                                         * in about 46 ms, a smooth return) */
-                    w = (float)punch.pg[j] * (1.0f / 32767.0f);
-                    for (c = 0; c < 2u; c++) {
-                        float v = o[c];
-                        if (swg[d] != 0.0f) {
-                            lp = fsvf(&csw[d][0], pxs.sw[d][c][0], v, &bp);
-                            v = d ? FSVF_HP(&csw[d][0], v, lp, bp) : lp;
-                        }
-                        lp = fsvf(&csw[d][1], pxs.sw[d][c][1], v, &bp);
-                        hp = d ? FSVF_HP(&csw[d][1], v, lp, bp) : lp;
-                        o[c] += (hp - o[c]) * w;
-                    }
-                }
-            x = px_out(o[0]), y = px_out(o[1]);
-        }
-        l[i] = x, r[i] = y;
+    if (run & ~1u) {                                    /* the float ones: each side by itself (px_side) */
+        pxb_t B;
+        int32_t pg1[PP_N];
+        float ig1[3];
+        B.n = n, B.run = run, B.iso_use = iso_use;
+        for (j = 0; j < PP_N; j++)
+            B.tg[j] = tg[j], B.pg0[j] = punch.pg[j];
+        for (c = 0; c < 3u; c++)
+            B.ib[c] = ib[c], B.ig0[c] = pxs.ig[c];
+        B.ci1 = ci1, B.ci2 = ci2, B.cmo = cmo, B.cv1 = cv1, B.cv2 = cv2;
+        B.csw[0][0] = csw[0][0], B.csw[0][1] = csw[0][1], B.csw[1][0] = csw[1][0], B.csw[1][1] = csw[1][1];
+        B.pa[0] = pa[0], B.pa[1] = pa[1], B.vk = vk, B.swg[0] = swg[0], B.swg[1] = swg[1], B.fb = fb;
+        B.r = r;
+        px_sides(&B, l, r, pg1, ig1);
+        for (j = PP_ISO; j < PP_N; j++)                 /* (the left side's run of the gains: the right's the same) */
+            punch.pg[j] = pg1[j];
+        for (c = 0; c < 3u; c++)
+            pxs.ig[c] = ig1[c];
     }
     for (j = 0; j < PP_N; j++)                          /* faded out: its state cleared, the next press starts clean */
         if ((run >> j) & 1u && !tg[j] && !punch.pg[j]) {
             if (j == PP_CRUSH)
                 punch.hn = 0, punch.thl = punch.thr = 0;
             else if (j == PP_ISO)
-                memset(pxs.iso, 0, sizeof pxs.iso), memset(pxs.ig, 0, sizeof pxs.ig), punch.iso_t = 0;
+                for (c = 0; c < 2u; c++)
+                    memset(pxs.c[c].iso, 0, sizeof pxs.c[c].iso), memset(pxs.ig, 0, sizeof pxs.ig), punch.iso_t = 0;
             else if (j == PP_MOTION)
-                memset(pxs.mo, 0, sizeof pxs.mo);
+                for (c = 0; c < 2u; c++)
+                    memset(pxs.c[c].mo, 0, sizeof pxs.c[c].mo);
             else if (j == PP_VOWEL)
-                memset(pxs.vo, 0, sizeof pxs.vo);
+                for (c = 0; c < 2u; c++)
+                    memset(pxs.c[c].vo, 0, sizeof pxs.c[c].vo);
             else if (j == PP_PHASER)
-                memset(pxs.ph, 0, sizeof pxs.ph), memset(pxs.pfb, 0, sizeof pxs.pfb);
+                for (c = 0; c < 2u; c++)
+                    memset(pxs.c[c].ph, 0, sizeof pxs.c[c].ph), pxs.c[c].pfb = 0.0f;
             else
-                memset(pxs.sw[j - PP_SWDN], 0, sizeof pxs.sw[0]), pxs.swp[j - PP_SWDN] = 0.0f;
+                for (c = 0; c < 2u; c++)
+                    memset(pxs.c[c].sw[j - PP_SWDN], 0, sizeof pxs.c[c].sw[0]), pxs.swp[j - PP_SWDN] = 0.0f;
         }
 }
 

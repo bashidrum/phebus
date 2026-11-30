@@ -18,6 +18,8 @@
  *   guard    under overload (voice.c shed_voice) PERFORM's colour effects are eased out first, the heaviest first, over
  *            ~23 ms (not cut), with no chord note, drum voice or drum cap touched while one is left; then the drums and
  *            notes as before; ~1 s calm gives one back, the lightest first; a pad let go and pressed again is whole
+ *   cpu1     PERFORM's colour effects over the beat, the render's hash printed: built with KARMA_DUAL_CORE and
+ *            tests/dualcore_host.h (the right side on CPU1) it must be the one-core build's (tests/run_tests.sh)
  * Exit status: the number of failed checks. */
 #include <stdint.h>
 #define main hostsim_main
@@ -207,8 +209,8 @@ static void t_iso(void)
         }
         if (b > 8u && b < nb / 2u) {
             for (k = 0; k < 2u; k++)
-                unused_zero &= pxs.iso[0][1][k] == 0.0f && pxs.iso[1][6][k] == 0.0f && pxs.iso[0][5][k] == 0.0f;
-            used_live |= pxs.iso[0][4][0] != 0.0f;
+                unused_zero &= pxs.c[0].iso[1][k] == 0.0f && pxs.c[1].iso[6][k] == 0.0f && pxs.c[0].iso[5][k] == 0.0f;
+            used_live |= pxs.c[0].iso[4][0] != 0.0f;
         }
     }
     transport_req = 2;
@@ -285,6 +287,36 @@ static void t_guard(void)
     check(ok_back, "guard: ~1 s calm gives one back, the lightest first; a pad let go comes back whole");
 }
 
+/* ---- cpu1: PERFORM's colour effects over the whole beat; its hash printed (tests/run_tests.sh: the two-core build's must be the
+ * one-core build's, the right side worked out on CPU1 there: punch.c px_sides) */
+static void t_px_hash(void)
+{
+    static int32_t o[2u * CTL];
+    uint64_t h = 1469598103934665603ull;
+    uint32_t b, i, nb = 3u * FS / CTL;
+#if KARMA_DUAL_CORE
+    uint32_t j0 = aw_jobs;
+#endif
+    setup(15u, 1);
+    transport_req = 1;
+    for (b = 0; b < nb; b++) {
+        uint32_t t = b * 4u / (FS / CTL);
+        perf.lat = t % 4u == 3u ? 0u : PFB(PF_CRUSH) | PFB(PF_ISOM) | PFB(PF_PHASER) | PFB(PF_VOWEL) | PFB(PF_MOTION) |
+                                        PFB(PF_SWUP) | (t % 2u ? PFB(PF_ISOL) : 0u);
+        mix_block(o, CTL);
+        for (i = 0; i < 2u * CTL; i++)
+            h = (h ^ (uint32_t)o[i]) * 1099511628211ull;
+    }
+    transport_req = 2;
+    mix_block(o, CTL);
+    mix_block(o, CTL);
+    perf.lat = 0;
+    printf("voices together: colour effects render %016llx\n", (unsigned long long)h);
+#if KARMA_DUAL_CORE
+    check(aw_jobs - j0 > nb + nb / 2u, "cpu1: the colour effects' right side ran on CPU1 (a second job a block while they play)");
+#endif
+}
+
 static uint64_t rest_render(int force, uint32_t *rest_blocks)   /* (in a child: from power-on's state, every line empty) */
 {
     struct { uint64_t h; uint32_t r; } res = {0, 0};
@@ -324,6 +356,7 @@ int main(void)
     check(h0 == h1, "rest: the output at rest, through a throw and after, the same as the buses run in full");
     t_iso();
     t_guard();
+    t_px_hash();
     printf("voices together: %d failed\n", fails);
     return fails;
 }

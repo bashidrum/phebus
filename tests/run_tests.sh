@@ -91,6 +91,8 @@ $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/spice_test
 run "SPICE: 0 % exactly as written and back, the same each loop, more at every step, its layers, in scale and register, the kick, no stuck notes, projects old and new (WAV previews: give a folder)" "$OUT/spice_test"
 $CC -O1 -w -Ibuild/gen -Ifirmware/src -o "$OUT/voices_together_test" tests/voices_together_test.c $PLX -lm
 run "voices together: drums, bass, chords and lead each play every note (budget, drum voices, FOLLOW); the effect buses at rest give the same output" "$OUT/voices_together_test"
+$CC -O1 -w -DKARMA_DUAL_CORE=1 -DKARMA_CPU1_HEX=1 -DKARMA_CPU1_FX=0 -DKARMA_FX_WAIT=1 -include tests/dualcore_host.h -Ibuild/gen -Ifirmware/src -o "$OUT/voices_together_dual" tests/voices_together_test.c $PLX -lm
+run "voices together, two cores: the same, and PERFORM's colour effects with their right side on CPU1 the same as on CPU0" sh -c '"$0" && [ "$("$0" | grep "colour effects render")" = "$("$1" | grep "colour effects render")" ]' "$OUT/voices_together_dual" "$OUT/voices_together_test"
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/fx8_test" tests/fx8_test.c $PLX -lm
 $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/mx11_test" tests/mx11_test.c $PLX -lm
 run "PHEBUS wave 11: the matrix's layout 2 (19 columns), old matrices read and sounding as wave 10 (tests/mx11_ref.txt)" "$OUT/mx11_test" tests/mx11_ref.txt
