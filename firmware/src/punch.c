@@ -647,17 +647,98 @@ static const float VOW_F1[5] = {46.6f, 59.6f, 64.6f, 58.1f, 44.4f},    /* 300 57
                    VOW_F2[5] = {68.1f, 67.4f, 72.7f, 83.3f, 87.7f};    /* 870 840 1090 1840 2290 Hz */
 
 /* the COLOUR effects (after the TIME effect), in place */
+/* (29 Nov 2026, Ben's pick: "under overload, thin/ease the PERFORM colour effects FIRST, before any drum tail or note") the
+ * overload guard's first stage (voice.c shed_voice): one colour effect sounding is eased out, the heaviest first (ISO, PHASER,
+ * VOWEL, MOTION, the sweeps, CRUSH). Easing takes its wet share down to dry over ~23 ms (1024 samples, as smoothly as a pad let
+ * go, a little slower); once dry it costs nothing. Its pad stays lit and held: the effect is only resting. While one is still
+ * easing out, a light request (85 %) waits for it; a request at 95 % or after a late half eases the next one too, and quickens
+ * the fade to the pad's own (64 samples). Only with no colour effect left to ease does the guard go on to its later stages
+ * (MODAL's modes, the drums' tails, quiet tails, then notes, as before). ~1 s with no half over 85 % gives one back (the
+ * lightest first), fading in the same way. A pad let go and pressed again starts whole */
+static const uint8_t PX_EASE_ORDER[PP_N] = {PP_ISO, PP_PHASER, PP_VOWEL, PP_MOTION, PP_SWUP, PP_SWDN, PP_CRUSH};
+#define PX_EASE_STEP 32                                 /* Q15 a sample: 1024 samples from whole to dry */
+#define PX_EASE_FAST 512                                /* (a hard request: the pad's own fade, 64 samples) */
+#define PX_EASE_CALM 172u                               /* halves (~1 s) */
+static uint8_t px_eased, px_fast;                       /* bit j (PP_*): eased by the guard; fading out at the fast rate */
+static int32_t px_eg[PP_N];                             /* each one's ease, Q15: 0 whole .. 32767 dry */
+static uint32_t pp_on(uint32_t j)                       /* colour effect j is played (its pad held, latched or on the lane) */
+{
+    return j == PP_ISO ? (perf.act & PF_ISO) != 0u : (perf.act >> PP_PAD[j]) & 1u;
+}
+static int perf_shed(int hard)                          /* the guard (voice.c shed_voice): 1 = a colour effect eased */
+{
+    uint32_t k, j, easing = 0;
+    for (j = 0; j < PP_N; j++)
+        if ((px_eased >> j) & 1u && pp_on(j) && px_eg[j] < 32767)
+            easing |= 1u << j;
+    if (easing && !hard)
+        return 1;                                       /* (one is still on its way out: wait for it) */
+    px_fast |= hard ? (uint8_t)easing : 0u;
+    for (k = 0; k < PP_N; k++) {
+        j = PX_EASE_ORDER[k];
+        if (pp_on(j) && !((px_eased >> j) & 1u)) {
+            px_eased |= (uint8_t)(1u << j);
+            if (hard)
+                px_fast |= (uint8_t)(1u << j);
+            return 1;
+        }
+    }
+    return easing != 0u;
+}
+static void perf_calm_half(int over)                    /* audio.c, each half: calm for ~1 s, one effect back */
+{
+    static uint16_t calm;
+    uint32_t k;
+    if (over || !px_eased) {
+        calm = 0;
+        return;
+    }
+    if (++calm < PX_EASE_CALM)
+        return;
+    calm = 0;
+    for (k = PP_N; k-- > 0u;)
+        if ((px_eased >> PX_EASE_ORDER[k]) & 1u) {
+            px_eased &= (uint8_t)~(1u << PX_EASE_ORDER[k]);
+            px_fast &= (uint8_t)~(1u << PX_EASE_ORDER[k]);
+            return;
+        }
+}
+static uint8_t px_egs;                                  /* bit j: px_eg[j] is not 0 */
+static void px_ease_block(uint32_t n)                   /* each block, before the colour effects read px_eg */
+{
+    uint32_t j;
+    if (!(px_eased | px_egs))
+        return;                                         /* (nothing eased: nothing to do) */
+    for (j = 0; j < PP_N; j++) {
+        int32_t st = (int32_t)n * ((px_fast >> j) & 1u ? PX_EASE_FAST : PX_EASE_STEP);
+        if (!pp_on(j)) {                                /* (let go: whole again for the next press) */
+            px_eased &= (uint8_t)~(1u << j);
+            px_fast &= (uint8_t)~(1u << j);
+            px_eg[j] = 0;
+        } else if ((px_eased >> j) & 1u) {
+            px_eg[j] = px_eg[j] + st > 32767 ? 32767 : px_eg[j] + st;
+        } else {
+            px_eg[j] = px_eg[j] - st < 0 ? 0 : px_eg[j] - st;
+            if (!px_eg[j])
+                px_fast &= (uint8_t)~(1u << j);
+        }
+        px_egs = (uint8_t)((px_egs & ~(1u << j)) | (uint32_t)(px_eg[j] != 0) << j);
+    }
+}
 static void punch_colour(int32_t *l, int32_t *r, uint32_t n, uint32_t beat)
 {
-    uint32_t i, j, on = 0, run = 0, bits = 0, hold = 1, c;
+    uint32_t i, j, on = 0, run = 0, bits = 0, hold = 1, c, iso_use = 0;
     int32_t tg[PP_N], thin = 0;
     fsvf_t ci1, ci2, cmo, cv1, cv2, csw[2][2];
-    float ib[3] = {0, 0, 0}, pa[2] = {0, 0}, vk = 1.0f, swg[2] = {0, 0};
+    float ib[3] = {0, 0, 0}, pa[2] = {0, 0}, vk = 1.0f, swg[2] = {0, 0}, fb = 0.0f;
+    px_ease_block(n);
     for (j = 0; j < PP_N; j++) {
         uint32_t p = PP_PAD[j];
         tg[j] = (j == PP_ISO ? (perf.act & PF_ISO) != 0u : (perf.act >> p) & 1u) ? pf_amt(p) : 0;
         if (j >= PP_SWDN)                               /* (the sweeps: no AMOUNT, all of it) */
             tg[j] = (perf.act >> p) & 1u ? 32767 : 0;
+        if (px_eg[j])                                   /* (the overload guard easing it out: perf_shed) */
+            tg[j] = (int32_t)(((int64_t)tg[j] * (32767 - px_eg[j])) >> 15);
         on |= (uint32_t)(tg[j] != 0) << j;
         if (tg[j] || punch.pg[j])
             run |= 1u << j;
@@ -683,6 +764,21 @@ static void punch_colour(int32_t *l, int32_t *r, uint32_t n, uint32_t beat)
         fsvf_set(&ci2, (float)PL_X2HZ[clamp(pf_val(PF_ISOL, 1), 0, 11)], PX_BW);
         for (c = 0; c < 3u; c++)
             ib[c] = (float)((punch.iso_t >> c) & 1u);
+        /* (29 Nov 2026, Ben's pick) only the bands held or still fading are worked out (a band is 2 or 3 of the 7 filters);
+         * a band left out has its filters cleared, so one pressed later starts from rest as it fades in */
+        for (c = 0; c < 3u; c++)
+            if (ib[c] != 0.0f || pxs.ig[c] != 0.0f)
+                iso_use |= 1u << c;
+        if (!(iso_use & 1u))
+            memset(pxs.iso[0][1], 0, sizeof pxs.iso[0][1]), memset(pxs.iso[1][1], 0, sizeof pxs.iso[1][1]),
+            memset(pxs.iso[0][6], 0, sizeof pxs.iso[0][6]), memset(pxs.iso[1][6], 0, sizeof pxs.iso[1][6]);
+        if (!(iso_use & 6u))
+            memset(pxs.iso[0][2], 0, sizeof pxs.iso[0][2]), memset(pxs.iso[1][2], 0, sizeof pxs.iso[1][2]),
+            memset(pxs.iso[0][3], 0, sizeof pxs.iso[0][3]), memset(pxs.iso[1][3], 0, sizeof pxs.iso[1][3]);
+        if (!(iso_use & 2u))
+            memset(pxs.iso[0][4], 0, sizeof pxs.iso[0][4]), memset(pxs.iso[1][4], 0, sizeof pxs.iso[1][4]);
+        if (!(iso_use & 4u))
+            memset(pxs.iso[0][5], 0, sizeof pxs.iso[0][5]), memset(pxs.iso[1][5], 0, sizeof pxs.iso[1][5]);
     }
     if (run & 1u << PP_MOTION) {                        /* MOTION: a band-pass up and down once in RATE, DEPTH octaves */
         float ph = px_phase(PL_MRATE16[clamp(pf_val(PF_MOTION, 0), 0, 3)], beat);
@@ -714,6 +810,7 @@ static void punch_colour(int32_t *l, int32_t *r, uint32_t n, uint32_t beat)
             float t = px_tan(PX_PI * 200.0f * fm_exp2f(dep * px_cos01(ph + 0.25f * (float)c)) * (1.0f / (float)FS));
             pa[c] = (t - 1.0f) / (t + 1.0f);            /* (the all-passes' coefficient a side) */
         }
+        fb = (float)clamp(pf_val(PF_PHASER, 2), 0, 90) * 0.0085f;   /* (FDBK: once a block, not a sample) */
     }
     for (j = PP_SWDN; j <= PP_SWUP; j++)                /* the SWEEPS: from open (down) / the bottom (up) to RANGE in LENGTH,
                                                          * then held */
@@ -758,19 +855,26 @@ static void punch_colour(int32_t *l, int32_t *r, uint32_t n, uint32_t beat)
                 punch.pg[PP_ISO] = px_ramp(punch.pg[PP_ISO], tg[PP_ISO]);
                 w = (float)punch.pg[PP_ISO] * (1.0f / 32767.0f);
                 for (c = 0; c < 2u; c++) {
-                    float (*s)[2] = pxs.iso[c], x0 = o[c], lpa, hpa, low, hi1, lpb, hpb, mid, high, b2;
+                    float (*s)[2] = pxs.iso[c], x0 = o[c], lpa, hpa, low = 0.0f, hi1, lpb, hpb, mid = 0.0f, high = 0.0f, b2;
                     lpa = fsvf(&ci1, s[0], x0, &bp);
                     hpa = FSVF_HP(&ci1, x0, lpa, bp);
-                    low = fsvf(&ci1, s[1], lpa, &bp);
-                    lp = fsvf(&ci1, s[2], hpa, &bp);
-                    hi1 = FSVF_HP(&ci1, hpa, lp, bp);
-                    lpb = fsvf(&ci2, s[3], hi1, &bp);
-                    hpb = FSVF_HP(&ci2, hi1, lpb, bp);
-                    mid = fsvf(&ci2, s[4], lpb, &bp);
-                    lp = fsvf(&ci2, s[5], hpb, &bp);
-                    high = FSVF_HP(&ci2, hpb, lp, bp);
-                    (void)fsvf(&ci2, s[6], low, &b2);
-                    low -= 2.0f * ci2.k * b2;           /* (the all-pass of X2: LOW in step with MID and HIGH) */
+                    if (iso_use & 1u) {                 /* (only the bands in use: iso_use) */
+                        low = fsvf(&ci1, s[1], lpa, &bp);
+                        (void)fsvf(&ci2, s[6], low, &b2);
+                        low -= 2.0f * ci2.k * b2;       /* (the all-pass of X2: LOW in step with MID and HIGH) */
+                    }
+                    if (iso_use & 6u) {
+                        lp = fsvf(&ci1, s[2], hpa, &bp);
+                        hi1 = FSVF_HP(&ci1, hpa, lp, bp);
+                        lpb = fsvf(&ci2, s[3], hi1, &bp);
+                        hpb = FSVF_HP(&ci2, hi1, lpb, bp);
+                        if (iso_use & 2u)
+                            mid = fsvf(&ci2, s[4], lpb, &bp);
+                        if (iso_use & 4u) {
+                            lp = fsvf(&ci2, s[5], hpb, &bp);
+                            high = FSVF_HP(&ci2, hpb, lp, bp);
+                        }
+                    }
                     o[c] = x0 + (pxs.ig[0] * low + pxs.ig[1] * mid + pxs.ig[2] * high - x0) * w;
                 }
             }
@@ -793,7 +897,6 @@ static void punch_colour(int32_t *l, int32_t *r, uint32_t n, uint32_t beat)
                 }
             }
             if (run & 1u << PP_PHASER) {
-                float fb = (float)clamp(pf_val(PF_PHASER, 2), 0, 90) * 0.0085f;
                 punch.pg[PP_PHASER] = px_ramp(punch.pg[PP_PHASER], tg[PP_PHASER]);
                 w = (float)punch.pg[PP_PHASER] * (1.0f / 32767.0f);
                 for (c = 0; c < 2u; c++) {

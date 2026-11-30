@@ -1,0 +1,329 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Every voice plays what it is told when they all play together (Ben, 29 Nov 2026: "if I mute all other voices, voice 1
+ * plays chords fine. With the other voices unmuted, it plays one note only ... When the drums are playing alone, they have
+ * snares. When I add the bassline, the snares drop"). The power-on sounds (voice 1 INIT JUNO chords, voice 2 the INIT ACID
+ * bass, voice 3 INIT JUNO, dry; the 606 kit), a 4-note chord a beat on voice 1, an 8th-note bass line on voice 2, a lead
+ * on voice 3 and a beat with snares, open hats and a clap, for 4 bars:
+ *   chords   every block a chord is held, all its notes sound (none taken by the voice budget)
+ *   bass     every bass step's note sounds on voice 2
+ *   drums    every trig starts a drum voice (as many starts as trigs), and each snare sounding just after its hit
+ *   budget   no voice given up (voice_kills 0)
+ * alone and together, with FOLLOW on voices 2 and 3 too. (On the FM-1 the overload guard, audio.c / voice.c shed_voice,
+ * can still thin a chord when a block takes too long: that is the processor's limit, not tested here.)
+ *   rest     the effect buses at rest (fx.c fx_buses: nothing sent, every line silent) give exactly the output of the
+ *            buses run in full, before, during and after a throw; they come to rest in a dry project, and again after an
+ *            ECHO and VERB throw (the tails die out to exact silence)
+ *   iso      ISO with one band works out only that band's filters (the others' cleared); a band pressed later fades in
+ *            from rest, no jump
+ *   guard    under overload (voice.c shed_voice) PERFORM's colour effects are eased out first, the heaviest first, over
+ *            ~23 ms (not cut), with no chord note, drum voice or drum cap touched while one is left; then the drums and
+ *            notes as before; ~1 s calm gives one back, the lightest first; a pad let go and pressed again is whole
+ * Exit status: the number of failed checks. */
+#include <stdint.h>
+#define main hostsim_main
+#include "hostsim.c"
+#undef main
+static int fails;
+static void check(int ok, const char *what)
+{
+    printf("voices together: %-96s %s\n", what, ok ? "ok" : "FAIL");
+    fails += !ok;
+}
+static const uint8_t CH[4][4] = {{60, 64, 67, 71}, {57, 60, 64, 67}, {62, 65, 69, 72}, {55, 59, 62, 65}};
+static void dry(track_t *t)
+{
+    uint32_t k;
+    for (k = 0; k < NXSLOT; k++)
+        xs_defaults(t->p, k, XT_OFF);
+    t->p[P_DIST] = t->p[P_CHOR] = t->p[P_DLY] = t->p[P_REV] = 0;
+}
+/* the power-on sounds (ui.c trk_def_sound) and the parts asked for: bit 0 chords, 1 bass, 2 lead, 3 drums */
+static void setup(uint32_t parts, int follow)
+{
+    uint32_t i, k;
+    host_tracks_init();
+    song.g[G_BPM] = 120;
+    for (i = 0; i < NTRK; i++)
+        trk[i].p[P_SLEN] = 16;
+    host_preset(&trk[0], ENGI_JUNO, JUNO_INIT);
+    host_preset(&trk[1], ENGI_ACID, ACID_INIT);
+    host_preset(&trk[2], ENGI_JUNO, JUNO_INIT);
+    for (i = 0; i < NPART; i++)
+        dry(&trk[i]);
+    trk[0].p[P_VOICE] = trk[2].p[P_VOICE] = V_POLY;
+    trk[1].p[P_VOICE] = V_MONO, trk[1].p[P_TRANS] = -12;
+    trk[1].p[P_FCUT] = 100, trk[1].p[P_FRES] = 0, trk[1].p[P_ED_FLT] = 0, trk[1].p[P_FDRV] = 0;
+    if (parts & 1u) {
+        for (i = 0; i < 16u; i += 4u) {
+            step_t *s = &trk[0].step[i];
+            s->time = ST_NOTE, s->n = 4, s->vel = 100;
+            for (k = 0; k < 4u; k++)
+                s->note[k] = CH[i / 4u][k];
+            trk[0].step[i + 1u].time = trk[0].step[i + 2u].time = ST_TIE;
+        }
+        trk[0].seq_active = 1;
+    }
+    if (parts & 2u) {
+        for (i = 0; i < 16u; i += 2u) {
+            step_t *s = &trk[1].step[i];
+            s->time = ST_NOTE, s->n = 1, s->vel = 100, s->note[0] = (uint8_t)(36u + (i % 8u ? 7u : 0u));
+        }
+        trk[1].seq_active = 1;
+    }
+    if (parts & 4u) {
+        for (i = 1; i < 16u; i += 4u) {
+            step_t *s = &trk[2].step[i];
+            s->time = ST_NOTE, s->n = 1, s->vel = 90, s->note[0] = (uint8_t)(72u + i % 5u);
+        }
+        trk[2].seq_active = 1;
+    }
+    if (parts & 8u) {
+        for (i = 0; i < 16u; i++) {
+            if (i % 4u == 0u)
+                dpat.vel[i][0] = 110;                   /* kick */
+            if (i == 4u || i == 12u)
+                dpat.vel[i][2] = 110;                   /* snare */
+            if (i % 2u == 0u)
+                dpat.vel[i][4] = 90;                    /* closed hat */
+            if (i % 8u == 6u)
+                dpat.vel[i][5] = 90;                    /* open hat */
+            if (i == 12u)
+                dpat.vel[i][3] = 100;                   /* clap */
+        }
+        TDRUM->seq_active = 1;
+    }
+    if (follow)
+        kx[1][KX_FOLLOW] = kx[2][KX_FOLLOW] = 1;
+}
+static uint32_t drum_trigs_per_bar(void)
+{
+    uint32_t i, l, n = 0;
+    for (i = 0; i < 16u; i++)
+        for (l = 0; l < DRUM_LANES; l++)
+            n += dpat.vel[i][l] != 0u;
+    return n;
+}
+static void play(uint32_t parts, int follow, const char *name)
+{
+    static int32_t o[2u * CTL];
+    char w[160];
+    uint32_t bars = 4u, nb = 4u * 60u * FS / 120u / CTL * bars, b, i;
+    uint32_t want = 0, got = 0, bass_want = 0, bass_got = 0, snare_want = 0, snare_got = 0, kills0, age0;
+    setup(parts, follow);
+    kills0 = voice_kills;
+    age0 = drums.age;
+    transport_req = 1;
+    for (b = 0; b < nb; b++) {
+        uint32_t step = (uint32_t)((uint64_t)b * CTL * 4u * 120u / (60u * FS)) % 16u, into;
+        mix_block(o, CTL);
+        into = (uint32_t)((uint64_t)b * CTL * 4u * 120u % (60u * FS));
+        if (trk[0].seq_n) {
+            uint32_t g = 0;
+            for (i = 0; i < NVOICE; i++)
+                g += trk[0].v[i].active && trk[0].v[i].gate && trk[0].v[i].stage != 4u;
+            want += trk[0].seq_n;
+            got += g < trk[0].seq_n ? g : trk[0].seq_n;
+        }
+        if ((parts & 2u) && step % 2u == 0u && into > 60u * FS / 4u && into < 60u * FS / 2u) {   /* (inside its step) */
+            bass_want++;
+            bass_got += trk[1].v[0].active && trk[1].v[0].gate && trk[1].v[0].stage != 4u;
+        }
+        if ((parts & 8u) && (step == 4u || step == 12u) && into >= 2u * CTL * 4u * 120u && into < 3u * CTL * 4u * 120u) {
+            snare_want++;
+            for (i = 0; i < NDRUM; i++)
+                if (drums.v[i].active && drums.v[i].note == 38u) {
+                    snare_got++;
+                    break;
+                }
+        }
+    }
+    transport_req = 2;
+    mix_block(o, CTL);
+    mix_block(o, CTL);
+    if (parts & 1u) {
+        snprintf(w, sizeof w, "%s: chord notes sounding %u of %u (block by block)", name, got, want);
+        check(want > 0u && got == want, w);
+    }
+    if (parts & 2u) {
+        snprintf(w, sizeof w, "%s: bass notes sounding %u of %u", name, bass_got, bass_want);
+        check(bass_want > 0u && bass_got == bass_want, w);
+    }
+    if (parts & 8u) {
+        uint32_t starts = drums.age - age0, trigs = drum_trigs_per_bar() * bars;
+        snprintf(w, sizeof w, "%s: drum voices started %u for %u trigs; snares sounding %u of %u", name, starts, trigs,
+                 snare_got, snare_want);
+        check(starts == trigs && snare_want > 0u && snare_got == snare_want, w);
+    }
+    snprintf(w, sizeof w, "%s: no voice given up (%u)", name, voice_kills - kills0);
+    check(voice_kills == kills0, w);
+}
+
+/* ---- rest: the same output with the buses forced to run in full every block (fx_quiet cleared) */
+static uint64_t rest_render_(int force, uint32_t *rest_blocks)
+{
+    static int32_t o[2u * CTL];
+    uint64_t h = 1469598103934665603ull;
+    uint32_t nb = 16u * FS / CTL, b, i, after = 0;
+    setup(15u, 0);
+    *rest_blocks = 0;
+    transport_req = 1;
+    for (b = 0; b < nb; b++) {
+        uint32_t t = b * CTL / FS;
+        perf.lat = t == 5u ? PFB(PF_VERB) | PFB(PF_ECHO) : 0u;   /* a throw at 5 s, after the buses came to rest */
+        if (force)
+            fx_quiet = 0;
+        mix_block(o, CTL);
+        *rest_blocks += fx_quiet >= FX_QUIET_N;
+        after += t >= 6u && fx_quiet >= FX_QUIET_N;
+        for (i = 0; i < 2u * CTL; i++)
+            h = (h ^ (uint32_t)o[i]) * 1099511628211ull;
+    }
+    transport_req = 2;
+    mix_block(o, CTL);
+    mix_block(o, CTL);
+    if (!force && !after)
+        *rest_blocks |= 0x80000000u;                    /* (never at rest after the throw) */
+    return h;
+}
+
+
+/* ---- iso: ISO MID alone, then LOW pressed too */
+static void t_iso(void)
+{
+    static int32_t o[2u * CTL];
+    uint32_t b, nb = 2u * FS / CTL, k, unused_zero = 1, peak0 = 0, peak1 = 0, used_live = 0;
+    setup(11u, 0);
+    memset(&pxs, 0, sizeof pxs);
+    transport_req = 1;
+    for (b = 0; b < nb; b++) {
+        perf.lat = PFB(PF_ISOM) | (b >= nb / 2u ? PFB(PF_ISOL) : 0u);
+        mix_block(o, CTL);
+        for (k = 0; k < 2u * CTL; k++) {
+            uint32_t a = (uint32_t)abs(o[k]);
+            if (b < nb / 2u)
+                peak0 = a > peak0 ? a : peak0;
+            else if (b < nb / 2u + 8u)
+                peak1 = a > peak1 ? a : peak1;
+        }
+        if (b > 8u && b < nb / 2u) {
+            for (k = 0; k < 2u; k++)
+                unused_zero &= pxs.iso[0][1][k] == 0.0f && pxs.iso[1][6][k] == 0.0f && pxs.iso[0][5][k] == 0.0f;
+            used_live |= pxs.iso[0][4][0] != 0.0f;
+        }
+    }
+    transport_req = 2;
+    mix_block(o, CTL);
+    mix_block(o, CTL);
+    perf.lat = 0;
+    check(unused_zero && used_live, "iso: ISO MID alone runs the middle band's filters only (LOW's and HIGH's left at rest)");
+    check(peak1 <= peak0 + peak0 / 2u, "iso: LOW pressed later fades in from rest, no jump");
+}
+
+/* ---- guard: shed_voice as audio.c asks it, with ISO, PHASER and VOWEL held over drums, bass and chords */
+static uint32_t chord_sounding(void)
+{
+    uint32_t i, g = 0;
+    for (i = 0; i < NVOICE; i++)
+        g += trk[0].v[i].active && trk[0].v[i].gate && trk[0].v[i].stage != 4u;
+    return g;
+}
+static void t_guard(void)
+{
+    static int32_t o[2u * CTL];
+    uint32_t b, kills0, cap0, ok_first = 1, ok_order = 1, ok_gradual = 1, ok_back = 1, ok_notes = 1, h;
+    int32_t pg_prev;
+    setup(11u, 0);
+    perf.lat = PFB(PF_ISOM) | PFB(PF_PHASER) | PFB(PF_VOWEL);
+    transport_req = 1;
+    for (b = 0; b < 200u; b++)
+        mix_block(o, CTL);
+    kills0 = voice_kills, cap0 = drum_cap;
+    shed_voice(0);                                      /* a light request: ISO first */
+    ok_order &= px_eased == (1u << PP_ISO);
+    pg_prev = punch.pg[PP_ISO];
+    for (b = 0; b < 40u; b++) {                         /* ~29 ms: it eases out, never in one step */
+        if (b < 30u)
+            shed_voice(0);                              /* (light requests meanwhile wait for it) */
+        mix_block(o, CTL);
+        ok_gradual &= pg_prev - punch.pg[PP_ISO] <= 32767 / 24;
+        pg_prev = punch.pg[PP_ISO];
+    }
+    ok_gradual &= punch.pg[PP_ISO] == 0 && px_eased == (1u << PP_ISO);
+    shed_voice(0);                                      /* the next: PHASER, then VOWEL */
+    ok_order &= px_eased == ((1u << PP_ISO) | (1u << PP_PHASER));
+    for (b = 0; b < 40u; b++)
+        mix_block(o, CTL);
+    shed_voice(1);                                      /* a hard one: VOWEL, at the fast rate */
+    ok_order &= px_eased == ((1u << PP_ISO) | (1u << PP_PHASER) | (1u << PP_VOWEL));
+    for (b = 0; b < 4u; b++)
+        mix_block(o, CTL);
+    ok_order &= punch.pg[PP_VOWEL] == 0;
+    ok_first &= voice_kills == kills0 && drum_cap == cap0 && chord_sounding() == trk[0].seq_n;
+    for (b = 0; b < 3u; b++)                            /* nothing left to ease: the notes stage, as before */
+        shed_voice(1), mix_block(o, CTL);
+    ok_notes &= voice_kills > kills0;
+    for (h = 0; h < PX_EASE_CALM - 1u; h++)             /* ~1 s calm: one back, the lightest (VOWEL) */
+        perf_calm_half(0);
+    ok_back &= px_eased == ((1u << PP_ISO) | (1u << PP_PHASER) | (1u << PP_VOWEL));
+    perf_calm_half(0);
+    ok_back &= px_eased == ((1u << PP_ISO) | (1u << PP_PHASER));
+    for (h = 0; h < PX_EASE_CALM; h++)                  /* another second: PHASER */
+        perf_calm_half(0);
+    ok_back &= px_eased == (1u << PP_ISO);
+    perf.lat = PFB(PF_PHASER) | PFB(PF_VOWEL);          /* ISO let go ... */
+    mix_block(o, CTL);
+    ok_back &= !((px_eased >> PP_ISO) & 1u) && px_eg[PP_ISO] == 0;   /* ... pressed again later: whole */
+    transport_req = 2;
+    mix_block(o, CTL);
+    mix_block(o, CTL);
+    perf.lat = 0;
+    mix_block(o, CTL);
+    check(ok_order, "guard: the colour effects eased first, heaviest first (ISO, PHASER, VOWEL); a hard request at the pad's rate");
+    check(ok_gradual, "guard: an effect eases out over ~23 ms (no step over 1/24), light requests wait for it");
+    check(ok_first, "guard: while an effect was left to ease, no chord note, drum voice or drum cap given up");
+    check(ok_notes, "guard: with nothing left to ease, the later stages as before");
+    check(ok_back, "guard: ~1 s calm gives one back, the lightest first; a pad let go comes back whole");
+}
+
+static uint64_t rest_render(int force, uint32_t *rest_blocks)   /* (in a child: from power-on's state, every line empty) */
+{
+    struct { uint64_t h; uint32_t r; } res = {0, 0};
+    int fd[2];
+    pid_t pid;
+    if (pipe(fd))
+        return 0;
+    pid = fork();
+    if (!pid) {
+        res.h = rest_render_(force, &res.r);
+        if (write(fd[1], &res, sizeof res) != (ssize_t)sizeof res)
+            _exit(1);
+        _exit(0);
+    }
+    if (read(fd[0], &res, sizeof res) != (ssize_t)sizeof res)
+        res.h = 0;
+    waitpid(pid, 0, 0);
+    close(fd[0]);
+    close(fd[1]);
+    *rest_blocks = res.r;
+    return res.h;
+}
+
+int main(void)
+{
+    uint32_t r0, r1;
+    uint64_t h0, h1;
+    h0 = rest_render(1, &r0);                           /* (first: from power-on's state) */
+    h1 = rest_render(0, &r1);
+    play(1u, 0, "chords alone");
+    play(9u, 0, "drums + chords");
+    play(10u, 0, "drums + bass");
+    play(11u, 0, "drums + bass + chords");
+    play(15u, 0, "drums + bass + chords + lead");
+    play(15u, 1, "all four, FOLLOW on voices 2 and 3");
+    check(r0 == 0u && r1 > 3u * FS / CTL && !(r1 >> 31), "rest: the buses come to rest in a dry project, and again after an ECHO and VERB throw");
+    check(h0 == h1, "rest: the output at rest, through a throw and after, the same as the buses run in full");
+    t_iso();
+    t_guard();
+    printf("voices together: %d failed\n", fails);
+    return fails;
+}

@@ -1,4 +1,4 @@
-kit-sends e788e258
-kit-sends-clamp b9b57d8e
-kit-sends-filter-insert b099a0f4
-kit-sends-slicer 32982cda
+kit-sends 50f95f5d
+kit-sends-clamp f91876ef
+kit-sends-filter-insert 25a831f6
+kit-sends-slicer 436d496b

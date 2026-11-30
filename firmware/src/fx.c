@@ -232,8 +232,74 @@ static uint32_t delay_samples(void)
 /* process the three buses for one block; sends in, wet out (stereo). The LFOs (chorus, reverb line)
  * are computed per block and ramped: no sine per sample */
 #define HALF0(v) ((v) >= 0 ? (v) >> 1 : -(-(v) >> 1))   /* v / 2 towards zero */
-static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t *rev_in, int32_t *wet_l,
-                     int32_t *wet_r, uint32_t n)
+/* (CPU, 29 Nov 2026) the buses at rest: samples in a row in which every line was written 0 and the filters' states were 0.
+ * Past FX_QUIET_N (longer than any line) every line holds only zeros, so a block whose sends are all 0 gives 0 out and
+ * leaves the lines as they are: it only moves the write positions on, exactly as the loop would (the same output, bit for
+ * bit). Saves the buses' whole cost while nothing is sent to them (a dry project, every voice and drum without sends) */
+#define FX_QUIET_N (DLY_LEN + CHO_LEN)
+static uint32_t fx_quiet;
+static int fx_silent(const int32_t *c, const int32_t *d, const int32_t *r, uint32_t n)   /* 1: nothing sent this block */
+{
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        if (c[i] | d[i] | r[i])
+            return 0;
+    return 1;
+}
+static __attribute__((noinline)) int ring_any(const int16_t *b, uint32_t len, uint32_t end, uint32_t n)   /* 1: one of the n written before end is not 0 */
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        end = end ? end - 1u : len - 1u;
+        if (b[end])
+            return 1;
+    }
+    return 0;
+}
+static __attribute__((noinline)) void fx_rest_move(uint32_t n)                    /* at rest: the write positions on, as the loop moves them */
+{
+    uint32_t k;
+    fx.cho_w += n;
+    fx.dly_w += n;
+    for (k = 0; k < 2u; k++)
+        for (fx.ap_i[k] = (uint16_t)(fx.ap_i[k] + n); fx.ap_i[k] >= REV_AP[k];)
+            fx.ap_i[k] = (uint16_t)(fx.ap_i[k] - REV_AP[k]);
+    for (k = 0; k < 4u; k++) {
+        uint32_t len = k ? REV_LINE[k] : REV_LINE[0] + REV_MOD + 2u;
+        for (fx.line_i[k] = (uint16_t)(fx.line_i[k] + n); fx.line_i[k] >= len;)
+            fx.line_i[k] = (uint16_t)(fx.line_i[k] - len);
+    }
+}
+static __attribute__((noinline)) void fx_rest_check(uint32_t n)                   /* after a block with nothing sent: was every value it wrote 0? */
+{
+    const uint32_t L0 = REV_LINE[0] + REV_MOD + 2u;
+    if ((fx.dly_lp | fx.line_lp[0] | fx.line_lp[1] | fx.line_lp[2] | fx.line_lp[3]) ||   /* (a tail still there: at once) */
+        ring_any(dly_buf, DLY_LEN, fx.dly_w & (DLY_LEN - 1u), n) || ring_any(cho_buf, CHO_LEN, fx.cho_w & (CHO_LEN - 1u), n) ||
+        ring_any(rev_line, L0, fx.line_i[0], n) || ring_any(rev_line + L0, REV_LINE[1], fx.line_i[1], n) ||
+        ring_any(rev_line + L0 + REV_LINE[1], REV_LINE[2], fx.line_i[2], n) ||
+        ring_any(rev_line + L0 + REV_LINE[1] + REV_LINE[2], REV_LINE[3], fx.line_i[3], n) ||
+        ring_any(rev_ap, REV_AP[0], fx.ap_i[0], n) || ring_any(rev_ap + REV_AP[0], REV_AP[1], fx.ap_i[1], n))
+        fx_quiet = 0;
+    else if (fx_quiet < FX_QUIET_N)
+        fx_quiet += n;
+}
+/* (29 Nov 2026, Ben's pick: "tails settle to exact silence") the loops' arithmetic rounds towards silence: a feedback gain
+ * rounds towards 0 (mulq15z), a low-pass in the loop takes at least a unit step towards its input (lp_step), the halvings go
+ * towards 0 (HALF0). Before, rounding down left a few units circling for ever (-1 .. -10 of 32767, about -70 dB and under):
+ * now a tail dies out to exact 0, and the buses come to rest (fx_rest_check) after an ECHO or VERB throw too. The sound
+ * differs from before by those few units only */
+static inline int32_t mulq15z(int32_t a, int32_t b)
+{
+    int32_t p = a * b;
+    return p >= 0 ? p >> 15 : -((-p) >> 15);
+}
+static inline int32_t lp_step(int32_t d, int32_t k)    /* d x k / 32768, at least one unit while d is not 0 */
+{
+    int32_t p = d * k;
+    return p >= 0 ? (p + 32767) >> 15 : -((-p + 32767) >> 15);
+}
+static inline void fx_buses_run(const int32_t *cho_in, const int32_t *dly_in, const int32_t *rev_in, int32_t *wet_l,
+                         int32_t *wet_r, uint32_t n)
 {
     uint32_t i, k, dl = delay_samples();
     int32_t fb = song.g[G_DFDBK] * 230, col = 2000 + song.g[G_DCOLOR] * 240;
@@ -270,9 +336,9 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         fx.cho_w++;
         /* delay with a low-passed feedback (in the middle) */
         x = dly_buf[(fx.dly_w - dl) & (DLY_LEN - 1u)];
-        fx.dly_lp += mulq15(x - fx.dly_lp, col);
+        fx.dly_lp += lp_step(x - fx.dly_lp, col);
         dly_buf[fx.dly_w & (DLY_LEN - 1u)] =
-            (int16_t)clamp((dly_in[i] >> 1) + mulq15(fx.dly_lp, fb), -32768, 32767);
+            (int16_t)clamp((dly_in[i] >> 1) + mulq15z(fx.dly_lp, fb), -32768, 32767);
         fx.dly_w++;
         x = mulq15(x << 1, dmix);
         yl += x;
@@ -282,9 +348,9 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         {
             int16_t *c = rev_ap;
             for (k = 0; k < 2u; k++) {
-                int32_t b = c[fx.ap_i[k]], v = a + (b >> 1);
+                int32_t b = c[fx.ap_i[k]], v = a + HALF0(b);
                 c[fx.ap_i[k]] = (int16_t)clamp(v, -32768, 32767);
-                a = b - (v >> 1);
+                a = b - HALF0(v);
                 if (++fx.ap_i[k] >= REV_AP[k])
                     fx.ap_i[k] = 0;
                 c += REV_AP[k];
@@ -302,14 +368,14 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
             o2 = c[B2 + fx.line_i[2]];
             o3 = c[B3 + fx.line_i[3]];
             s0 = o0 + o1, d0 = o0 - o1, s1 = o2 + o3, d1 = o2 - o3;   /* Hadamard / 2: each feeds all four */
-            fx.line_lp[0] += mulq15(((s0 + s1) >> 1) - fx.line_lp[0], lpk);
-            fx.line_lp[1] += mulq15(((d0 + d1) >> 1) - fx.line_lp[1], lpk);
-            fx.line_lp[2] += mulq15(((s0 - s1) >> 1) - fx.line_lp[2], lpk);
-            fx.line_lp[3] += mulq15(((d0 - d1) >> 1) - fx.line_lp[3], lpk);
-            c[fx.line_i[0]] = (int16_t)clamp(mulq15(fx.line_lp[0], g) + a, -32768, 32767);
-            c[B1 + fx.line_i[1]] = (int16_t)clamp(mulq15(fx.line_lp[1], g) - a, -32768, 32767);
-            c[B2 + fx.line_i[2]] = (int16_t)clamp(mulq15(fx.line_lp[2], g) + a, -32768, 32767);
-            c[B3 + fx.line_i[3]] = (int16_t)clamp(mulq15(fx.line_lp[3], g) - a, -32768, 32767);
+            fx.line_lp[0] += lp_step(HALF0(s0 + s1) - fx.line_lp[0], lpk);
+            fx.line_lp[1] += lp_step(HALF0(d0 + d1) - fx.line_lp[1], lpk);
+            fx.line_lp[2] += lp_step(HALF0(s0 - s1) - fx.line_lp[2], lpk);
+            fx.line_lp[3] += lp_step(HALF0(d0 - d1) - fx.line_lp[3], lpk);
+            c[fx.line_i[0]] = (int16_t)clamp(mulq15z(fx.line_lp[0], g) + a, -32768, 32767);
+            c[B1 + fx.line_i[1]] = (int16_t)clamp(mulq15z(fx.line_lp[1], g) - a, -32768, 32767);
+            c[B2 + fx.line_i[2]] = (int16_t)clamp(mulq15z(fx.line_lp[2], g) + a, -32768, 32767);
+            c[B3 + fx.line_i[3]] = (int16_t)clamp(mulq15z(fx.line_lp[3], g) - a, -32768, 32767);
             if (++fx.line_i[0] >= L0) fx.line_i[0] = 0;
             if (++fx.line_i[1] >= REV_LINE[1]) fx.line_i[1] = 0;
             if (++fx.line_i[2] >= REV_LINE[2]) fx.line_i[2] = 0;
@@ -318,6 +384,26 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         wet_l[i] = yl + o0 + o2;
         wet_r[i] = yr + o1 - o3;
     }
+}
+static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t *rev_in, int32_t *wet_l,
+                     int32_t *wet_r, uint32_t n)
+{
+    uint32_t i;
+    int silent = fx_silent(cho_in, dly_in, rev_in, n);
+    if (silent && fx_quiet >= FX_QUIET_N) {             /* (at rest, nothing sent: 0 out, the lines untouched; the LFOs
+                                                         * move on as fx_buses_run moves them) */
+        fx.cho_ph += LFO_INC[song.g[G_CRATE] & 127];
+        fx.rev_ph += LFO_INC[30];
+        fx_rest_move(n);
+        for (i = 0; i < n; i++)
+            wet_l[i] = wet_r[i] = 0;
+        return;
+    }
+    fx_buses_run(cho_in, dly_in, rev_in, wet_l, wet_r, n);
+    if (silent)
+        fx_rest_check(n);
+    else
+        fx_quiet = 0;
 }
 
 /* one block of the whole mix (shared with tests/hostsim.c): events -> each part

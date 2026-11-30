@@ -89,6 +89,8 @@ $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/fx5_test" 
 run "PHEBUS wave 5: FX slots (each type, bypass, no FX by default), every matrix source to every destination, the fixed cells, SPICE, projects" "$OUT/fx5_test"
 $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/spice_test" tests/spice_test.c $PLX -lm
 run "SPICE: 0 % exactly as written and back, the same each loop, more at every step, its layers, in scale and register, the kick, no stuck notes, projects old and new (WAV previews: give a folder)" "$OUT/spice_test"
+$CC -O1 -w -Ibuild/gen -Ifirmware/src -o "$OUT/voices_together_test" tests/voices_together_test.c $PLX -lm
+run "voices together: drums, bass, chords and lead each play every note (budget, drum voices, FOLLOW); the effect buses at rest give the same output" "$OUT/voices_together_test"
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/fx8_test" tests/fx8_test.c $PLX -lm
 $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/mx11_test" tests/mx11_test.c $PLX -lm
 run "PHEBUS wave 11: the matrix's layout 2 (19 columns), old matrices read and sounding as wave 10 (tests/mx11_ref.txt)" "$OUT/mx11_test" tests/mx11_ref.txt

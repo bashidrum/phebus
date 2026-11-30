@@ -137,7 +137,9 @@ static void voice_kill_n(voice_t *v, uint32_t blocks)   /* fade out over the nex
 }
 static void voice_kill(voice_t *v) { voice_kill_n(v, KILL_BLOCKS); }
 
-/* overload (after Felucca 1.0; audio.c asks for it when two halves in a row took > 85 % of their time):
+/* overload (after Felucca 1.0; audio.c asks for it when two halves in a row took > 85 % of their time). Its stages, each
+ * request taking the first that has something to give: PERFORM's colour effects eased out (punch.c perf_shed), PLAITS'
+ * MODAL modes, a drum tail (while 4 or more drums sound), a quiet releasing tail; from 95 % or a late half only, then:
  * fade one voice out over SHED_BLOCKS (~7 ms: no click), one more each half while it lasts. A
  * single late half (a USB burst, a flash write) sheds nothing. First the quietest releasing voice; else
  * the oldest held one that is not a part's lowest POLY note nor its MONO / LEGATO / UNISON lead, as the
@@ -145,10 +147,15 @@ static void voice_kill(voice_t *v) { voice_kill_n(v, KILL_BLOCKS); }
 static uint32_t shed_count;
 
 static int modal_shed(void);
+static int perf_shed(int hard);
 __attribute__((noinline)) static void shed_voice(int hard)   /* (3.1.3: out of the audio ISR's code; once a half at most) */
 {
     uint32_t p, i;
     voice_t *best = 0;
+    if (perf_shed(hard)) {                      /* (29 Nov 2026, Ben's pick) PERFORM's colour effects eased out first */
+        shed_count++;
+        return;
+    }
     if (modal_shed()) {                         /* (3.1.3) MODAL's highest modes first, */
         shed_count++;
         return;
