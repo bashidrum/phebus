@@ -711,8 +711,16 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
             layer_tap(l);                                 /* (Ben, 26 Nov 2026: let go before HOLD_MS, nothing touched: a
                                                            * tap, always, even if its layer had begun to show) */
         if (!d && down[l] && !used[l] && now - t0[l] >= HOLD_MS && ly_lock == LY_PLAY && !ui.menu &&
+            !ui.hold_kind && l == LY_ARP && !is_drum(TSEL)) {
+            nav_go(CT_KEY, nav_list(CT_KEY, 0) - 1u);     /* (Ben, 30 Nov 2026: "the long press for arp took you to the chord
+                                                           * page", picker "Last page"; a synth voice's ARP held HOLD_MS, nothing
+                                                           * used (no OCT-, OCT+, PRESETS, key or step), let go: KEY's last
+                                                           * page, PROG (3/3) on voice 1, FOLLOW (4/4) on 2 and 3. Used, it is
+                                                           * momentary as ever. The drums' ARP hold stays open as before) */
+            ui.force = 1;
+        } else if (!d && down[l] && !used[l] && now - t0[l] >= HOLD_MS && ly_lock == LY_PLAY && !ui.menu &&
             !ui.hold_kind) {
-            ly_lock = (uint8_t)l;                         /* held until its screen showed, nothing touched: it stays (Ben,
+            ly_lock = (uint8_t)l;                      /* held until its screen showed, nothing touched: it stays (Ben,
                                                            * 28 Nov 2026: the screen is the cue, so it is true then); any
                                                            * other button, or the same again, lets it go */
             ui.force = 1;

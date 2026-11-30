@@ -979,6 +979,7 @@ static void wavs(const char *dir)
     }
 }
 
+#ifndef W18_NO_MAIN                                     /* (tests/w20_test.c: these helpers, its own main) */
 int main(int argc, char **argv)
 {
     outdir = argc > 1 ? argv[1] : "build/host";
@@ -1008,3 +1009,4 @@ int main(int argc, char **argv)
     printf("w18: %s (%d failed)\n", fails ? "FAILED" : "PASS", fails);
     return fails;
 }
+#endif

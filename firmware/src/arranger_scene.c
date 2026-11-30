@@ -46,7 +46,7 @@ static void arrangement_apply(uint32_t scene)
         track_t *t = &trk[k];
         seq_release(t);
         trk_all_off(t);
-        t->nheld = t->arp_phys = t->arp_note = t->rh_n = t->rskip_n = 0;
+        t->nheld = t->arp_phys = t->arp_note = t->rh_n = t->rskip_n = t->seq_arp = 0;
         t->rskip_lanes = 0;
     }
     proj_apply(PSLOT(scene), 0);

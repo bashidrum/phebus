@@ -59,6 +59,9 @@ static void chord_look(uint32_t ti)
     if (t->p[P_AMODE] && t->nheld) {
         for (i = 0; i < t->nheld && i < 16u; i++, n++)
             pcs |= 1u << (t->held[i] % 12u), lo = t->held[i] < lo ? t->held[i] : lo;
+    } else if (t->p[P_AMODE] && t->seq_arp) {            /* (a sequenced chord the arp plays: the chord) */
+        for (i = 0; i < t->seq_n && i < 4u; i++, n++)
+            pcs |= 1u << (t->seq_notes[i] % 12u), lo = t->seq_notes[i] < lo ? t->seq_notes[i] : lo;
     } else {
         for (i = 0; i < NVOICE; i++)
             if (t->v[i].active && t->v[i].gate && !((pcs >> (t->v[i].note % 12u)) & 1u)) {

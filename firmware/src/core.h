@@ -324,6 +324,8 @@ typedef struct track {
     uint32_t arp_idx;
     uint8_t arp_note;            /* sounding arp note, 0 = none */
     uint8_t arp_new;             /* a chord just started: its first note now */
+    uint8_t arp_pause;           /* STOP quieted a latched (HOLD) arp: silent until PLAY or a new chord */
+    uint8_t seq_arp;             /* the step's notes (seq_notes) are the arp's to play, not sounding as they are */
     uint32_t arp_off;            /* units to its note-off */
     /* sequencer: synth parts step[] (the drum track's pattern: dpat, below; its step[], micro[], fill[] stay empty) */
     step_t step[NSTEP];

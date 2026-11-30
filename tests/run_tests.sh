@@ -125,6 +125,8 @@ $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w18_test" 
 run "the chord tools: SMOOTH voicing, BORROW, FOLLOW (each CLASH, BASS, the PEDAL rules, nothing stuck), KEYS PROG, the library in every key, B-SIDE, projects, the screens and the lists' headings" "$OUT/w18_test" "$OUT"
 $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w19_test" tests/w19_test.c $PLX -lm
 run "HOME's knobs: 1, 2, 3, DR then FX on ALGORITHM; CUTOFF, DECAY (heard: every voice, every drum sound), ENV LENGTH on the drums (heard, all 16), SLICER, SPICE; FX's LANE, FILTER and SPACE (heard), FOLLOW, FX tapped; colours; projects; SPICE on the chord's tones under FOLLOW" "$OUT/w19_test" "$OUT"
+$CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w20_test" tests/w20_test.c $PLX -lm
+run "30 Nov: the arp over KEYS PROG (no stray note 0, nothing stuck on ARP off or STOP), recorded chords arpeggiating over their steps, FOLLOW reading the chord" "$OUT/w20_test" "$OUT"
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -o "$OUT/ui_pages_test" tests/ui_pages_test.c $PLX -lm
 run "live UI: pages, layers (punch, steps, erase, roll, key, mix), holds, drums, REC, fuzz" "$OUT/ui_pages_test" "$OUT"
 # no divide by 0 (the FM-1 runs with the div0 trap off, hal/fm1_irq.h: a real one would give a wrong value

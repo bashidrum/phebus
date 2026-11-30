@@ -356,6 +356,15 @@ static uint32_t lt_hold;                           /* what is held: a control (0
 static uint32_t lt_nosound, lt_step;
 /* mode 0: the hold alone; 1: the hold, then c pressed and let go, then the hold let go; 2: the hold let go, then c (at the same
  * moment as 1). Returns the state's hash (at c's press and at the end); *lv: c's light while the hold is on (mode 1) */
+/* (30 Nov 2026) a synth voice's ARP let go untouched after HOLD_MS goes to KEY's third page: the trial compares with c alone, so
+ * the page it left comes back, as the kept-open layers' lock is dropped */
+static uint8_t lt_pg0, lt_sp0, lt_st0, lt_sh0, lt_sv0;
+static void lt_pg_save(void) { lt_pg0 = ui.page; lt_sp0 = syn_pg; lt_st0 = syn_tab; lt_sh0 = syn_half[0]; lt_sv0 = stl_view; }
+static void lt_pg_back(void)
+{
+    if (lt_hold == B_ARP && (ui.page != lt_pg0 || stl_view != lt_sv0))
+        stl_view = lt_sv0, ui.page = lt_pg0, syn_pg = lt_sp0, syn_tab = lt_st0, syn_half[0] = lt_sh0, ui.force = 1, frame();
+}
 static uint32_t lt_trial(uint32_t c, uint32_t mode, uint32_t *lv, uint32_t *ctx)
 {
     int fd[2];
@@ -370,11 +379,12 @@ static uint32_t lt_trial(uint32_t c, uint32_t mode, uint32_t *lv, uint32_t *ctx)
         close(fd[0]);
         frame_blocks = 3u;
         lt_setup();
+        lt_pg_save();
         ctl_down(lt_hold);
         frames(F_SHOW);                             /* (a hold, past HOLD_MS: let go, no tap) */
         r[1] = led_lv[c], r[2] = led_ctx;
         if (mode == 2u)
-            ctl_up(lt_hold);
+            ctl_up(lt_hold), lt_pg_back();
         else
             frame();
         if (mode == 2u && ly_lock != LY_PLAY)
@@ -400,7 +410,7 @@ static uint32_t lt_trial(uint32_t c, uint32_t mode, uint32_t *lv, uint32_t *ctx)
         if (getenv("LT_DEBUG"))
             printf("    after parts %08x %08x %08x %08x\n", st_part[0], st_part[1], st_part[2], st_part[5]), fflush(stdout);
         if (mode != 2u)
-            ctl_up(lt_hold);
+            ctl_up(lt_hold), lt_pg_back();
         else
             frame();
         if (ly_lock != LY_PLAY)
@@ -1321,9 +1331,9 @@ int main(int argc, char **argv)
     tap(B_FX); frames(2);
     check(ly_lock == LY_PLAY && ui.layer == LY_PLAY && cur_fam() != FAM_MFX, "locked, FX tapped: unlocked, no FX page");
     {   /* (wave 8) the same keep-open on EVERY layer: EDIT, ARP, SEQ, SEL, GLO, SAVE */
-        static const uint8_t LB[5] = {B_EDIT, B_ARP, B_SEQ, B_GLO, B_SAVE}, LL[5] = {LY_EDIT, LY_ARP, LY_SEQ, LY_GLO, LY_SAVE};
+        static const uint8_t LB[4] = {B_EDIT, B_SEQ, B_GLO, B_SAVE}, LL[4] = {LY_EDIT, LY_SEQ, LY_GLO, LY_SAVE};
         uint32_t q, ok = 1;
-        for (q = 0; q < 5u; q++) {
+        for (q = 0; q < 4u; q++) {
             go_home(); frame();
             press(LB[q]); frames(F_SHOW); release(LB[q]); frames(3);
             ok &= ly_lock == LL[q] && ui.layer == LL[q];
@@ -1334,10 +1344,33 @@ int main(int argc, char **argv)
             tap(LB[q]); frames(2);
             ok &= ly_lock == LY_PLAY && ui.layer == LY_PLAY;
         }
-        check(ok, "every layer (EDIT ARP SEQ GLO SAVE): held 0.4 s (and 0.5 s) untouched stays open, the button again lets it go");
+        check(ok, "every layer (EDIT SEQ GLO SAVE; ARP on a synth voice goes to KEY, below): held 0.4 s (and 0.5 s) untouched stays open, the button again lets it go");
         go_home(); frame();
         press(B_SCL); frames(50); check(ui.layer == LY_PLAY && ly_lock == LY_PLAY, "SEL held (wave 9, Ben: \"Leave it unused\"): no layer");
         release(B_SCL); frames(3); check(ly_lock == LY_PLAY && ui.layer == LY_PLAY, "SEL held and let go: nothing stays open");
+    }
+    {   /* (30 Nov 2026, Ben: "the long press for arp took you to the chord page") a synth voice's ARP held 0.4 s untouched and let
+         * go: KEY's third page (PROG); used while held (OCT-, OCT+): momentary, no move; tapped: as ever */
+        uint32_t v, ok = 1;
+        for (v = 0; v < 3u; v++) {
+            uint32_t k, n;
+            song.sel = v; go_home(); frame();
+            press(B_ARP); frames(F_SHOW);
+            ok &= ui.layer == LY_ARP;                                   /* (the hold screen shows while held) */
+            release(B_ARP); frames(3);
+            ok &= ly_lock == LY_PLAY && ui.layer == LY_PLAY && cur_cat() == CT_KEY && !strcmp(cur_page()->title, v ? "FOLLOW" : "PROG");
+            ok &= nav_cat(&k, &n) == CT_KEY && k == (v ? 3u : 2u) && n == (v ? 4u : 3u);
+            go_home(); frame();
+            press(B_ARP); frames(F_SHOW); tap(B_OCTDN); release(B_ARP); frames(3);
+            ok &= ly_lock == LY_PLAY && ui.layer == LY_PLAY && cur_cat() == CT_HOME;   /* (used: momentary, nothing moves) */
+            go_home(); frame();
+            press(B_ARP); frames(3); release(B_ARP); frames(3);
+            ok &= cur_cat() == CT_ARP;                                  /* (a tap: the arpeggiator, unchanged) */
+        }
+        check(ok, "ARP held 0.4 s untouched on voices 1, 2, 3, let go: KEY's last page (PROG 3/3 on voice 1, FOLLOW 4/4 on 2 and 3); + OCT-: no move; tapped: ARP");
+        song.sel = 0; go_home(); frame();
+        press(B_ARP); frames(F_SHOW); fm1_in.notes = 1u << 4; frame(); fm1_in.notes = 0; frame(); release(B_ARP); frames(3);
+        check(ly_lock == LY_PLAY && cur_cat() == CT_HOME, "ARP held 0.4 s + a key: momentary, no move");
     }
     go_home(); frame();
     press(B_SEQ); frames(F_SHOW); release(B_SEQ); frames(3);
@@ -6274,11 +6307,18 @@ int main(int argc, char **argv)
                     okh = 0;
                     printf("  %s: its hold screen first at %u ms\n", B_NAME[TB[b]], (unsigned)(first - 1u));
                 }
-                if (ly_lock != TL[b] || !T_SEEN(TL[b]) || T_SIG() != s0) {
+                if (TB[b] == B_ARP) {                    /* (30 Nov 2026: ARP goes to KEY's PROG, nothing kept open) */
+                    if (ly_lock != LY_PLAY || ui.layer != LY_PLAY || cur_cat() != CT_KEY) {
+                        okl = 0;
+                        printf("  ARP held 450 ms, let go: not on KEY\n");
+                    }
+                    go_home(); frames(3);
+                    s0 = T_SIG();
+                } else if (ly_lock != TL[b] || !T_SEEN(TL[b]) || T_SIG() != s0) {
                     okl = 0;
                     printf("  %s held 450 ms, let go: kept %u, moved %u\n", B_NAME[TB[b]], ly_lock == TL[b], T_SIG() != s0);
                 }
-                tap(TB[b]); frames(3);
+                if (TB[b] != B_ARP) tap(TB[b]); frames(3);
                 if (ly_lock != LY_PLAY || ui.layer != LY_PLAY || map_vis || T_SIG() != s0) {
                     okl = 0;
                     printf("  %s kept open, tapped again: lock %u, moved %u\n", B_NAME[TB[b]], ly_lock != LY_PLAY, T_SIG() != s0);
@@ -6287,11 +6327,11 @@ int main(int argc, char **argv)
             {   /* 1000 ms untouched: kept open too */
                 su_filt(); frames(20);
                 T_HOLD(TB[b], 1000u); frames(3);
-                if (ly_lock != TL[b]) {
+                if (TB[b] == B_ARP ? (ly_lock != LY_PLAY || cur_cat() != CT_KEY) : ly_lock != TL[b]) {
                     okl = 0;
                     printf("  %s held 1000 ms: not kept open\n", B_NAME[TB[b]]);
                 }
-                tap(TB[b]); frames(3);
+                if (TB[b] != B_ARP) tap(TB[b]); frames(3);
                 okl &= ly_lock == LY_PLAY;
             }
             {   /* a knob at 100 ms: the hold screen at once, no tap; let go: it goes */

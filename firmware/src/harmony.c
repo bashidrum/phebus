@@ -293,6 +293,9 @@ static void hc_resolve(void)
     if (t->p[P_AMODE] && t->nheld) {
         for (i = 0; i < t->nheld && i < 16u; i++)
             nt[n++] = t->held[i];
+    } else if (t->p[P_AMODE] && t->seq_arp) {           /* (30 Nov 2026) a sequenced chord the arp plays: the chord, not its note */
+        for (i = 0; i < t->seq_n && i < 4u; i++)
+            nt[n++] = t->seq_notes[i];
     } else {
         for (i = 0; i < NVOICE; i++)
             if (t->v[i].active && t->v[i].gate)
