@@ -1,0 +1,477 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PHEBUS cheat sheet</title>
+<meta name="description" content="Where everything lives on PHEBUS, Ben's FM-1 firmware, and how to reach it.">
+<style>
+/* DotGothic16 (SIL OFL 1.1, fonts/OFL.txt), cut to printable ASCII: the boxed pixel labels */
+@font-face { font-family: "DotGothic16"; src: url("fonts/DotGothic16-subset.woff") format("woff"); font-display: swap; }
+
+/* Layout: the landing page's grammar (boxed pixel labels, voice colours with meaning, the FM-1's black body),
+   sections as cards in a responsive grid; colour means voice: a voice's pages in its voice colour, shared pages neutral. */
+:root {
+  --bg: #0c0c11;
+  --panel: #14141b;
+  --inset: #1b1b24;
+  --line: #2a2a36;
+  --fg: #ecebf3;
+  --dim: #a09eb3;
+  --t1: #8c76f0;   /* voice 1 (robot) */
+  --t2: #28a0f5;   /* voice 2 (alien) */
+  --t3: #ff806c;   /* voice 3 (snake): coral (Ben's colour code) */
+  --t4: #14c4aa;   /* drums (crocodile): teal */
+  --all: #c4c4cc;  /* what every voice shares: neutral */
+  --lav: #8d82ec;  /* accents */
+  --scr: #000;     /* the FM-1 screen in the small diagrams */
+  --beat: .4839s;  /* one beat at 124 BPM */
+  --f-body: "Chivo", "Helvetica Neue", Arial, sans-serif;
+  --f-mono: "Chivo Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --f-pixel: "DotGothic16", "Chivo Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 15px; line-height: 1.5; padding: 24px 16px 48px; overflow-x: hidden; }
+a { color: var(--lav); }
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 22px; }
+
+header { display: grid; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 18px; padding-right: 96px; }
+.toprow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.tag { display: inline-block; font-family: var(--f-pixel); font-size: .9rem; letter-spacing: .06em; line-height: 1; padding: .3em .45em .25em; border: 2px solid currentColor; text-transform: uppercase; }
+h1 { font-weight: 900; font-size: clamp(30px, 5vw, 46px); letter-spacing: -.01em; line-height: 1.05; margin: 0; text-wrap: balance; }
+h1 span { color: var(--lav); }
+header p { margin: 0; color: var(--dim); max-width: 72ch; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-family: var(--f-pixel); font-size: .78rem; letter-spacing: .05em; line-height: 1; padding: .35em .5em .3em; border: 2px solid currentColor; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-family: var(--f-mono); font-size: 12px; color: var(--dim); }
+.legend b { font-weight: 500; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; grid-auto-flow: row dense; }
+section { background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 10px; padding: 16px 18px; display: grid; gap: 10px; min-width: 0; }
+section.s1 { border-top-color: var(--t1); } section.s2 { border-top-color: var(--t2); } section.s3 { border-top-color: var(--t3); }
+section.s4 { border-top-color: var(--t4); } section.sl { border-top-color: var(--lav); }
+h2 { font-weight: 800; font-size: 19px; letter-spacing: .03em; text-transform: uppercase; margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+h2 small { font-weight: 400; font-size: 13px; color: var(--dim); text-transform: none; letter-spacing: 0; }
+h3 { font-family: var(--f-pixel); font-weight: 400; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--lav); margin: 6px 0 0; }
+ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+li { padding-left: 2px; }
+b, strong { font-weight: 600; }
+.how { font-family: var(--f-mono); font-size: 12.5px; color: var(--fg); background: var(--inset); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+.btn { font-family: var(--f-mono); font-size: 12px; font-weight: 500; border: 1px solid #4a4858; border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.knobs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.knobs div { border-top: 2px solid currentColor; padding-top: 3px; font-weight: 800; font-size: 13.5px; letter-spacing: .03em; overflow-wrap: anywhere; }
+.knobs div span { display: block; font-weight: 400; font-size: 12px; color: var(--dim); letter-spacing: 0; }
+.c1 { color: var(--t1); } .c2 { color: var(--t2); } .c3 { color: var(--t3); } .c4 { color: var(--t4); } .cl { color: var(--lav); } .ca { color: var(--all); }
+.pg { font-family: var(--f-pixel); font-size: 12px; letter-spacing: .06em; color: var(--dim); margin-bottom: -4px; }
+.note { font-size: 13px; color: var(--dim); margin: 0; }
+p { margin: 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+table.mini { font-size: 10.5px; margin: 4px 0; } table.mini td { padding: 1px 2px; text-align: center; }
+td { border-top: 1px solid var(--line); padding: 5px 6px 5px 0; vertical-align: top; }
+td:first-child { font-family: var(--f-mono); font-size: 12px; white-space: nowrap; color: var(--fg); width: 1%; padding-right: 12px; }
+.wide { grid-column: 1 / -1; }
+.roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.roles div { border-left: 3px solid currentColor; padding-left: 9px; }
+.roles b { display: block; font-family: var(--f-pixel); font-weight: 400; letter-spacing: .06em; font-size: 13px; }
+.roles span { display: block; color: var(--fg); font-size: 13px; }
+.prog { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; font-size: 13px; }
+.prog div b { font-family: var(--f-mono); font-weight: 500; color: var(--lav); margin-right: 6px; }
+.pages { font-family: var(--f-mono); font-size: 11.5px; color: var(--dim); display: flex; flex-wrap: wrap; gap: 4px; }
+.pages span { border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; }
+.pages span.on { color: var(--fg); border-color: var(--lav); }
+
+/* the small diagrams: an FM-1 screen strip */
+.dia { display: block; width: 100%; height: auto; background: var(--scr); border: 1px solid var(--line); border-radius: 6px; }
+.dia .grid-l { stroke: #23232c; stroke-width: 1; }
+.dia .off { fill: #2a2a36; }
+.dia .on1 { fill: var(--t1); } .dia .on2 { fill: var(--t2); } .dia .on3 { fill: var(--t3); } .dia .on4 { fill: var(--t4); } .dia .onl { fill: var(--lav); }
+.dia .ph { fill: #fff; opacity: .16; }
+.dia text { font-family: var(--f-pixel); fill: var(--dim); font-size: 11px; letter-spacing: .06em; }
+.dia text.big { fill: var(--fg); font-size: 18px; }
+.dia .wave { fill: none; stroke: var(--t3); stroke-width: 2; }
+.dia .ghost { fill: none; stroke: var(--t2); stroke-dasharray: 3 2; opacity: .7; }
+
+footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: space-between; }
+
+@media (max-width: 520px) {
+  header { padding-right: 0; padding-top: 34px; }
+  .roles { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) { .knobs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- motion: all of it off under prefers-reduced-motion, where every diagram shows a finished frame ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  /* cards rise in as they scroll into view (JS adds .rv only when it can watch them) */
+  .rv section { opacity: 0; transform: translateY(14px); transition: opacity .5s ease, transform .5s ease; }
+  .rv section.in { opacity: 1; transform: none; }
+  /* the four voice chips light one after another, a beat each, at 124 BPM */
+  .chip { animation: pulse calc(var(--beat) * 4) steps(1, end) infinite; opacity: .4; }
+  .chip:nth-child(2) { animation-delay: var(--beat); } .chip:nth-child(3) { animation-delay: calc(var(--beat) * 2); } .chip:nth-child(4) { animation-delay: calc(var(--beat) * 3); }
+  @keyframes pulse { 0% { opacity: 1; box-shadow: 0 0 10px -2px currentColor; } 25%, 100% { opacity: .4; box-shadow: none; } }
+  /* a playhead walks the 16 steps (one bar = 4 beats); the 2-bar ones take 8 */
+  .dia .ph { animation: walk calc(var(--beat) * 4) steps(16, end) infinite; }
+  .dia .ph2 { animation: walk2 calc(var(--beat) * 8) linear infinite; }
+  @keyframes walk { from { transform: translateX(0); } to { transform: translateX(var(--run, 304px)); } }
+  @keyframes walk2 { from { transform: translateX(0); } to { transform: translateX(var(--run, 304px)); } }
+  /* GEN: one note of the loop moves now and then (DRIFT), the shape stays */
+  .dia .drift { animation: drift calc(var(--beat) * 16) steps(1, end) infinite; }
+  @keyframes drift { 0% { transform: translateY(0); } 50% { transform: translateY(-24px); } }
+  .dia .ghost { animation: ghost calc(var(--beat) * 16) steps(1, end) infinite; }
+  @keyframes ghost { 0% { transform: translateY(0); } 50% { transform: translateY(24px); } }
+  /* HARMONY: the lit chord follows the playhead, i then bVII */
+  .dia .ch-a { animation: chA calc(var(--beat) * 8) steps(1, end) infinite; }
+  .dia .ch-b { animation: chA calc(var(--beat) * 8) steps(1, end) infinite; animation-delay: calc(var(--beat) * -4); }
+  @keyframes chA { 0% { opacity: 1; } 50%, 100% { opacity: .3; } }
+  /* LFO: the wave runs, the dot rides its current value */
+  .dia .lfo { animation: lfo 2.4s linear infinite; }
+  @keyframes lfo { to { transform: translateX(-120px); } }
+  .dia .dot { animation: dot 1.2s ease-in-out infinite alternate; }
+  @keyframes dot { from { transform: translateY(0); } to { transform: translateY(36px); } }
+}
+
+/* ---------- print: white paper, every card shown, nothing moving ---------- */
+@media print {
+  :root { --bg: #fff; --panel: #fff; --inset: #f3f3f6; --line: #c9c9d2; --fg: #000; --dim: #444; --t3: #c4503c; --t2: #1a72b0; --t1: #5b45c4; --t4: #0e8a78; --all: #555; --lav: #5a4fc4; --scr: #fff; }
+  @page { margin: 12mm; }
+  html, body { background: #fff !important; color: #000; }
+  body { padding: 0; font-size: 11.5px; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .rv section, section { opacity: 1 !important; transform: none !important; }
+  header { padding-right: 0; padding-top: 0; }
+  .grid { display: block; columns: 2; column-gap: 14px; }
+  section { break-inside: avoid; margin-bottom: 12px; border-radius: 4px; padding: 10px 12px; }
+  .chip { opacity: 1 !important; box-shadow: none !important; }
+  .dia .grid-l { stroke: #ddd; } .dia .off { fill: #ddd; } .dia .ph { opacity: .1; fill: #000; } .dia text.big { fill: #000; }
+  .dia .ch-a, .dia .ch-b { opacity: 1 !important; }
+  a { color: #000; }
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+<header>
+  <div class="toprow">
+    <span class="tag cl">PHEBUS</span>
+    <span class="chips" aria-label="The four voices and their colours"><span class="chip c1">1 ROBOT</span><span class="chip c2">2 ALIEN</span><span class="chip c3">3 SNAKE</span><span class="chip c4">DRUMS CROCODILE</span></span>
+  </div>
+  <h1>PHEBUS <span>cheat sheet</span></h1>
+  <p>Ben's FM-1 firmware: MiniFreak-style synth voices, Rytm-style drums, MPC-style performance pads. One idea per control: EDIT the sound, ENV the envelopes, LFO the modulation, FX the effects, SEQ the rhythm and the patterns, ARP the notes, GLO everything global, SAVE keeps and confirms, REC only records, OCT- / OCT+ minus and plus. Four ways to move, in order: a labelled button opens its first category (again: the next category); SEL is PAGE, the next page inside it; SELECT is knob 5, the TYPE (on the drum screen: the sound); holds are shortcuts or performance layers. Hold a button and turn PRESETS: that button's broad parameter (MASTER is only the volume). Unreleased: not yet run on a real FM-1. Back up first. The slower UC25HQ80 flash chip of newer FM-1s is handled (see Power-on and recovery).</p>
+  <div class="legend"><span>Colour = the voice it acts on:</span><b class="c1">1 purple</b><b class="c2">2 blue</b><b class="c3">3 coral</b><b class="c4">drums teal</b><span>shared (GLO, SAVE, MIX, PERFORM): a grey band, white / grey (HOME's band black). Yellow M = mute, ice-blue S = solo, red = record / erase only</span></div>
+</header>
+
+<div class="grid">
+
+<section class="sl wide">
+  <h2>The button map <small>idea · tap · SEL · hold · -/+ held · PRESETS held · SELECT</small></h2>
+  <table>
+    <tr><td>EDIT</td><td><b>sound</b> · OSC · FILT (drums: SRC · FLTR | KIT FLT, the kit's filter) · SEL: OSC 1-4, FILT 1-2 · hold: OCT- clears the voice's steps, OCT- again resets its sound too (at once; SAVE + OCT- undoes it) · PRESETS: LEVEL · SELECT: OSC Type, FILT TYPE</td></tr>
+    <tr><td>ENV</td><td><b>envelopes</b> · AMP · FILT envelope (drums: AMP, one page) · PRESETS: ENV LENGTH (every amp stage; drums: the sound's decay)</td></tr>
+    <tr><td>LFO</td><td><b>modulation</b> · LFO 1 (SEL: sync page) · LFO 2 · MATRIX (drums: LFO) · hold on a synth sound page: MAP (turn a knob) · PRESETS: MOD DEPTH · SELECT: the WAVE</td></tr>
+    <tr><td>FX</td><td><b>effects</b> · INS (SEL: FX 1 2 3) · SENDS · SLICER | MIX · STUT, the STUTTER lane (white). Drums, the same order: INS (the kit's) · SENDS (the selected sound's: DELAY REVERB KIT FX) · SLICER (the kit's) | MIX · STUT · hold (only): PERFORM, OCT+ latch, OCT- latches off · PRESETS: FX MIX · SELECT: insert TYPE, SLICER mode; on STUT the pad</td></tr>
+    <tr><td>SEQ</td><td><b>rhythm</b> · the steps on TRIG (SEL: TRIG 2/2) · PATTERN (GATE DIV SWING STEPS; SEL: SHIFT, K4 FILL AUTO / STEPS) · A-D (the patterns, four tiles) · hold: white keys ROLL (drums RETRIG), F#3-C#4 play A-D, D#4 fill bar, PLAY fill (OCT+ latches), K1 RATE K2 SHIFT K3 GATE (synth) K4 STEPS (whole bars, nothing deleted), OCT- clear the voice's steps (at once), OCT+ double · PRESETS: SWING</td></tr>
+    <tr><td>ARP</td><td><b>notes</b> · ARP: MODE (UP DN UPDN RND, ORD as pressed) RATE RANGE (+0 to +3 octaves) GATE (SEL: ARP 2); a recorded arp writes one note a step; ARP on also arpeggiates sequenced chords (keys held win) · KEY: ROOT SCALE QUANT CHORD (SEL: KEY 2, PROG, FOLLOW). Drums: CHROMATIC (again: off) · hold: OCT- / OCT+ the pattern a semitone · PRESETS: TRANSP · held 0.4 s and let go untouched (synth voices): KEY's last page (PROG on voice 1, FOLLOW on 2 and 3)</td></tr>
+    <tr><td>SEL</td><td>PAGE: the next page of the category shown (round). Held: nothing. Its light: pulses slowly when there is a page to turn to (the header band's dots), dark when it would do nothing</td></tr>
+    <tr><td>GLO</td><td><b>global</b> · GLOBAL (K1 BPM) · SYSTEM (SYNC, USB, CPU) · MIDI (SEL: MIDI 2 with OUT / IN, MIDI 3 with LEARN and CLEAR) · DEVICE (SCREEN, LIGHTS, AUDIO, TOOLS) · hold: the mixer · PRESETS: TEMPO</td></tr>
+    <tr><td>SAVE</td><td><b>keep, confirm</b> · PROJECT (this project and the spare: COPY, SWITCH, NEW) · PRESETS · USER · KITS (your drum kits) · PATTERNS (store A-D) · TOOLS (drums: PROJECT, KITS, PATTERNS, TOOLS) · hold: keys 1-4 store A-D, OCT- undo, OCT+ redo; a question showing: the ring</td></tr>
+    <tr><td>HOME</td><td>HOME · the screensaver (SEL: the next one; from a page or PERFORM kept open, HOME HOME: drawn over it, the keys and pads still live, HOME takes it away) · hold: nothing</td></tr>
+    <tr><td>screensaver</td><td>By itself after 30 s with no knob, OCT or button (keys, MIDI and playing don't count; GLO &gt; DEVICE &gt; SCREEN &gt; SAVER: 30S or OFF). Fades up over the page; the keys stay live (on steps they play notes). Any knob, OCT or button wakes it and does nothing else; PLAY and REC work as always</td></tr>
+    <tr><td>REC</td><td><b>record</b> only: tap to record or arm (a synth's steps, stopped: STEP REC). Held: nothing more</td></tr>
+    <tr><td>OCT- / OCT+</td><td><b>minus, plus</b> of the screen (a big - and + in the header band where they do something). Twice quickly: the octave. With something held: minus removes it</td></tr>
+    <tr><td>SELECT</td><td>Knob 5: the TYPE of a synth page, shown large as you turn it (nothing shows: it does nothing). Drum screen: the sound (1 of 16); on the kit's INS and SLICER pages the type, on KIT FLT nothing</td></tr>
+    <tr><td>a lock</td><td>Hold the step, press the page's button (and SEL): its knobs come under the steps (the band names the page); turn. Let go: the steps again</td></tr>
+  </table>
+</section>
+
+<section class="sl">
+  <h2>Getting around</h2>
+  <table>
+    <tr><td>ALGORITHM</td><td>Voice: 1, 2, 3, DRUM, on every screen; on HOME then FX (the whole mix's knobs; tap FX there: the FX step sequencer)</td></tr>
+    <tr><td>PRESETS</td><td>The selected voice's sounds, on every screen of the voice (SAVE + OCT- undoes a turn). Drums: on the drum screen the selected slot's SOUND; elsewhere the whole KIT (at once; over a kit you changed SAVE + OCT- brings it back). A button held: its pair (FX MIX, SWING, TRANSP, LEVEL, ENV LENGTH, MOD DEPTH, TEMPO), shown large as you turn it, from where it is: nothing jumps</td></tr>
+    <tr><td>OCT- / OCT+</td><td>Tap: the screen's minus / plus (steps page, pattern, step, sound, preset, or the knob last touched one fine step). Twice within 0.3 s: octave -3 to +3 (both: 0). Where a tap loads (SAVE &gt; PRESETS on a synth voice, SEQ &gt; A-D while stopped) a single tap waits 0.3 s. The band's big - and + show where a press does something; the next press: EDIT held CLEAR, then RESET; a step held LOCK, LOCKS, STEP</td></tr>
+    <tr><td>the screen</td><td>Header band: the page's name black on the colour it acts on (grey: the whole mix), its page dots, a big - and + where OCT does something. Play strip: the bar's position. Stage: the background (an 8-bit DESERT, BEACH or EYES, another each power-on), or a picture where one says something; a knob turned or a step held shows big for 1.2 s, then dissolves. Knob cues: name, value, bar under each knob. Nothing you need is smaller than 32 px</td></tr>
+    <tr><td>SAVE + OCT-</td><td>Undo (one step: the last thing done; it says VOICE 1 BACK, KIT BACK). SAVE + OCT+: redo. What undo takes back never asks: it happens at once and the bar says how, e.g. VOICE 1 CLEARED. UNDO: SAVE -</td></tr>
+    <tr><td>keep open</td><td>One hold time, 0.4 s: hold any layer button until its screen shows, untouched, let go: it stays (LOCK). Touched anything while holding: it goes on release. The same button or any other lets go</td></tr>
+    <tr><td>big words</td><td>What changes or erases your work shows large in the stage for 1.2 s, band and knobs kept (VOICE 1 / CLEARED, in its colour; red: gone for good), the way back under it (SAVE + OCT- UNDO). Any button, key, knob or pad takes it away and still does its job. Hints: a white bar across the stage</td></tr>
+    <tr><td>big list</td><td>A knob that steps through names (PRESETS, SELECT's types, the drum sound, the lane's pad, SAVE &gt; USER, GLO's named settings) shows from its first click: the band names the list and the place (PRESET 12), the chosen name large on a bar of its colour, one above and one below, its group large under it (JUNO, PLAITS, SNARE, MY KITS, MOD, MELANCHOLY). It stays 1.5 s after the last click; another knob, a button, a key or a pad takes it away and does its job</td></tr>
+    <tr><td>confirm</td><td>Only what undo cannot bring back asks (flash: NEW, COPY, SWITCH, storing a pattern, erasing or saving presets and kits, CLEAR MIDI LEARN). HOLD SAVE TO ... in a white bar? Hold SAVE: the screen says what you are doing and what happens to your work (red: erased or replaced for good; white: nothing is lost), then the ring fills. Let go early, tap SAVE or press another button: nothing</td></tr>
+    <tr><td>MASTER</td><td>The volume, always (a button held too)</td></tr>
+  </table>
+</section>
+
+<section class="sl wide">
+  <h2>HOME <small>the band, the background, the knob cues</small></h2>
+  <div class="roles">
+    <div class="ca"><b>band</b><span>HOME in white on black; the letter of the pattern playing (A to D) at the right; a white dot: unsaved; a white chip: FILL, PF 2 (pads latched).</span></div>
+    <div class="ca"><b>stage</b><span>The background (this power-on's DESERT, BEACH or EYES, 8-bit), moved by the voices' levels; still when nothing plays.</span></div>
+    <div class="ca"><b>strip</b><span>The four heads: who is selected, muted (yellow M), soloed (ice-blue S), recording (red dot). FX past DR.</span></div>
+  </div>
+  <p class="note">ALGORITHM on HOME: 1, 2, 3, DR, then FX (fully right; the strip shows it). On a voice, in its colour:</p>
+  <div class="knobs"><div class="c1">CUTOFF<span>K1: the voice filter (DR: the kit's FILTER)</span></div><div class="c1">DECAY<span>K2: note length. Right end SUS (held); left: dies away over DECAY. DR: the sound's decay</span></div><div class="c1">SLICER<span>K3: left OFF, then on at depth 0 to 100</span></div><div class="c1">SPICE<span>K4: 0 to 100</span></div></div>
+  <p class="note">On FX, the whole mix (white). Tap FX there: the FX step sequencer. LEVEL: the mixer (hold GLO) or hold EDIT + PRESETS.</p>
+  <div class="knobs"><div class="ca">LANE<span>K1: FX sequence on / off</span></div><div class="ca">FILTER<span>K2: centre OFF, left LP, right HP</span></div><div class="ca">SPACE<span>K3: delay + reverb throw</span></div><div class="ca">FOLLOW<span>K4: voices 2 and 3 on / off</span></div></div>
+  <p class="note">HOME again opens the screensaver (SEL: the next one). Cutoffs read in Hz (80 HZ, 850 HZ, 1.2K, 12K); FILTER: LP 1.2K, OFF, HP 300.</p>
+</section>
+
+<section class="sl">
+  <h2>Hold a button <small>its layer</small></h2>
+  <table>
+    <tr><td>FX</td><td><b>PERFORM</b>: the keys are effect pads on the whole mix (below). PRESETS: FX MIX</td></tr>
+    <tr><td>SEQ</td><td><b>RHYTHM</b>: white keys ROLL (drums RETRIG). Black keys F#3 G#3 A#3 C#4: play A B C D; D#4: fill next bar. PLAY: fill (OCT+ latches). K1 RATE, K2 SHIFT, K3 GATE (synth voices), K4 STEPS in whole bars (steps past the length kept). OCT- clears the voice's steps (at once; empty: NOTHING TO CLEAR; on STUT the lane's pads), OCT+ double. PRESETS: SWING</td></tr>
+    <tr><td>ARP</td><td><b>NOTES</b>: OCT- / OCT+ the voice's pattern a semitone. PRESETS: TRANSP. Held 0.4 s, let go untouched (synth voices): KEY's last page (PROG on voice 1, FOLLOW on 2 and 3)</td></tr>
+    <tr><td>GLO</td><td><b>MIXER</b> (below). PRESETS: TEMPO</td></tr>
+    <tr><td>SAVE</td><td>Big tiles A B C D (playing solid, stored outlined, empty grey), a white bar on each: keys 1 to 4 store there. OCT- undo, OCT+ redo. Under them: SAVED or NOT SAVED YET. A question showing: the confirm's ring</td></tr>
+    <tr><td>EDIT</td><td>OCT-: clear the voice's steps, at once. OCT- again (EDIT still held): RESET VOICE, its sound back to its start too. One SAVE + OCT- brings both back. PRESETS: LEVEL</td></tr>
+    <tr><td>ENV, LFO</td><td>On a synth sound page: MAP. The page stays; turn a knob: the LFO (envelope) last shown moves it, right +, left -, 0 removes (boxed on the dial; a small wave under it afterwards). SEL: the other LFO (envelope). OCT-: remove them on this page. A cell of the MATRIX. Elsewhere, and always: PRESETS is ENV LENGTH, MOD DEPTH</td></tr>
+    <tr><td>kept layer</td><td>Held 0.4 s untouched and let go: kept (LOCK). Its own button or HOME closes it; any other button closes it and does its job. PLAY, REC, OCT-, OCT+ keep it; the kept mixer's SEL: the pans; SEQ kept: PLAY starts and stops (the fill needs SEQ held). ARP on a synth voice: LET GO: PROG / FOLLOW; the drums' ARP held: nothing</td></tr>
+    <tr><td>any hold</td><td>What works with it lights, the rest goes dark (and does nothing), from 0.4 s (at once with a knob): a tap flashes nothing, a tapped step changes only its own key. A question waiting: SAVE alone. GLO &gt; DEVICE &gt; LIGHTS &gt; DISCO: QUIET (dim, still), NORMAL, SHOW (the keys dance). Nothing held: SEL pulses slowly when it has a page to turn</td></tr>
+    <tr><td>SEL, HOME, REC</td><td>Nothing</td></tr>
+  </table>
+</section>
+
+<section class="sl wide">
+  <h2>The steps <small>tap SEQ, any voice</small></h2>
+  <div class="roles">
+    <div class="ca"><b>PLACE</b><span>Tap an empty step: set with the pen (last note or chord played, or K1), velocity 100. Tap a set step: cleared when the key comes up (a quick tap; held 0.4 s or more, or with a knob turned, it stays).</span></div>
+    <div class="ca"><b>HOLD A STEP</b><span>Turn any knob: it locks what that knob shows on the step (shown inverted). On TRIG: K1 NOTE, K2 LEN (ties; a note recorded live: a step a click, to a tenth, no ties), K3 VEL, K4 COND; TRIG 2/2: FLAG, RETRIG, NUDGE. Several steps edit together.</span></div>
+    <div class="ca"><b>PAGES</b><span>Black keys F#3 G#3 A#3 C#4: bar 1 to 4 (the header band's dots: shown filled, playing underlined). OCT- / OCT+ tapped: the page before / after (OCT+ on the last adds one, a copy). Max 64. A bar you pick stays put; not picked, the view follows the playhead. Follow again: pick the playhead's bar, or leave and come back.</span></div>
+  </div>
+  <table>
+    <tr><td>buttons</td><td>Nothing held: EDIT, ENV, LFO, FX open their real pages (the steps go, the keys play notes). A step held: their knobs under the steps, a lock view (the band names the page); let go: back to TRIG. SEQ: TRIG, PATTERN, A-D</td></tr>
+    <tr><td>nothing held</td><td>TRIG: K1 NOTE (pen), K2 STEP (cursor), K3 HIT (right sets, left clears), K4 VEL. PRESETS the sound</td></tr>
+    <tr><td>SPICE</td><td>TRIG 2/2 (SEL on TRIG), nothing held: K1 SPICE, 0 to 100 %. Wilder as you turn: velocity and length, notes nudged a step (4 %), octave jumps (18 %), extra notes from the scale (33 %), a 2-hit ratchet once a bar (52 %; twice from 70 %, never more), wide leaps (75 %). Added and moved notes go on the 8ths first, some 16ths higher up. The same each time round; 0 % is exactly what you wrote (nothing is written). The tiles show it: moved dim and struck, added white. Each pattern its own</td></tr>
+    <tr><td>step + OCT-</td><td>Minus removes: on TRIG the step itself; on a lock view the lock of the knob last turned, again every lock, again the step. 24 locks a voice</td></tr>
+  </table>
+</section>
+
+<section class="s4">
+  <h2>Drums <small>the Rytm's way</small></h2>
+  <div class="how">tap SEQ (or EDIT) with DRUM selected: the drum screen. The 16 keys are the selected sound's steps</div>
+  <div class="knobs"><div class="c4">PAGE<span>KNOB 1</span></div><div class="c4">PAGE<span>KNOB 2</span></div><div class="c4">PAGE<span>KNOB 3</span></div><div class="c4">PAGE<span>KNOB 4</span></div></div>
+  <ul>
+    <li>SELECT: the sound (1 of 16, heard while stopped; shown large as you turn it), in the Rytm order: KICK, RIM, SNARE 2, SNARE, KICK 2 ... CRASH, round. A new project starts on KICK. On the kit's INS and SLICER pages SELECT is the type (the slicer's mode); on KIT FLT it does nothing. EDIT = SRC, again FLTR, again KIT FLT (the kit's filter). ENV = AMP. LFO = LFO. FX = INS, SENDS, SLICER | MIX, STUT (a synth voice's order). SEQ = TRIG, again PATTERN, again A-D. SEL: the page inside (SRC 1/3 .., FLTR 2/2, TRIG 2/2; AMP is one page). A sound's LEVEL (0 to 100): KNOB 4 of SRC 1/3 (WAVE and CRUSH on a HEX sound, TONE on a CLASSIC one: FLTR 2/2).</li>
+    <li>The kit's INS is one page: TYPE on SELECT, its three values on K1 to K3, MIX on K4. SLICER: its mode on SELECT, PAT RATE DEPTH on K1 to K3. MIX is the shared white MIX page (DELAY, REV/CHO, MASTER): the 16 keys are its steps and follow the playhead.</li>
+    <li>The kit is 16 slots, the project's own; each holds any sound from any kit, HEX or CLASSIC. Nothing held: a knob edits the selected slot's sound at once.</li>
+    <li>PRESETS on the drum screen: the selected slot's sound, the big list with the one you are on large in the middle (808 SNARE, SNARE 6 / 41 at the bottom; then 808 · 6/41): INIT HEX, INIT CLASSIC, then its kind from every kit, then every other kind. Turn back: the sound you had. SAVE + OCT-: undo.</li>
+    <li>Hold a step + turn: a lock on that sound's hit (shown inverted). OCT-: that lock off; again: every lock; again (or on TRIG): the hit. On TRIG, in the synth TRIG's places: NOTE CHANCE VEL COND / LENGTH RETRIG NUDGE CURVE. Nothing held, TRIG 1/2 K3: the new hits' velocity; TRIG 2/2 K1: the drums' SPICE (0 to 100 %: velocity, hits moved a step, ghosts, extra hits, on the 8ths first; one flam or roll a bar, two from 70 %, no more; the kick stays put below 80 %).</li>
+    <li>Mutes and solos: hold GLO (the white keys mute the 16 sounds; OCT+ with a key, in either order: solo; OCT-: all off). ARP tapped: CHROMATIC (keys play the sound at pitches; -/+ the sound, twice quickly the octave). SEQ held + key: RETRIG (K1 the rate).</li>
+    <li>FILL: hold SEQ and PLAY (OCT+ latches; SEQ + D#4: the next bar). FILL AUTO (SEQ &gt; PATTERN 2/2 K4, the default): the last 1 or 2 beats of each bar play a built-in fill on drums, bass, keys and lead, on voice 1's chords and in the key, the pattern back on the next one; a part with FILL / NOFL steps plays its own. FILL STEPS: only the FILL / NOFL steps, the Rytm's way. A sound's key held + OCT- (where the keys play sounds): its hits erased. PRESETS on HOME loads a whole kit (power-on: 606); factory kits load there only. SAVE on the drums walks PROJECT, KITS, PATT, TOOL. FLTR: CUTOFF RESO ENV TYPE (2/2 DRIVE). No sends on AMP: they are FX &gt; SENDS. A whole kit over a changed one: at once, SAVE + OCT- brings yours back. Your kits: SAVE > KITS (MY KIT 1-6: KIT, LOAD, ERASE, SAVE); saving or erasing one while playing asks THIS WILL STOP THE AUDIO.</li>
+    <li>FX &gt; SENDS is the selected sound's: DELAY, REVERB, KIT FX (ON: through the kit's FILTER, INSERT, SLICER; OFF: straight to the mix. Stutter the tops, leave the kick alone: KICK's KIT FX OFF, then the SLICER on). The kit's pages (INS, SLICER, KIT FLT) say KIT (SELECT: the INS type and the SLICER's mode; nothing on KIT FLT) and count the sounds through them (13 OF 16 SOUNDS). No kit-wide sends.</li>
+    <li>The drum grid (as the Rytm's pads): HAT OP HAT RIDE CRASH / PEDAL CONGA C-BELL SHAKER / KICK 2 LO TOM HI TOM CLAP / KICK RIM SNARE 2 SNARE. Two key orders over it (Ben, 22:45 to 22:48):<br>
+      <table class="mini"><tr><td>Key</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td><td>8</td><td>9</td><td>10</td><td>11</td><td>12</td><td>13</td><td>14</td><td>15</td><td>16</td></tr>
+      <tr><td>Played, RETRIG, SELECT (Rytm: bottom row first)</td><td>KICK</td><td>RIM</td><td>SNR2</td><td>SNARE</td><td>KICK2</td><td>LOTOM</td><td>HITOM</td><td>CLAP</td><td>PEDAL</td><td>CONGA</td><td>CBELL</td><td>SHAKR</td><td>HAT</td><td>OPHAT</td><td>RIDE</td><td>CRASH</td></tr>
+      <tr><td>Mixer (down the columns)</td><td>HAT</td><td>PEDAL</td><td>KICK2</td><td>KICK</td><td>OPHAT</td><td>CONGA</td><td>LOTOM</td><td>RIM</td><td>RIDE</td><td>CBELL</td><td>HITOM</td><td>SNR2</td><td>CRASH</td><td>SHAKR</td><td>CLAP</td><td>SNARE</td></tr>
+      <tr><td>Simulator key</td><td>Z</td><td>X</td><td>C</td><td>V</td><td>B</td><td>N</td><td>M</td><td>,</td><td>.</td><td>/</td><td>Q</td><td>W</td><td>R</td><td>Y</td><td>U</td><td>O</td></tr></table>
+      On the drum screen the keys are still the steps.</li>
+  </ul>
+</section>
+
+<section class="sl">
+  <h2>STUTTER lane <small>tap FX until STUT: after MIX</small></h2>
+  <ul>
+    <li>FX's last category, any voice (it stays selected; ALGORITHM changes it, the lane stays). Tag MIX, title STUTTER, white. FX again: the voice's INS. Hold FX: PERFORM, as anywhere.</li>
+    <li>SELECT: the pad (PERFORM's 1/1 .. VOWEL, V1 .. SWP UP, then the lane's 1/4T .. 1/32; 1/4 to start), named in the header. The white keys: its steps, a page (a bar) at a time.</li>
+    <li>Tap a step: on / off (a lit step held 0.4 s or more stays). Neighbouring steps of one pad join into one move; one out of the middle splits it. Each move is one of 31 (PADS n/31); the 32nd: LANE FULL.</li>
+    <li>Hold a step + K1: its move's length in steps. + K2: its amount (AMOUNT, TIME, RANGE). + OCT-: the move goes.</li>
+    <li>K1 (nothing held): the amount new steps take (the pad's PERFORM knob; grey where a pad has none). K2: lane ON / OFF (HOME K3 the same). K3 PADS: turn: every move cleared at once (SAVE + OCT-: back); hold SEQ + OCT-: the same clear (SEQ + OCT+: nothing here). K4: lane length 1-64.</li>
+    <li>OCT- / OCT+ tapped: page. Black keys F#3 G#3 A#3 C#4: bar 1 to 4 (the band's dots); the bar picked stays put. SAVE + OCT-: undo.</li>
+    <li>Screen: the pad's name tall, then its steps (tiles), then the other pads' moves, named, under their steps. PERFORM pads played while recording land here too.</li>
+    <li>REC here: the lane's own take, no voice armed (stopped: PLAY starts it). Hold SEQ, ARP, EDIT: the selected voice's layers (SEQ + OCT- clears the lane's pads here, not a voice; SEQ's double: not here).</li>
+    <li>The other black keys: nothing here (not drawn). Hand-played stutters: hold FX for PERFORM.</li>
+  </ul>
+</section>
+
+<section class="sl">
+  <h2>Sound pages <small>OSC > FILT > ENV > FX > MOD</small></h2>
+  <table>
+    <tr><td>OSC 1-4</td><td>SELECT: TYPE (voices 1 and 2 skip STRING: voice 3 only). 1: the Type's M1 M2 M3 M4. 2: OCT TUNE GLIDE GLMODE. 3: M5 VOICE DETUNE PRIOR. 4: ALLOC</td></tr>
+    <tr><td>FILT 1-2</td><td>SELECT: TYPE (LP 24 LP 12 BP HP). 1: CUTOFF RESO ENV DRIVE. 2: KEY LINK</td></tr>
+    <tr><td>ENV</td><td>AMP, then FILT (the filter's own; LINK AMP: turn one and it is OWN)</td></tr>
+    <tr><td>FX 1 2 3</td><td>SELECT: TYPE (PHASER FLANGE DIST SOFT HARD FOLD FUZZ CRUSH EQ VOWEL), K1-K3 its three knobs (VOWEL: K1 VOWEL U O A E I, K2 RESO, K3 MIX, K4 RATE OFF or a sweep 1/4-4/1). All OFF to start</td></tr>
+    <tr><td>SENDS</td><td>This voice's DELAY, REVERB, CHORUS to the whole mix's effects (their settings: FX's MIX, white, the same screen on every voice)</td></tr>
+    <tr><td>SLICER</td><td>SELECT: SLICE, its mode. K1 PAT, K2 RATE, K3 DEPTH</td></tr>
+    <tr><td>LFO 1</td><td>SELECT: WAVE. RATE PHASE FADE POL; SEL: SYNC TRIG E SYNC</td></tr>
+    <tr><td>LFO 2</td><td>SELECT: WAVE. RATE SYNC TRIG</td></tr>
+    <tr><td>MATRIX</td><td>K1 SOURCE (row), K2 DEST (column), K3 AMOUNT (+-), K4 CLEAR (on AS1 AS2: TARGET)</td></tr>
+  </table>
+  <div class="knobs"><div class="c1">M1</div><div class="c2">M2</div><div class="c3">M3</div><div class="c4">M4<span>OSC: names change with the Type; SELECT the Type</span></div></div>
+  <div class="knobs"><div class="c1">CUTOFF</div><div class="c2">RESO</div><div class="c3">ENV</div><div class="c4">DRIVE<span>FILT: SELECT the TYPE</span></div></div>
+  <p class="note">The same pages on every voice. The header band names the category (FILTER), its dots the page inside ("2/4"), a big - and + where OCT does something.</p>
+</section>
+
+<section class="sl">
+  <h2>Oscillator Types <small>OSC, SELECT: 31 on every voice</small></h2>
+  <table>
+    <tr><td>ACID, JUNO</td><td>The 303 (WAVE ACCENT SLIDE), the Juno DCO (WAVE PW SUB)</td></tr>
+    <tr><td>Plaits</td><td>VA, VCF, FOLD, PHASE D, 2-OP FM, WAVETABLE, TERRAIN, ADDITIVE, CHORD, STR MACH, SWARM, FORMANT, CHIPTUNE, STRING, MODAL, NOISE, KICK, SNARE, HI-HAT</td></tr>
+    <tr><td>Elements</td><td>BOUNCE, PLUCKED, BOWED, BLOWN, OMINOUS (STRUCT BRIGHT DAMP)</td></tr>
+  </table>
+  <p class="note">Plain starts, dry, 4 bars: 1 INIT JUNO chords, poly. 2 INIT ACID bass, mono, octave down, filter open. 3 INIT JUNO lead, poly. Drums: 606. An INIT sound always loads dry; SAVE &gt; TOOLS &gt; INIT loads it.</p>
+</section>
+
+<section class="sl wide">
+  <h2>Hold FX: PERFORM <small>the effects on the white keys, the mutes and four extras on the black keys</small></h2>
+  <table>
+    <tr><td>screen</td><td>Full screen, no header: the black keys one row of pictures (the voices' heads, K T SC HS, arrows for REV, STOP, sweep down, sweep up; muted: yellow), the white keys four columns of four under it in a tall face (no headings; the isolator LOW MID HIGH), keys top to bottom (column 1: keys 1 to 4). Held white, latched light grey, the knobs' pad outlined. Every pad on the key it always had</td></tr>
+    <tr><td>black row</td><td>F#3 <kbd>S</kbd> <b class="c1">1</b> · G#3 <kbd>D</kbd> <b class="c2">2</b> · A#3 <kbd>F</kbd> <b class="c3">3</b>: mute voice 1, 2, 3 · C#4 <kbd>H</kbd> <b class="c4">KIK</b> KICKS (kicks, low tom) · D#4 <kbd>J</kbd> <b class="c4">TOP</b> TOPS (all but snares, clap, hats, shaker) · F#4 <kbd>L</kbd> <b class="c4">S+C</b> SH+CL (all but shaker, clap) · G#4 <kbd>;</kbd> <b class="c4">H+S</b> HT+SN (all but hats, snares) · A#4 <kbd>'</kbd> <b>REV</b> reverse · C#5 <kbd>E</kbd> <b>STP</b> tape stop · D#5 <kbd>T</kbd> <b>DN</b> sweep down · F#5 <kbd>I</kbd> <b>UP</b> sweep up</td></tr>
+    <tr><td>REPEAT</td><td>keys 1 to 4 <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd>: <b>1/1</b> · <b>1/2</b> (replay the bar / half bar) · <b>1/4</b> · <b>1/8</b> (repeat)</td></tr>
+    <tr><td>TIME</td><td>keys 5 to 8 <kbd>B</kbd> <kbd>N</kbd> <kbd>M</kbd> <kbd>,</kbd>: <b>1/16</b> · <b>HALF</b> half time · <b>ECHO</b> throw · <b>VERB</b> throw</td></tr>
+    <tr><td>FILTER</td><td>keys 9 to 12 <kbd>.</kbd> <kbd>/</kbd> <kbd>Q</kbd> <kbd>W</kbd>: <b>ISO LO</b> (below 220 Hz) · <b>ISO MID</b> (220 Hz to 1.1 kHz) · <b>ISO HI</b> (above 1.1 kHz): hear only that band; two: both; three: the whole mix · <b>MOTION</b> a band-pass sweeping in tempo</td></tr>
+    <tr><td>COLOUR</td><td>keys 13 to 16 <kbd>R</kbd> <kbd>Y</kbd> <kbd>U</kbd> <kbd>O</kbd>: <b>CRUSH</b> subtle, thin and gritty · <b>PHASER</b> · <b>JET</b> jet flanger · <b>VOWEL</b> formant filter</td></tr>
+    <tr><td>knobs</td><td>The last pad pressed (a mute leaves them): K4 AMOUNT. Stutters: PITCH · DECAY · GATE. ISO (shared): LOW X 220 · HIGH X 1.1K. MOTION: RATE · DEPTH · RESO. CRUSH: BITS · RATE · THIN. PHASER: RATE · DEPTH · FDBK. JET: RATE · FDBK. VOWEL: VOWEL · RATE · RESO. Sweeps: LENGTH · RESO · RANGE · SLOPE. ECHO: K2 FDBK. HALF / REVERSE: LENGTH. STOP: TIME</td></tr>
+    <tr><td>OCT+</td><td>Latch: hold it and press a pad (a mute too), or press it with pads held. A latched pad pressed again: off</td></tr>
+    <tr><td>OCT-</td><td>Every latch off (STOP too). Latched pads play on outside PERFORM: the header band says PF 2 in a black chip</td></tr>
+    <tr><td>PRESETS</td><td>FX MIX: the whole mix's effect return, 0 to 100 % (0: dry exactly)</td></tr>
+    <tr><td>in / out</td><td>Hold FX: while held. Held 0.4 s untouched, let go: stays (LOCK); FX again or any page button: out</td></tr>
+  </table>
+  <p class="note">One time effect at a time (the last pressed: a repeat, HALF, REVERSE, STOP, JET), with every colour effect, the throws and the mutes on top. Drum mutes held together: you hear what all of them leave. PERFORM's mutes never touch the mixer's. A muted part plays on unheard and comes back in place. REC while playing records the pads into the STUTTER lane.</p>
+</section>
+
+<section class="sl">
+  <h2>Mixer <small>hold GLO, whichever voice is selected</small></h2>
+  <table>
+    <tr><td>White keys</td><td>The 16 drum sounds, drawn as the drum grid; on the mixer each key runs down a column, top to bottom, Ben's 21:10 order (playing by hand counts the Rytm's way instead: the drum section) (simulator keys in brackets):<br>
+      1-4: HAT (<kbd>Z</kbd>), PEDAL (<kbd>X</kbd>), KICK 2 (<kbd>C</kbd>), KICK (<kbd>V</kbd>)<br>
+      5-8: OP HAT (<kbd>B</kbd>), CONGA (<kbd>N</kbd>), LO TOM (<kbd>M</kbd>), RIM (<kbd>,</kbd>)<br>
+      9-12: RIDE (<kbd>.</kbd>), C-BELL (<kbd>/</kbd>), HI TOM (<kbd>Q</kbd>), SNARE 2 (<kbd>W</kbd>)<br>
+      13-16: CRASH (<kbd>R</kbd>), SHAKER (<kbd>Y</kbd>), CLAP (<kbd>U</kbd>), SNARE (<kbd>O</kbd>)</td></tr>
+    <tr><td>F#3 G#3 A#3 C#4</td><td>Voice 1, 2, 3, the drums</td></tr>
+    <tr><td>Tap a key</td><td>Mute (yellow M); again: unmute</td></tr>
+    <tr><td>OCT+ + key (either order)</td><td>Solo (ice-blue S). A solo anywhere: only what is soloed is heard</td></tr>
+    <tr><td>OCT-</td><td>Every mute and solo off</td></tr>
+    <tr><td>SEL</td><td>The pans' page (again: the levels)</td></tr>
+    <tr><td>KNOB 1-4</td><td>Levels (pans) of 1, 2, 3, drums</td></tr>
+    <tr><td>PRESETS</td><td>TEMPO</td></tr>
+  </table>
+  <p class="note">No fill here (SEQ + PLAY). Hold GLO 0.4 s untouched and let go: the mixer stays. MIDI LEARN: GLO &gt; MIDI 3 K2; K3 CLEAR forgets every learned CC (hold the ring).</p>
+</section>
+
+<section class="sl">
+  <h2>Patterns A to D <small>SEQ plays, SAVE stores</small></h2>
+  <table>
+    <tr><td>SEQ, SEQ, SEQ</td><td>A-D: K1 the pattern to play; -/+ the one before / after; K4 CHAIN</td></tr>
+    <tr><td>CHAIN</td><td>ON: the stored patterns in a row, A B C D and round, each its own length (empty ones skipped); the sounds stay, each pattern brings its steps; the one left keeps its steps, REC goes on. Kept with the project, OFF to start</td></tr>
+    <tr><td>hold SEQ</td><td>F#3 G#3 A#3 C#4: play A to D (playing: on the next bar). Stopped: load</td></tr>
+    <tr><td>SAVE &gt; PATTERNS</td><td>KNOB 1 the pattern, KNOB 2 STORE (a stored one asks: hold SAVE)</td></tr>
+    <tr><td>SAVE &gt; PROJECT</td><td>THIS PROJECT and SPARE side by side (patterns, tempo, kit). K1 COPY: copy this project to the spare (a used spare: asks, it is replaced for good). K2 SWITCH: this project and the spare change places (asks, white ring: nothing is lost). K4 NEW: start a new project; with the spare empty this one is saved as your spare first (white ring), with the spare used this one and its patterns are erased for good and the spare stays as it is (red ring). Stopped only</td></tr>
+    <tr><td>hold SAVE</td><td>Keys 1-4: store into A to D (a used one asks: keep SAVE held, the ring fills)</td></tr>
+  </table>
+  <p class="note">A pattern holds all four voices' sounds and steps, the kit and the STUTTER lane.</p>
+</section>
+
+<section class="sl">
+  <h2>Record <small>REC</small></h2>
+  <table>
+    <tr><td>tap REC</td><td>Playing: records now (PERFORM pads go into the lane). Stopped: arms (on a synth GRID: STEP REC). On FX's STUT: the lane alone, no voice. Again: stop / cancel</td></tr>
+    <tr><td>hold REC</td><td>Nothing more: REC only records (clear a voice: EDIT + OCT-, at once; OCT- twice: reset it)</td></tr>
+    <tr><td>REC screen</td><td>K3 START (NOTE or COUNT); K4 QUANT 0 to 100 % (0 % to start, kept with the settings); the length: SEQ's PATTERN K4</td></tr>
+    <tr><td>as played</td><td>A synth voice keeps each note where you played it in its step (NUDGE) and as long as you held it (LEN, to a tenth); no ties written. A note held under a line stays held, the line glides over it and falls back to it, as played. QUANT pulls the starts onto the steps (100 %: on the step); the lengths stay. Drums, arp, rolls, STEP REC: as before</td></tr>
+    <tr><td>SAVE + OCT-</td><td>Undo: brings a cleared or reset voice back (its sound too)</td></tr>
+  </table>
+</section>
+
+<section class="sl">
+  <h2>Key, scale, tempo</h2>
+  <table>
+    <tr><td>Tempo</td><td>GLO &gt; GLOBAL K1 BPM (its one place; every header shows it)</td></tr>
+    <tr><td>Tempo, live</td><td>Hold GLO and turn PRESETS</td></tr>
+    <tr><td>Swing</td><td>SEQ, SEQ (PATTERN) K3, or hold SEQ + PRESETS</td></tr>
+    <tr><td>Gate</td><td>SEQ's PATTERN K1, or hold SEQ + K3 (a synth voice's note length; the drums have none)</td></tr>
+    <tr><td>Key / scale</td><td>ARP, ARP (KEY): K1 ROOT, K2 SCALE (all three voices)</td></tr>
+    <tr><td>Chord</td><td>KEY K4 (OFF TRIAD 7TH 9TH SUS4 POWER). On the KEY pages the black keys change it while held (3RD 7TH SUS4 9TH INV, F#5 BORROW: the parallel mode's chord; drawn in the strip). The chord playing is named top right (vi Am9)</td></tr>
+    <tr><td>Smooth</td><td>KEY 2 K3 SMOOTH: each chord the inversion nearest the last, kept in two octaves round the key</td></tr>
+    <tr><td>Progression</td><td>KEY &gt; PROG: K1 KEYS OPEN / PROG (the white keys from C4 play it in order, up to 10), K2 PROG (27 loops: FLOAT DISCO MELANCHOLY PEDAL LONG), K3 B-SIDE (A RELATV BORROW PIVOT CIRCLE PEDAL)</td></tr>
+    <tr><td>Follow</td><td>KEY &gt; FOLLOW (voices 2, 3): K1 FOLLOW (moves with voice 1's chord; write over its first chord), K2 CLASH (CHORD NICE SCALE FREE), K3 BASS (ROOT 3RD 5TH 7TH PEDAL), K4 PEDAL (COMMON 5TH 3RD)</td></tr>
+    <tr><td>Transpose</td><td>KEY 2 K1, hold ARP + PRESETS; the pattern itself: hold ARP + OCT- / OCT+</td></tr>
+  </table>
+</section>
+
+<section class="sl">
+  <h2>Saving</h2>
+  <ul>
+    <li>White dot in the header: unsaved changes.</li>
+    <li>The working project saves itself after you stop (0.3 s, once silent) or 2.5 s after a change made while stopped, and comes back at power-on. Nothing is written while playing: <b>stop, wait a second, then switch off</b>. Switched off while playing: back to the last save.</li>
+    <li>Patterns A to D: stored at once in memory, written once stopped and untouched 1.5 s.</li>
+    <li>One more project as your spare: SAVE &gt; PROJECT, COPY; SWITCH brings it back.</li>
+    <li>User presets: SAVE > USER.</li>
+  </ul>
+</section>
+
+<section class="sl">
+  <h2>DEVICE <small>GLO's last category</small></h2>
+  <div class="how">GLO, GLO, GLO, GLO: DEVICE. SEL = page: SCREEN, LIGHTS, AUDIO, TOOLS · the knobs set its rows</div>
+  <table>
+    <tr><td>SCREEN</td><td>SAVER (30S, OFF)</td></tr>
+    <tr><td>LIGHTS</td><td>DISCO, LIGHTS, KEYS, NOTES</td></tr>
+    <tr><td>AUDIO</td><td>LOWCUT, USB (MIX, FULL, or STEMS at the next start: six channels)</td></tr>
+    <tr><td>TOOLS</td><td>CALIB (hardware calibration), ABOUT (OCT- goes back)</td></tr>
+  </table>
+</section>
+
+<section class="sl">
+  <h2>Power-on and recovery</h2>
+  <table>
+    <tr><td>OCT-</td><td>Hold while switching on: USB rescue</td></tr>
+    <tr><td>OCT- + OCT+</td><td>Hold while switching on: hardware calibration</td></tr>
+    <tr><td>OCT- + OCT+ 5 s</td><td>Stopped: update mode (UBOOT). Let go to cancel</td></tr>
+  </table>
+  <p class="note">Newer FM-1s (the M-VAVE logo under the screen) have a slower flash chip, the UC25HQ80. PHEBUS waits for it: up to 2 s an erase and 50 ms a page, and the sound stops for as long as a save takes. The update loader waits the same, and the watchdog is fed during long erases and saves. An install can be repeated. Fix follows ChoralRoot 0.32 (Quixotic7) and felucca-bsp #12 (Julius Vitkauskas).</p>
+</section>
+
+<section class="sl">
+  <h2>Words</h2>
+  <table>
+    <tr><td>step</td><td>A place in a pattern; a white key on the GRID. "STEP 5 HELD"</td></tr>
+    <tr><td>trig</td><td>What is on a step: a note or a hit. TRIG: the tab with the held step's values</td></tr>
+    <tr><td>lock</td><td>A value on one step: hold the step, turn. Drawn inverted</td></tr>
+    <tr><td>RETRIG</td><td>A step repeated: a drum hit at a rate, a synth step x1 to x4</td></tr>
+    <tr><td>PERFORM</td><td>The pads layer (hold FX only). Tapped, FX is this voice's effects, then MIX and STUT (the whole mix)</td></tr>
+    <tr><td>category</td><td>What a button opens, one a press (EDIT: OSC, FILT). SEL walks its pages</td></tr>
+    <tr><td>type</td><td>What SELECT turns: the Type, the filter's TYPE, an insert's TYPE, the LFO's WAVE, the SLICER's mode</td></tr>
+    <tr><td>SEND</td><td>A voice's share of the whole mix's delay, reverb or chorus (its SENDS page)</td></tr>
+    <tr><td>pattern</td><td>A to D: all four voices, the kit and the lane</td></tr>
+  </table>
+</section>
+
+<section class="sl">
+  <h2>Simulator</h2>
+  <table>
+    <tr><td>Double-click</td><td>Hold a button or a key down (blue outline); click again to let go. Shift-click does the same.</td></tr>
+    <tr><td>PERFORM</td><td>Hold <kbd>1</kbd> (FX) and press pads on Z X C V B N M , . / (white 1-10), Q W R Y U O (white 11-16); the black keys S D F (V1 V2 V3), H J L ; (KICKS TOPS SH+CL HT+SN), ' E T I (REVERSE STOP SWP DN SWP UP). Hold <kbd>]</kbd> to latch, <kbd>[</kbd> unlatches all</td></tr>
+    <tr><td>Mixer</td><td>Hold <kbd>6</kbd> (GLO), or double-click GLO. A drum sound: its white key (Z X C V ... O); a voice: S D F H. Solo: hold <kbd>]</kbd> too (or shift-click OCT+ so it stays down). <kbd>[</kbd> clears, <kbd>2</kbd> the pans</td></tr>
+    <tr><td>STUTTER lane</td><td>Tap <kbd>1</kbd> (FX) until STUT shows (from HOME on voice 1: five taps), or on HOME press Right (ALGORITHM) past DRUM to FX and tap <kbd>1</kbd>. SELECT picks the pad; the white keys are its steps</td></tr>
+    <tr><td>1 2 3 4 5 6</td><td>FX · SEL (PAGE) · ENV · LFO · EDIT · GLO</td></tr>
+    <tr><td>7 8 9 0 - =</td><td>HOME · SAVE · ARP · SEQ · PLAY · REC</td></tr>
+    <tr><td>Z ... ' · Q ... O</td><td>The keyboard's notes</td></tr>
+    <tr><td>[ ]</td><td>OCT- / OCT+ (twice quickly: the octave)</td></tr>
+    <tr><td>PgUp PgDn, \ `</td><td>MASTER up / down (the volume)</td></tr>
+    <tr><td>Drum sends</td><td>Right (ALGORITHM) to DRUM, then <kbd>1</kbd> (FX) twice: SENDS. Up / Down picks the sound; KNOB 3 KIT FX. <kbd>5</kbd> (EDIT) three times: KIT FLT</td></tr>
+    <tr><td>Up Down / Left Right</td><td>SELECT (the type; drums: the slot) / ALGORITHM</td></tr>
+    <tr><td>Shift + Left Right</td><td>PRESETS (drums: the slot's sound on the drum screen, the whole kit on HOME; hold a button's key first: its pair)</td></tr>
+  </table>
+</section>
+
+</div>
+
+<footer><span>PHEBUS · GPL-3.0-only · <a href="https://github.com/bashidrum/phebus#credits">credits</a></span><span>M-VAVE and FM-1 are trademarks of their owners; PHEBUS is not affiliated with them.</span></footer>
+</div>
+
+<script>
+/* cards rise in as they scroll into view; without JS, without IntersectionObserver or with reduced motion, they are simply there */
+(function () {
+  var mq = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+  if ((mq && mq.matches) || !("IntersectionObserver" in window)) return;
+  var cards = document.querySelectorAll(".grid section");
+  var io = new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
+  }, { rootMargin: "0px 0px -8% 0px" });
+  cards.forEach(function (c) { io.observe(c); });
+  document.documentElement.classList.add("rv");
+  window.addEventListener("beforeprint", function () { cards.forEach(function (c) { c.classList.add("in"); }); });
+})();
+</script>
+</body>
+</html>
