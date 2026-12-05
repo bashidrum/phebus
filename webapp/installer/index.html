@@ -1,0 +1,955 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PHEBUS installer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 fill=%22%230b0b10%22/%3E%3Crect x=%222%22 y=%222%22 width=%225%22 height=%225%22 fill=%22%238c76f0%22/%3E%3Crect x=%229%22 y=%222%22 width=%225%22 height=%225%22 fill=%22%2328a0f5%22/%3E%3Crect x=%222%22 y=%229%22 width=%225%22 height=%225%22 fill=%22%23ff806c%22/%3E%3Crect x=%229%22 y=%229%22 width=%225%22 height=%225%22 fill=%22%2314c4aa%22/%3E%3C/svg%3E">
+<style>
+/* DotGothic16 (SIL OFL 1.1), cut to printable ASCII, inline (the page is one file): the pixel labels, as on the
+   landing page (web/landing) */
+@font-face { font-family: "DotGothic16"; src: url("data:font/woff;base64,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") format("woff"); font-display: swap; }
+
+/* The look of the FM-1's screen under PHEBUS: black, a voice's colour only for that voice's things (1 purple,
+   2 blue, 3 coral, drums teal), white for the whole mix, yellow for the one action, red only for the danger. */
+:root {
+  --bg: #0b0b10; --panel: #14141b; --line: #2a2a36; --fg: #ecebf3; --muted: #a09eb3;
+  --v1: #8c76f0; --v2: #28a0f5; --v3: #ff806c; --v4: #14c4aa;
+  --go: #ffc428; --ice: #a8dcff; --danger: #ff4a4a; --on-accent: #0b0b10;
+  --f-body: "Chivo", "Helvetica Neue", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Hiragino Sans", "Yu Gothic", sans-serif;
+  --f-mono: "Chivo Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --f-pixel: "DotGothic16", "Chivo Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* type: four sizes; space: one 8 px scale */
+  --s-1: .8125rem; --s0: 1rem; --s1: 1.25rem; --s3: clamp(1.9rem, 4.2vw, 2.75rem);
+  --u1: .5rem; --u2: 1rem; --u3: 1.5rem; --u4: 2rem; --u6: 3rem; --u8: 4rem;
+  --wrap: 72rem;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: var(--s0); line-height: 1.6; overflow-x: hidden; }
+a { color: var(--ice); text-underline-offset: .18em; }
+a:hover { color: var(--fg); }
+:focus-visible { outline: 2px solid var(--go); outline-offset: 3px; }
+p { margin: 0; }
+.wrap { max-width: var(--wrap); margin: 0 auto; padding-left: max(var(--u2), env(safe-area-inset-left, 0px)); padding-right: max(var(--u2), env(safe-area-inset-right, 0px)); }
+
+/* top bar: as the landing page's */
+.bar { border-bottom: 1px solid var(--line); }
+.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: var(--u2); padding-block: .8rem; }
+.bar .id { font-family: var(--f-pixel); letter-spacing: .08em; display: flex; gap: .6rem; align-items: center; color: var(--fg); text-decoration: none; }
+.beat { display: inline-flex; gap: 3px; } .beat i { width: .5rem; height: .5rem; display: block; }
+.beat i:nth-child(1) { background: var(--v1); } .beat i:nth-child(2) { background: var(--v2); }
+.beat i:nth-child(3) { background: var(--v3); } .beat i:nth-child(4) { background: var(--v4); }
+.lang { font-family: var(--f-pixel); font-size: var(--s-1); letter-spacing: .06em; line-height: 1; color: var(--muted); background: none;
+        border: 1px solid var(--line); padding: .45em .6em .4em; cursor: pointer; text-transform: uppercase; }
+.lang:hover { color: var(--fg); border-color: var(--muted); }
+
+/* hero: the console (left) and THIRD EYE (right) */
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 30rem) minmax(0, 1fr); gap: clamp(var(--u4), 5vw, 4.5rem); align-items: center; padding-block: clamp(var(--u4), 5vw, var(--u8)); }
+.console { display: flex; flex-direction: column; gap: var(--u3); min-width: 0; }
+.logo { color: var(--fg); }
+.logo svg { display: block; width: min(100%, 22rem); height: auto; }
+.logo rect:first-child { fill: transparent; }
+h1 { margin: 0; font-family: var(--f-pixel); font-weight: 400; font-size: var(--s-1); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); line-height: 1.3; }
+.intro { color: var(--muted); }
+.intro p + p { margin-top: var(--u1); }
+
+/* the deck: a screen with the version (and the progress) over the one key */
+.deck { display: grid; gap: 0; }
+.screen { position: relative; background: #000; border: 1px solid var(--line); border-bottom: 0; padding: var(--u2) var(--u2) calc(var(--u2) + 6px); }
+#status { margin: 0; min-height: 1.35em; font-family: var(--f-pixel); font-size: var(--s1); line-height: 1.35; letter-spacing: .04em; color: var(--fg); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#status.long { font-family: var(--f-body); font-size: var(--s0); font-weight: 600; letter-spacing: 0; line-height: 1.5; }
+progress { position: absolute; left: 0; right: 0; bottom: 0; -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 6px; margin: 0; border: 0; background: #1c1c25; }
+progress::-webkit-progress-bar { background: #1c1c25; }
+progress::-webkit-progress-value { background: var(--go); }
+progress::-moz-progress-bar { background: var(--go); }
+.go { margin: 0; }
+button#go { display: block; width: 100%; font-family: var(--f-pixel); font-size: var(--s1); font-weight: 400; line-height: 1; letter-spacing: .12em; text-transform: uppercase;
+            background: var(--go); color: var(--on-accent); border: 2px solid var(--go); padding: 1.1rem var(--u2) 1rem; cursor: pointer; transition: background-color .12s ease, color .12s ease; }
+button#go:hover:not(:disabled) { background: #ffd666; border-color: #ffd666; }
+button#go:disabled { background: transparent; color: var(--muted); border-color: var(--line); cursor: default; }
+.warn { display: flex; gap: .7rem; align-items: baseline; margin-top: var(--u2); font-weight: 600; color: var(--fg); }
+.warn::before { content: ""; flex: none; width: .6rem; height: .6rem; background: var(--danger); transform: translateY(-.05em); }
+#help { background: var(--panel); border-left: 3px solid var(--go); padding: var(--u2) var(--u2) var(--u1); margin-top: var(--u2); }
+#help p { margin: 0 0 var(--u1); font-weight: 600; }
+#help ol { margin: 0 0 var(--u1) 1.2rem; padding: 0; } #help li { margin: 0 0 .4rem; color: var(--muted); }
+#help.found { border-left-color: var(--v4); } #help.found p { color: var(--v4); }
+#log { margin: var(--u2) 0 0; padding: var(--u1) .75rem; background: #000; border: 1px solid var(--line); color: var(--muted); font: .6875rem/1.5 var(--f-mono); white-space: pre-wrap; max-height: 160px; overflow: auto; }
+#log:empty { display: none; }
+
+/* THIRD EYE: FLOW for a sky, the great black eye for a sun, four strata of dunes (a voice each), the four dancing */
+.scene { position: relative; margin: 0; aspect-ratio: 6 / 5; max-height: 34rem; background: #000; overflow: hidden; border: 1px solid var(--line); }
+.scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+.dancers { position: absolute; left: 0; right: 0; bottom: 4%; display: flex; justify-content: center; gap: 0; --k: 2; pointer-events: none; }
+.dancers i { display: block; width: calc(56px * var(--k)); height: calc(52px * var(--k)); image-rendering: pixelated;
+  background-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADQCAMAAAApiZ1+AAAAYFBMVEUAAAAUxKqMdvD/gGwooPU0LFoHST8AAADFuvdfMCgPPFv/v7WJ4dTs7PCTz/oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUzD8uAAAAIHRSTlMA//////////////////8AAAAAAAAAAAAAAAAAAAAAAFkoFncAAA6wSURBVHja7VyLgquqDkWrdLR1/v9zr8orgQBJbDtnzx3OfrQdl8nKIiFgzzbmb/ze8fX19VGsAnPFRWPmcf4oVoHRujjicRl7BroRbZ49dJcrLu7orzAUBAns/maeIUH/OnpbYrIrirucFybYzyvYJlhiWAS1Cs7jeE9jFM1zEksR3H8QPqIw+IqC4BUXzXigt23bkcefO3q8iCUJnr++KpgZXVEQvOKiR6PwjFexh2PzPDcIYsxsCIKzu8tVFx0aDSFBAutrAZjJh+vA2xIDr4hRCTe54uJbCM7nyGp+x9siKOAu1wgeGXxME/+fuMiUWKLSzYAzbW8uo5Luc8VFdyOIvowlCKLyTtojFgDwyRUXX78OMgiW9roEL62DeIJfxLq5VhCMM5C05zAZwThrVS7GfPX3iWOMOd1FFti5VgXAT+r25loNo6zMPTVdaxeuQ/7NY7Plw0iEDciZ0FphD4FwCHtOAh2y4I98BSXIWYXKLgBiMhQMgNCjz1KCMqQKVRBMaA1BZnB0SBUql11JcBYpOOuQKlRFwRkQnDkKzgIFx1mHVKFoBWeoYLVtKyF5Jldbl+NnVWR73dSgUD2C4THE4omDcy5CZU74OdEQ/nxBIrurrwIF1ghYouimCTlqMMG8cLf4mQpSQpCLGkeiigYvao76OQhXljGfo2NlYmdhnUcJQQWq9CzJXkumMSpIjrlid4QKkkPWnMsJZqBOeXJhdKcAc+gSBQQJJIOgGBWV87DzBhKCm5rgpiK4XSW4cQmaX6sgKPZ0DlYYgoOF/0YOzpUlO348fhHIr1iriAcG8fCIRnaP+hWoBqg8q8ocrQVnppGQ4H9CwS5BM1OjioRHujVk55BDg6qDwPFwzdGipx/J02nisUoFydVQgqqCiscE5cc0lgb+2wRHNcFRRXDUEBzlBFOlhZObQ3AmkdwslKFqtvgKZi+rBMvnmM2GwjDaWR2q+bgcflweL3Oes9On1XxXr6PYx9s6g1kgf4LgyH4Elmb0yM8kf+1opEidPcLY+F4FszB+UkGhhNcImp8gKMrCUZe+46g0qbNHW1OHRi4gH6mzR1sbRQto+Y7T/dL3ebW9mrVZ0gIV79gwAVJlT20Nf22seMeGCZAqe2pr/xcK/naCbqxTGKuRDjF2+v7+nuAwb3dSY06N/XZDbFLvpDaiOuxEEJyE9A4430dtRHXYiSQ4Sfj5G0g0+FZqKMdGAfIh0++br6Eyolrs6eBEDD6/ZJSdufKIarFVfk2DxbXBKNNJeUTV2Gml2e2fSwgGwxd85JRDCXY6f5n1vp5jckyPP9wH9xVcxeDHZaiLqAK783AE3VjXcGn8BFz1Qic7EX0h1nnjyOzfm/cM1/X8Jv0x0kV1Q9GSwMlmRLXYNZtq095mHR96gveD1OmvexkJ7rdac+T+YbhtkHLlO9mJqBa75lPtDHsCBX/BO3/VmuXVoVWIyhYN3YMlppPViGqxjt+UN8qIoccgflkbPTmG92QpgNgqtCOqxa7lVDOB4DfgFxl+3+El+dRerzjZiqgW6+tOUexXCEIE70HlcoVYQcqpnGxEVItd6S1b9P+sf6HSH3LHfKvsAdf7NxUVZrtdj6gWu1aW4PipX1P8n1P8ca2dWC85WY+oGrtWWgzAsGx7pipovepkJaJ6bPVIoUGw3nf5FeeKky8+smjcAtAJzYkxLdEB6KPnKi3s1PQ117CnX/rhFSfLiOqx3a2dmCBgqHbSqEOTY9f+5hyCOPxioXmZkxewnFOntByuPH7hiitOmgtQw0zAnCKfX5aGRjdW4eJCQdlnHT6lhJBLTqaIapCTgF9Y08I2mTtLwv5J66XqwUSqo9RugPOYYRLkwRlKXZ1YpfYIpMSy29ue2ypRHLVuKiJaHAitk6o7eL8xTzBEVKbDtGq0cJOaOKHouhlQwpm6ys7iQN6vSi10TRd00wiw/sgvxoaf81ot1ASDrYk+46gKjxTkoNap7PE/qqCg8IPiNE1MLdA+9ZKrxlyKC7NzwpnUfQIGr/hhgqcr/aeLoFZ0dqzl6aWyA764+aSOXJsbZvaevMhsJcHVF7YXbHpYBPP9Wff6wugqboF6hhrrWdsj8qc4oo2OtmjnXdWWH1YxfKM2vr7xbbqU9fVEROt216l4rqJxdVUSJEvntDbO8TJKvRV0ygnypnXr8ElOMEcVThEEVybB/CkzKtjvJogXh6pPTdE5CwVdv3Ra6MIi2Hv6spITZNZvaOWzBI2QYG6Qu0BBKyJXV+rlG6zF9MQEG1nbWIBE2xfi5TusBSZZRJkE11VJEOxYBDvXvHTypJ/oiE4yHWRi4A3PxJ9tOnPqiOaXrvozWcWhn6Q7VEY0u/TSqfN/zNrf+Bt/49eMWxy/m91t+YUEl+UGx28Ub0kcl/sv5Ld/LdLTO74f+al8+HDuOaLHN0DfbxLlxDujk7M7/wF096PHWxRIpQxwfGN0MvF2grvhOj9YaxcVxWRtA2X79rboIHYHweXhxlvCX2SE8B6K6KTrAsW6gufN/Nin8osI7va4ZVsTnWhlFy37fvLjxeGnZ4ykqNHROQV5tEDHJX5iVr+++zi7gWXJOgI1wcOommCZT3V+y82HAFA0NEN/wRL/jwUVwcUPfzdQtWXROeKTKmLL4C1WlECx2dItR9CxlMIkhPwcSXV09pdbZ0nzMzTqVC2g7tPzlkFKP8RV5sDCiD4e7Ja5Gp1H2x4kQtvzn23w3o7eIl4H8bx6yJsgV1Z40SnsNQe8aZil8oVeIFkP/ni9wQdkq2hlZBGtKPgZgz+hoEPfPmPw9gMSKsC+sdRLaD4o4U0B9qJrGDoFb59TcFGpEfYGing6CZe3pxFsZBTq6y16CXUR1VZQ3R5Ul4ZxX6hJJM0+S5tMag29ScWOQihF2mZrq5MyDU3a22vU+Ih8F0upSkShHvrse8VqqMtEkYYX5XvB8qvoaURd5XUFzYX+KSj4zojql7IX3EDVk0pz4lINvZiCMv38UaYL6CJ5+nXGcVGlQkjiRRGXAF34h0ZLqIrcrPKYM5KSRQnYC1jx0hsScOE8JfAnHfFsjDe1HW5JoDIlbkp7jTcejcxyz9Czv5lnhQtGQRx5E4a95hvaKutYemFjSlvLTUwwd1JEMLfKyaSQFDE7mBnokRSuxjDZW3o4dIvkXAbu7/+9q4DejY9boJsAR94is7d0cNnHFWeXbve5ZE9OetqzcARejIOfNcGtRqI6qkAWjuYnxaXPOkjBgz3iIdVNjlsq+klxuIT1HNUYLLX4ZwiaGyhLld9ki8LEae0RZbcPFD19zhcrOc4sOns0bjEq/fJ1qfzdakwbON76KcTpgeQD8CUNMc4o7Zl3Af/G33jhGIZ/1vUt/Grz+6cZbj1+xg6DHX7x9Nvp2X9XRNLz9NmQhvk9BE/BILf3E+zcv1Eqep4Rvg/HnLSDhezuVuEeq4KBkGpKBYHM3hcEd8T+1bYBEsy+JEdGRFvBnMUzpPJaQSFzQpmEB+IglPi57zm27mDPMFrtAjrEkEp0cNWvFOPwpZWFp6tDglD/bm8oq/6Ow7AH4PxbtYAOFoW0oQO5fCExAsVGFg5B9cRuywgielBxqyF4RgaGNIbNdmsFiSSLSlrIgTrbwW07/7zDYlHczhsh5waD4Im1uZf5VKOLIYUsrvQ+ojeD186GYWJAidudRuzQnvxNgvRoR6uBJKayF9Eh7P1uh81WYJWbWipwLIJ8hjXk5n5Zux1i3Mm1BM1ncmbH609dj7uFO0dTMgFjRN1MK0b9dkgLPLYjrehMT8kUZhwaEbVt8R/tT8Ob88ZZBEEc7Ulw2/BvW5sQuRYb+FWx6psXe5oa8vb6tJ5XGXRXJDxvhqKZYvu1MAUsn2NdpEtEm0w9nYx41Y0MyexDRnkzNEbUTdCul+FDG7Swls8vLG6nwaefpVns2utEmgMuNIwSA3B+zrDqUdQiJS6D3xDDYYt+oIAViwQwEzTpZqABc9PPmUOdLkEbtRhiOjVhuOKCXYQF3VvdWwuz1vrQ2C5B0FD4OXOsU5ZuaeF6ZhHSh2bg7FesDfojraPbrYnmzaQexA5tX0HuwPl2/r1tLS9x0sfQ8HZkmYSHi2RjWDbLw9PiotabNjGiMCncLNg2I0Pa7gwNPXZcdPP6a5sG4eS2rJQgI2qNtRxfCS26GzRYa22kaOt1KdtCYnMcfmiphlne7e5Qe5A7WF3mIZvnHsYnbGbaJzkDJmgHTtKjiEJD/f6ORA6wHBJzPM3rg6AbcXkpDiI2OG8JY9TetxXRUF2ixUYW4syBlS1Rp+BgrTyp2VNF+jRpS+21QRUbrfvMqh0souarVWYQ0lqcTUUZHlCtRwLuo3bCtZX3tLEyMatMGVHaQx7SUgcBcP1AKdgjmLaQA9zrPJ9gzrGKDIxoig99elVHPp+2Ug5TN4Ymdpqi/QPVsNq6ASYr6VqlVAQvqxUNreSUFtbWzmKO1MwnNkdBtDwEfk+yyJCNBhnRauLmfTGhha0U+7NrTC2QjKCPUTTyJIvMQJ7oUhGtTmyghLG0FrbR8freGNU0xhSNriYrsMjYsGWoCCOKaFTCDEItqCMKiYLHyAhGkmkX3WhhmRHNlWAjcXucMWQ+GMqnKHDDEgfpZa3gRDQ2yVItQC+RZrblNb1VBbEr/YaEEVHYKAu1GIqTG6GChuAHn15UtyCiiKK+TqhF0WvJ+LlTIGtxjWk/N6VrBXNVsmItQMObcOwpasoaY61tPha2cd8viuiQHs1KtQCbQI9rb3IphrDrts2vLdjioQkzouA4BCJZT9dh4lgreyg/IP3SwVDrjEMX0Xi2iZBWwBCuwmx+dkDzM1SZxhFH3OVII2pTKwiQ8u9byL5VgXyMBxGdbYTVRTQ74RMQhPVWtA4GgjUfKv1L1rGqdBAD0XMToYQso2gzropodiUfCB+SFQ/MXmQVNhT4wIcf0exKgRT+0i1//UKjaO3XRTS7UizFVnndxOCeZRuah40pWZ1ndstfMximK/lA/djsBgllb8P4HxeTD2QOt1taAAAAAElFTkSuQmCC"); /*dancers*/
+  background-repeat: no-repeat; background-size: calc(224px * var(--k)) calc(208px * var(--k));
+  background-position: 0 calc(-52px * var(--k) * var(--r)); animation: dance 2s steps(4) infinite; }
+.dancers i:nth-child(1) { --r: 0; animation-delay: -.5s; }
+.dancers i:nth-child(2) { --r: 1; animation-delay: -1.5s; }
+.dancers i:nth-child(3) { --r: 2; animation-delay: -1s; }
+.dancers i:nth-child(4) { --r: 3; animation-delay: 0s; }
+@keyframes dance { to { background-position-x: calc(-224px * var(--k)); } }
+
+/* what it is */
+.about { border-top: 1px solid var(--line); }
+.about .wrap { display: grid; grid-template-columns: minmax(0, 30rem) minmax(0, 1fr); gap: clamp(var(--u4), 5vw, 4.5rem); padding-block: clamp(var(--u4), 5vw, var(--u6)); align-items: start; }
+.lead { font-size: var(--s1); line-height: 1.45; color: var(--fg); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.tile { background: var(--bg); padding: var(--u2) var(--u2) var(--u3); display: grid; gap: var(--u1); align-content: start; position: relative; }
+.tile::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--c); }
+.tile.three::before { background: linear-gradient(90deg, var(--v1) 0 33.33%, var(--v2) 0 66.66%, var(--v3) 0); }
+.tile b { display: block; font-family: var(--f-pixel); font-weight: 400; font-size: var(--s3); line-height: 1; color: var(--c, var(--fg)); }
+.tile span { display: block; font-size: var(--s-1); line-height: 1.45; color: var(--muted); }
+
+/* after installing, good to know */
+.more { border-top: 1px solid var(--line); }
+.more .wrap { display: grid; grid-template-columns: minmax(0, 30rem) minmax(0, 1fr); gap: clamp(var(--u4), 5vw, 4.5rem); padding-block: clamp(var(--u4), 5vw, var(--u6)); align-items: start; }
+.backup { display: grid; gap: var(--u2); justify-items: start; }
+.ed { display: block; padding: var(--u2) 1.1rem; border: 2px solid var(--fg); color: var(--fg); text-decoration: none; font-weight: 600; line-height: 1.4; }
+.ed:hover { background: var(--fg); color: var(--on-accent); }
+.small { color: var(--muted); font-size: var(--s-1); line-height: 1.55; }
+.small a { color: var(--ice); }
+.notes { display: grid; gap: var(--u2); }
+.notes a { white-space: nowrap; }
+details { border-top: 1px solid var(--line); padding-top: var(--u2); }
+summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: var(--u2); }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; font-family: var(--f-pixel); color: var(--muted); }
+details[open] summary::after { content: "\2013"; }
+details ol { margin: var(--u2) 0 var(--u2) 1.2rem; padding: 0; display: grid; gap: var(--u1); }
+
+footer { border-top: 1px solid var(--line); }
+footer .wrap { padding-block: var(--u3) var(--u6); }
+footer .small { max-width: 64ch; }
+
+@media (max-width: 900px) {
+  .hero .wrap, .about .wrap, .more .wrap { grid-template-columns: minmax(0, 1fr); }
+  .scene { order: -1; aspect-ratio: auto; max-height: none; height: clamp(16rem, 72vw, 26rem); }
+  .logo svg { width: min(100%, 14rem); }
+  .dancers { --k: 1.5; bottom: 2%; }
+}
+@media (max-width: 560px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero .wrap { padding-top: var(--u2); gap: var(--u3); }
+  .scene { margin-inline: calc(-1 * max(var(--u2), env(safe-area-inset-left, 0px))); border-inline: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dancers i { animation: none; background-position-x: 0; }
+  button#go { transition: none; }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="id" href="../../"><span class="beat" aria-hidden="true"><i></i><i></i><i></i><i></i></span>PHEBUS / FM-1</a>
+    <button class="lang" id="lang"></button>
+  </div>
+</header>
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div class="console">
+      <div class="logo"><svg viewBox="0 0 398 100" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PHEBUS"><rect width="398" height="100" fill="none"/><mask id="phebus-m" maskUnits="userSpaceOnUse" x="0" y="0" width="398" height="100"><image width="398" height="100" href="data:image/png;base64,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"/></mask><rect width="398" height="100" fill="currentColor" mask="url(#phebus-m)"/></svg>
+</div>
+      
+      
+      <h1>Firmware for the M-VAVE FM-1</h1>
+      <div class="intro">
+        <p data-t="intro"></p>
+        <p id="dev-note" hidden><span id="dev-text"></span> <a id="dev-link" href="https://fm-1.drewr.dev/fm-switch/" target="_blank" rel="noopener" hidden>FM-SWITCH ↗</a></p>
+      </div>
+      <div class="deck">
+        <div class="screen">
+          <p id="status"></p>
+          <progress id="bar" max="100" value="0"></progress>
+        </div>
+        <p class="go"><button id="go" disabled data-t="install"></button></p>
+        <p class="warn" data-t="warn"></p>
+        <div id="help" hidden><p id="help-head"></p><ol id="help-list"></ol></div>
+        <pre id="log"></pre>
+      </div>
+    </div>
+    <figure class="scene" aria-hidden="true">
+      <canvas id="scene" width="240" height="240"></canvas>
+      <div class="dancers"><i></i><i></i><i></i><i></i></div>
+    </figure>
+  </div>
+</div>
+
+<div class="about">
+  <div class="wrap">
+    <p class="lead">Free, open-source firmware for the FM-1: melodic voices that work like the Arturia MiniFreak, drums that work like the Elektron Analog Rytm and effect pads that work like the Akai MPC.</p>
+    <div class="tiles">
+      <div class="tile three"><b>3</b><span>synth voices, the MiniFreak's way</span></div>
+      <div class="tile" style="--c: var(--v4)"><b>16</b><span>drum sounds, the Rytm's way</span></div>
+      <div class="tile" style="--c: var(--fg)"><b>27</b><span>effect pads on the whole mix</span></div>
+      <div class="tile" style="--c: var(--muted)"><b>USB</b><span>audio, six stems, MIDI, DAW sync</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="more">
+  <div class="wrap">
+    <div class="backup">
+      <a class="ed" href="../editor/" data-t="editor"></a>
+      <p class="small"><a href="../editor/phebus-editor.html" download="phebus-editor-1.0.19.html" data-t="edOffline"></a></p>
+    </div>
+    <div class="notes">
+      <p class="small" data-t="direct"></p>
+      <p class="small" data-t="beta"></p>
+      <p class="small"><span data-t="brick"></span>
+        <a href="https://github.com/kurogedelic/FM-1-transporter" target="_blank" rel="noopener">FM-1-transporter</a></p>
+      <details>
+        <summary data-t="stockTitle"></summary>
+        <ol class="small">
+          <li><span data-t="stock1"></span> <a href="../editor/" data-t="stockEditor"></a></li>
+          <li><span data-t="stock2"></span> <a href="https://www.m-vave.com/download" target="_blank" rel="noopener">www.m-vave.com/download</a></li>
+          <li data-t="stock3"></li>
+          <li data-t="stock4"></li>
+        </ol>
+        <p class="small" data-t="stockNote"></p>
+      </details>
+    </div>
+  </div>
+</div>
+</main>
+<footer>
+  <div class="wrap">
+  <p class="small">PHEBUS is built on other people's open work: <a href="https://github.com/bashidrum/phebus#credits" target="_blank" rel="noopener">credits</a>.<br>
+    Hold OCT− alone while switching on for USB rescue.<br>
+    Font: Terminus (Dimitar Toshkov Zhekov, SIL OFL 1.1). This page's pixel labels: DotGothic16 (SIL OFL 1.1).<br>
+    M-VAVE and FM-1 are trademarks of their respective owners; PHEBUS is not affiliated with them.<br>
+    <span data-t="license"></span> <a href="https://github.com/bashidrum/phebus" target="_blank" rel="noopener">github.com/bashidrum/phebus</a></p>
+  </div>
+</footer>
+<script>
+/* THIRD EYE, after the firmware's screensaver (firmware/src/ui_vis.c: flow_row, desert_prep / desert_row,
+   third_prep): FLOW's banded field for a sky, a great black eye as the sun on the horizon, its iris rings the four
+   voices flowing outward, four strata of dunes (purple farthest, the drums' teal nearest), flat shapes, no outlines.
+   Decoration only: it reads nothing but the progress bar (to slow down while writing) and stops when hidden. */
+(() => {
+  const cv = document.getElementById("scene");
+  if (!cv || !cv.getContext) return;
+  const ctx = cv.getContext("2d", { alpha: false });
+  if (!ctx) return;
+  const COL = [[140, 118, 240], [40, 160, 245], [255, 128, 108], [20, 196, 170]];   /* TE_COL */
+  const MID = [[92, 78, 158], [26, 106, 162], [168, 84, 71], [13, 129, 112]];       /* TE_MID */
+  const DIM = [[48, 40, 82], [14, 54, 83], [87, 44, 37], [7, 67, 58]];              /* TE_DIM */
+  const px = (c) => (255 << 24) | (c[2] << 16) | (c[1] << 8) | c[0];
+  const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+  const BLACK = px([0, 0, 0]), BG = px([11, 11, 16]), WHITE = px([236, 236, 240]);
+  const SIN = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) SIN[i] = Math.sin(i * Math.PI / 512);
+  const S = (a) => SIN[(a | 0) & 1023], C = (a) => SIN[((a | 0) + 256) & 1023];   /* a turn: 1024 */
+  const LUT = new Uint32Array(256);                 /* FLOW's bands: a voice each, dark edges, a light vein, black between */
+  {
+    let p = 0;
+    for (let j = 0; j < 4; j++) {
+      const w = 54, edge = 9, lit = mix(COL[j], [255, 255, 255], 0.38);
+      for (let q = 0; q < w; q++)
+        LUT[(p + q) & 255] = px(q < edge || q >= w - edge ? MID[j] : q >= w / 2 - 1 && q < w / 2 + 1 ? lit : COL[j]);
+      p += w;
+      for (let q = 0; q < 10; q++) LUT[(p + q) & 255] = BLACK;
+      p += 10;
+    }
+  }
+  const DLIT = COL.map(px), DSH = COL.map((c, i) => px(mix(c, MID[i], 0.55))), IRIS = COL.map(px);   /* (a soft shadow: calm, flat)*/
+  const SP = [1, 2, 4, 7];
+  let W = 0, H = 0, img = null, buf = null, crest = null, lit = null;
+
+  function size() {
+    const r = cv.getBoundingClientRect();
+    const k = r.width > 560 ? 2 : 1.5;               /* css px a pixel: the dancers' scale (.dancers --k) */
+    const w = Math.max(60, Math.round(r.width / k)), h = Math.max(60, Math.round(r.height / k));
+    if (w === W && h === H) return false;
+    W = cv.width = w; H = cv.height = h;
+    img = ctx.createImageData(W, H);
+    buf = new Uint32Array(img.data.buffer);
+    crest = new Float32Array(5 * W); lit = new Uint8Array(5 * W);
+    return true;
+  }
+
+  function draw(sec) {
+    const T = sec * 14;                              /* the field's clock (the firmware's T, slowed) */
+    const u = 240 / Math.max(W, 120);   /* device units a pixel: never busier than the device */
+    const Hu = H * u, HOR = Hu * 0.5, below = Hu - HOR;
+    const BASE = [HOR + below * 0.06, HOR + below * 0.2, HOR + below * 0.36, HOR + below * 0.53, HOR + below * 0.68];
+    for (let s = 0; s < 5; s++) {                    /* the strata's crests (the 5th: the ground the dancers stand on) */
+      const amp = s < 4 ? 7 + s * 4 : 4, sp = s < 4 ? SP[s] : 0;
+      for (let x = 0; x < W; x++) {
+        const i = x * u / 2, ph = i * (9 - Math.min(s, 3) * 1.6) + T * sp / 2 + s * 300, p2 = ph * 2 + 170 + T / 3;
+        crest[s * W + x] = BASE[s] - amp * (S(ph) + S(p2) / 2 + 0.5);
+        lit[s * W + x] = -(C(ph) + C(p2)) > 0 ? 1 : 0;
+      }
+    }
+    /* the eye: a lens where two circles cross, black; the iris rings flowing outward; a glint */
+    const ex = W * u / 2, hw = 74, blink = Math.max(0, 1 - Math.max(0, Math.sin(sec * 0.9) - 0.985) * 66);
+    const hh = Math.max(1.5, 34 * blink), ey = HOR - 14, R = (hw * hw + hh * hh) / (2 * hh), off = R - hh;
+    const gx = ex + S(T * 1.2) * 14, gy = ey + S(T * 0.7 + 200) * 4, ri = 27, rp = 11 + 2 * S(T * 0.9);
+    const flow = T * 0.35;
+    let o = 0;
+    for (let y = 0; y < H; y++) {
+      const sy = y * u;
+      const ra = S(sy * 5 + T * 3) * 150;
+      for (let x = 0; x < W; x++, o++) {
+        const ux = x * u;
+        let c = 0, s;
+        for (s = 4; s >= 0; s--) {                   /* the nearest stratum whose crest is above */
+          const cy = crest[s * W + x];
+          if (sy >= cy) {
+            if (s === 4) { c = BG; break; }
+            const xl = Math.min(W - 1, x + (((sy - cy) / 2 / u) | 0));
+            c = lit[s * W + xl] ? DLIT[s] : DSH[s];
+            break;
+          }
+        }
+        if (!c) {
+          const dx = ux - ex, dy = sy - ey;
+          if (dx * dx + (dy + off) * (dy + off) < R * R && dx * dx + (dy - off) * (dy - off) < R * R) {
+            const ix = ux - gx, iy = sy - gy, r = Math.sqrt(ix * ix + iy * iy);
+            const g = (ix + rp * 0.55) * (ix + rp * 0.55) + (iy + rp * 0.6) * (iy + rp * 0.6);
+            c = r < rp ? (g < 6.5 ? WHITE : BLACK) : r < ri ? IRIS[(((r - flow) / 3.2) | 0) & 3] : BLACK;
+          } else {                                   /* FLOW, liquid marble */
+            let a = ux * 2 + ra;
+            const b = sy * 2 + S(a + T * 2) * 110;
+            a += S(b + T * 5) * 90;
+            const v = (S(a) + S(b + a / 2)) * 512;
+            c = LUT[((v + T * 4) >> 2) & 255];
+          }
+        }
+        buf[o] = c;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  const still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)");
+  const bar = document.getElementById("bar");
+  let raf = 0, last = 0, seen = true;
+  const t0 = performance.now() - 40000;
+  function tick(now) {
+    raf = 0;
+    if (document.hidden || !seen || (still && still.matches)) return;
+    const busy = bar && bar.value > 0 && bar.value < 100;   /* writing: a frame every 300 ms */
+    if (now - last >= (busy ? 300 : 66)) { last = now; draw((now - t0) / 1000); }
+    raf = requestAnimationFrame(tick);
+  }
+  const go = () => { if (!raf) raf = requestAnimationFrame(tick); };
+  const redraw = () => { size(); draw((performance.now() - t0) / 1000); if (!(still && still.matches)) go(); };
+  const st = document.getElementById("status");   /* a long message reads better in the body type than in pixels */
+  if (st && window.MutationObserver)
+    new MutationObserver(() => st.classList.toggle("long", st.textContent.length > 28)).observe(st, { childList: true, characterData: true, subtree: true });
+  try {
+    redraw();
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) go(); });
+    if (window.ResizeObserver) new ResizeObserver(() => { if (size()) draw((performance.now() - t0) / 1000); }).observe(cv);
+    if (window.IntersectionObserver) new IntersectionObserver((e) => { seen = e[0].isIntersecting; if (seen) go(); }).observe(cv);
+    if (still && still.addEventListener) still.addEventListener("change", redraw);
+  } catch (e) { /* (decoration: never in the installer's way) */ }
+})();
+</script>
+<script type="module">
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
+//
+// FM-1 .fwsc packages in the browser: the package identity and the image the
+// device reads during an update.
+
+const BLOCKS = 20, BLK = 0x30, KEEP = 0x2F;
+
+// the package identity ("FM-1_904"): one marker byte after each of the first 20 blocks
+function productOf(fwsc) {
+  if (fwsc.length < BLOCKS * BLK) throw new Error("not an FM-1 package (too short)");
+  let s = "";
+  for (let i = 0; i < BLOCKS; i++) {
+    const m = fwsc[i * BLK + KEEP];
+    if (m !== 0x7D) s += String.fromCharCode((m - i - 1) & 0xFF);
+  }
+  return s;
+}
+
+// the image the device addresses during an update: the .fwsc without the 20 marker bytes
+function logicalImage(fwsc) {
+  const out = new Uint8Array(fwsc.length - BLOCKS);
+  for (let i = 0; i < BLOCKS; i++) out.set(fwsc.subarray(i * BLK, i * BLK + KEEP), i * KEEP);
+  out.set(fwsc.subarray(BLOCKS * BLK), BLOCKS * KEEP);
+  return out;
+}
+
+// The official FM-1 firmware, for the return to it: only these exact files are accepted (the SHA-256 pins every
+// byte: the loader, the app, the layout; the name of the file proves nothing). V15: the digest Felucca 1.0 pins.
+// V16 (2026-10-21; M-VAVE's site offers only V16 now): a new layout, the same official update loader. An FM-1 goes
+// back only to the official version whose flash head it has (the version it last ran): with the other one it
+// refuses in step 1, before anything is written (firmware/src/ota.c: the official loader writes the head).
+const STOCK = [
+  { version: "V15", sha256: "db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a", size: 699956, product: "FM-1_015" },
+  { version: "V16", sha256: "d017fb65e70aca97ee29d944470c3515a74581df5c0576bf70de917c7b2b61d5", size: 718196, product: "FM-1_016" },
+];
+const STOCK_V15_SHA256 = STOCK[0].sha256;
+const STOCK_V15_SIZE = STOCK[0].size;
+const STOCK_V15_PRODUCT = STOCK[0].product;
+
+async function sha256hex(bytes) {
+  const d = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function validateStockPackage(bytes) {
+  const cand = STOCK.filter((x) => x.size === bytes.length);
+  const sha = cand.length ? await sha256hex(bytes) : "";
+  const k = cand.find((x) => x.sha256 === sha && productOf(bytes) === x.product);
+  if (!k) throw new Error("select the unmodified official FM-1 V15 or V16 file (FM-1.fwsc)");
+  return { product: k.product, version: k.version, image: logicalImage(bytes) };
+}
+
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
+//
+// The FM-1 USB-MIDI update protocol (M-UPGRADE compatible) over WebMIDI.
+// Step 1: the running firmware reads parts of the package and stages the update
+// loader. Step 2: the loader reads the whole image and writes it. In both steps
+// the device sends cmd 0x30 read requests on the logical image and we answer.
+
+const HS_QUERY = [0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7];
+const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
+const MAXDATA = 512;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const IS_OTA = (id) => /^ota-/i.test(id.model);
+// the update loader of SLOOP / Felucca packages ("ota-FM-1_9XX"). A device left in the update mode of another
+// firmware (the stock updater's loader) is never written: its loader may lay the image out differently.
+const OUR_LOADER = (id) => /^ota-FM-1_9\d\d$/i.test(id.text);
+// the MIDI ports the installer may probe (never other gear): the FM-1 under SLOOP / Felucca ("Felucca"), under
+// CLIPPER ("Clipper", its sister firmware), under a firmware named after itself ("SLOOP"), the update loaders, and
+// the names Windows / macOS give the stock firmware; (3.1.3) "FM1": M-VAVE's FM1 Open firmware names its port
+// "FM1 Community" (6 failed installs in two days, 2026-11-14..15, all "not found" with that port there)
+const FM1_PORT = /fm-?1|felucca|karma|sloop|clipper|ota|composite|sinco|usb-midi/i;
+// (3.1.3) M-VAVE's FM1 Open firmware: its identity ("FM1_OFFICIAL_OPEN", "FM1_COMMUNITY_3"; V14 on: "FM-1_80000" and two
+// digits) and its update loader's ("ota-FM1C_" and a build id in hex). Its updater takes only M-VAVE's own firmware, and
+// only after being told the package's length and SHA-256 (as documented by Charles Vestal's fm1-base and Chris Farrell's
+// fm-static), so KARMA is never written over it: the page sends the player to M-VAVE's FM1 Workbench to put the
+// official V15 back first, and nothing is written here
+const OPEN_RE = /^FM1_(OFFICIAL_OPEN|COMMUNITY_\d+)$/;
+const MVAVE_OPEN_RE = /^FM-1_80000\d\d$/;
+const OPEN_LOADER_RE = /^ota-FM1C_[0-9a-f]+$/i;
+
+// (2026-11-08) the MIDI port names a failed search met, for the anonymous counts: is a new FM-1 (M-VAVE's V16) under a
+// name FM1_PORT does not know? At most three, 20 characters each; a name that may be a person's ("Ariel's iPhone",
+// a network session) is "*"
+function safeNames(names) {
+  return (names || []).slice(0, 3).map((n) => /['\u2019@]|iphone|ipad|macbook|network|session/i.test(n) ? "*"
+    : String(n).replace(/[^\w .()\-]/g, "").slice(0, 20));
+}
+
+// errors carry a code the pages translate: notfound, model, stopped, noloader, lost, noreturn,
+// mismatch (detail: the identity the device reports), badreq, foreign (detail: the loader's identity)
+function fail(code, msg, detail = "") { const e = new Error(msg); e.code = code; e.detail = detail; return e; }
+
+function pack7(data) {
+  const out = []; let acc = 0, nb = 0;
+  for (const b of data) {
+    acc |= b << nb; nb += 8;
+    while (nb >= 7) { out.push(acc & 0x7F); acc >>>= 7; nb -= 7; }
+  }
+  if (nb) out.push(acc & 0x7F);
+  return out;
+}
+
+function unpack7(s) {
+  const out = []; let acc = 0, nb = 0;
+  for (const b of s) {
+    acc |= (b & 0x7F) << nb; nb += 7;
+    while (nb >= 8) { out.push(acc & 0xFF); acc >>>= 8; nb -= 8; }
+  }
+  return out;
+}
+
+function response(addr, data, fl = 0) {
+  const len = data.length;
+  const body = [0x00, 0x59, 0x30, (len + 8) & 0xFF, ((len + 8) >> 8) & 0xFF, 0, fl,
+    addr & 0xFF, (addr >>> 8) & 0xFF, (addr >>> 16) & 0xFF, (addr >>> 24) & 0xFF,
+    len & 0xFF, (len >> 8) & 0xFF, 0, ...data];
+  let s = 0;
+  for (let i = 6; i < body.length; i++) s += body[i];
+  body.push(~s & 0xFF);
+  return [0xF0, ...pack7(body), 0xF7];
+}
+
+function parseRequest(pkt) {
+  if (pkt[0] !== 0xF0 || pkt[pkt.length - 1] !== 0xF7) return null;
+  const u = unpack7(pkt.slice(1, -1));
+  if (u.length !== 15 || u[0] !== 0 || u[1] !== 0x59 || u[2] !== 0x30) return null;
+  let s = 0;
+  for (let i = 6; i < 14; i++) s += u[i];
+  if ((~s & 0xFF) !== u[14]) return null;
+  return { fl: u[6], addr: (u[7] | (u[8] << 8) | (u[9] << 16) | (u[10] << 24)) >>> 0, len: u[11] | (u[12] << 8) | (u[13] << 16) };
+}
+
+function parseIdentity(pkt) {
+  const d = unpack7(pkt.slice(1, -1));
+  if (d.length !== 34 || d[0] !== 0 || d[1] !== 0x59 || d[2] !== 0x11) return null;
+  const txt = String.fromCharCode(...d.slice(6, 33)).replace(/\0[\s\S]*$/, "");
+  if (OPEN_RE.test(txt)) return { text: txt, model: "FM-1", version: 0, open: true };
+  if (OPEN_LOADER_RE.test(txt)) return { text: txt, model: "ota-FM1C", version: 0, open: true };
+  const m = /^([^_]+)_(\d+)$/.exec(txt);
+  return m ? { text: txt, model: m[1], version: parseInt(m[2], 10), ...(MVAVE_OPEN_RE.test(txt) ? { open: true } : {}) } : null;
+}
+
+// one MIDI in/out pair with a SysEx queue
+class Link {
+  constructor(input, output) {
+    this.input = input; this.output = output; this.q = []; this.waiter = null;
+    input.onmidimessage = (ev) => {
+      if (ev.data[0] !== 0xF0) return;
+      this.q.push(Array.from(ev.data));
+      if (this.waiter) { const w = this.waiter; this.waiter = null; w(); }
+    };
+  }
+  get lost() { return this.input.state === "disconnected" || this.output.state === "disconnected"; }
+  // false when the port is gone (unplugged): WebMIDI throws on a disconnected output
+  send(bytes) {
+    try { this.output.send(bytes); return true; } catch (_) { return false; }
+  }
+  drain() { this.q.length = 0; }
+  async read(ms) {
+    if (!this.q.length) {
+      let tm;
+      await Promise.race([new Promise((r) => { this.waiter = r; }), new Promise((r) => { tm = setTimeout(r, ms); })]);
+      clearTimeout(tm);
+      this.waiter = null;
+    }
+    return this.q.shift() || null;
+  }
+  close() { this.input.onmidimessage = null; }
+}
+
+async function handshake(link, tries = 3) {
+  link.drain();
+  for (let t = 0; t < tries; t++) {
+    if (!link.send(HS_QUERY)) return null;
+    const end = Date.now() + 1000;
+    while (Date.now() < end) {
+      const p = await link.read(end - Date.now());
+      if (!p) break;
+      const id = parseIdentity(p);
+      if (id) return id;
+    }
+  }
+  return null;
+}
+
+class Updater {
+  constructor(access, log) {
+    this.access = access;
+    this.log = log || (() => {});
+  }
+
+  // every in/out pair with the same port name that answers the handshake
+  async find(filter) {
+    const outs = [...this.access.outputs.values()];
+    // (3.0.4, 2026-11-07: 4 in 10 installs ended "not found") what this search met, for why: probe.ports MIDI inputs,
+    // probe.fm1 with an FM-1's name, probe.busy of them could not be opened (another app holds it), probe.silent did not
+    // answer
+    const probe = this.probe = { ports: 0, fm1: 0, busy: 0, silent: 0 };
+    for (const input of this.access.inputs.values()) {
+      if (input.state === "disconnected") continue;
+      probe.ports++;
+      if (!FM1_PORT.test(input.name || "")) continue;   // never probe other gear
+      probe.fm1++;
+      const output = outs.find((o) => o.name === input.name) || (outs.length === 1 ? outs[0] : null);
+      if (!output) { probe.busy++; continue; }
+      try { await input.open(); await output.open(); } catch (_) { probe.busy++; continue; }
+      const link = new Link(input, output);
+      const id = await handshake(link, 2);
+      if (id && (!filter || filter(id))) return { link, id, name: input.name };
+      if (!id) probe.silent++;
+      link.close();
+    }
+    return null;
+  }
+
+  // why the last find() met no FM-1: "noports" (no MIDI device at all: a charging-only cable, the FM-1 off, the system
+  // not letting it in), "nofm1" (other MIDI gear only), "busy" (an FM-1 another app holds), "silent" (an FM-1 that did
+  // not answer)
+  why() {
+    const p = this.probe || { ports: 0, fm1: 0, busy: 0, silent: 0 };
+    return !p.ports ? "noports" : !p.fm1 ? "nofm1" : p.busy && !p.silent ? "busy" : "silent";
+  }
+
+  // the names of the MIDI inputs there are (connected)
+  names() {
+    return [...this.access.inputs.values()].filter((p) => p.state !== "disconnected").map((p) => p.name || "?");
+  }
+
+  // the MIDI inputs there are, for the "not found" message: " (MIDI: a, b)" (a port the installer skipped shows)
+  seen() {
+    const names = [...this.access.inputs.values()].filter((p) => p.state !== "disconnected").map((p) => p.name || "?");
+    return names.length ? ` (MIDI: ${names.join(", ")})` : " (MIDI: none)";
+  }
+
+  async waitFor(filter, ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const dev = await this.find(filter);
+      if (dev) return dev;
+      await sleep(1000);
+    }
+    return null;
+  }
+
+  // serve read requests until the device asks for one of the finish addresses; stops early
+  // when the port disappears (lost: true) instead of waiting out idleMs
+  async serve(link, image, finishAddr, idleMs, onProgress) {
+    let served = 0, last = Date.now();
+    for (;;) {
+      const pkt = await link.read(1000);
+      if (!pkt) {
+        if (link.lost) return { served, finished: false, lost: true };
+        if (Date.now() - last > idleMs) return { served, finished: false };
+        continue;
+      }
+      const r = parseRequest(pkt);
+      if (!r) continue;
+      last = Date.now();
+      if (r.addr === 0xE0000000 || r.addr === 0xF0000000) {
+        link.send(response(r.addr, [...new TextEncoder().encode("success"), 0]));
+        if (r.addr === finishAddr) return { served, finished: true };
+        continue;
+      }
+      if (r.len > MAXDATA || r.addr + r.len > image.length) throw fail("badreq", `bad request ${r.addr.toString(16)}+${r.len}`);
+      await sleep(10);
+      if (!link.send(response(r.addr, Array.from(image.subarray(r.addr, r.addr + r.len)), r.fl))) {
+        return { served, finished: false, lost: true };
+      }
+      served++;
+      if (onProgress) onProgress(served, r.addr);
+    }
+  }
+
+  // full install: running firmware -> loader -> new firmware
+  async install(image, product, onStep) {
+    const step = onStep || (() => {});
+    const dev = await this.find((id) => !IS_OTA(id));
+    if (!dev) {
+      const e = fail("notfound", "FM-1 not found (USB cable, and no other app using it?)", this.seen());
+      e.reason = this.why();
+      e.names = this.names();
+      throw e;
+    }
+    const [model] = product.split("_");
+    if (dev.id.model !== model) { dev.link.close(); throw fail("model", `the device is ${dev.id.text}, the package is for ${product}`); }
+    if (dev.id.open) {                             /* (3.1.3) M-VAVE's FM1 Open: never written over (see OPEN_RE) */
+      dev.link.close();
+      throw fail("open", `the FM-1 runs M-VAVE's FM1 Open (${dev.id.text}): put the official firmware back first, nothing was written`, dev.id.text);
+    }
+    step("start", dev.id.text);
+    dev.link.send(UPGRADE);
+    await sleep(2000);
+    const s1 = await this.serve(dev.link, image, 0xE0000000, 8000, (n) => step("verify", n));
+    dev.link.close();
+    if (!s1.finished) throw fail(s1.lost ? "lost" : "stopped", `the device ${s1.lost ? "was disconnected" : "stopped"} after ${s1.served} requests: nothing was written`);
+    step("loader");
+    await sleep(3000);
+    const ota = await this.waitFor(IS_OTA, 30000);
+    if (!ota) throw fail("noloader", "the update loader did not appear. Replug the USB cable and press Install again: the device stays in update mode until it is finished.");
+    const s2 = await this.write(ota, image, step);
+    if (!s2.finished) throw fail(s2.lost ? "lost" : "stopped", `the loader ${s2.lost ? "was disconnected" : "stopped"} after ${s2.served} requests. Replug and press Install again to resume.`);
+    step("reboot");
+    await sleep(3000);
+    const back = await this.waitFor((id) => !IS_OTA(id), 40000);
+    if (!back) throw fail("noreturn", "the device did not come back: power-cycle it");
+    back.link.close();
+    if (back.id.text !== product) throw fail("mismatch", `installed, but the device reports ${back.id.text}`, back.id.text);
+    step("done", back.id.text);
+    return back.id.text;
+  }
+
+  // step 2 with the loader found by find()/waitFor()
+  async write(ota, image, step) {
+    ota.link.send(UPGRADE);
+    await sleep(2000);
+    const s2 = await this.serve(ota.link, image, 0xF0000000, 180000, (n) => step("write", n));
+    ota.link.close();
+    return s2;
+  }
+
+  // resume: the device is already in update mode (loader) -> true when the write finished. Only SLOOP's
+  // own loader is resumed, except for the return to the official firmware (opts.product: the official
+  // package, its identity checked once the FM-1 is back, after Felucca 1.0): that one is the official
+  // loader's own image, as M-UPGRADE would write it
+  async resume(image, onStep, opts = {}) {
+    const ota = await this.find(IS_OTA);
+    if (!ota) return false;
+    if (ota.id.open) {                             /* (3.1.3) FM1 Open's own update mode: its Workbench finishes it */
+      ota.link.close();
+      throw fail("openota", `the FM-1 is in the update mode of M-VAVE's FM1 Open (${ota.id.text}): nothing was written`, ota.id.text);
+    }
+    if (!OUR_LOADER(ota.id) && !opts.product) {
+      ota.link.close();
+      throw fail("foreign", `the FM-1 is in the update mode of another firmware (${ota.id.text}): finish that update with its own updater`, ota.id.text);
+    }
+    const step = onStep || (() => {});
+    if (!(await this.write(ota, image, step)).finished) return false;
+    if (opts.product) {
+      step("reboot");
+      await sleep(3000);
+      const back = await this.waitFor((id) => !IS_OTA(id), 40000);
+      if (!back) throw fail("noreturn", "the FM-1 did not come back after the write: power-cycle it");
+      back.link.close();
+      if (back.id.text !== opts.product) throw fail("mismatch", `written, but the FM-1 reports ${back.id.text}`, back.id.text);
+      step("done", back.id.text);
+    }
+    return true;
+  }
+}
+
+const $ = (id) => document.getElementById(id);
+const TEXT = {
+  ja: {
+    intro: "FM-1 を USB で接続してください。（Chrome か Edge で使えます）",
+    warn: "書き込み中は USB を抜かないでください。",
+    install: "インストール", other: "English",
+    editor: "バックアップ（インストール後、パソコンにプロジェクトと設定を保存・復元）",
+    edOffline: "バックアップページをダウンロード（インターネットなしで使う：ファイルを Chrome / Edge で開く）",
+    direct: "USB ケーブルはパソコンに直接つないでください。Probe や Transporter などの機材は不要です。",
+    brick: "万一インストールに失敗して起動しなくなった場合は、復旧に Transporter が必要です:",
+    beta: "これはベータ版で、不安定な場合があります。このカスタムファームウェアを使ったことで FM-1 が壊れたり不具合が起きたりしても、作者は一切の責任を負いません。自己責任でお使いください。",
+    nomidi: "このブラウザでは使えません。Chrome か Edge で開いてください。",
+    devIOS: "iPhone と iPad のブラウザではファームウェアを書き込めません（Apple が Web MIDI を許可していないため）。PHEBUS は FM-SWITCH アプリの一覧にもありません。パソコンか Android スマホから、このページでインストールしてください:",
+    devAndroid: "Android では、Chrome と USB-C のデータ用ケーブル（必要ならアダプター）でインストールできます。Android からのインストールは新しい方法です。途中で止まったら、パソコンから同じページで仕上げてください。", loadfail: "読み込めませんでした: ",
+    start: "開始します", verify: "確認中", loader: "書き込みモードに切り替え中", write: "書き込み中",
+    reboot: "再起動中", done: "完了しました", stopped: "途中で止まりました。USB を挿し直してもう一度押してください。",
+    error: "エラー: ",
+    denied: "MIDI（SysEx）の使用が許可されませんでした。アドレスバーのサイト設定で MIDI を許可して、もう一度押してください。",
+    notfound: "FM-1 が見つかりません。USB ケーブル（データ通信用か）を確かめ、MIDI を使う他のアプリを閉じてから、もう一度押してください。",
+    nf_noports: "パソコンに MIDI 機器がひとつも見えていません。FM-1 がまだブラウザに届いていません:",
+    nf_noports_a: "スマホに MIDI 機器がひとつも見えていません。FM-1 がまだブラウザに届いていません:",
+    nf_nofm1_a: "スマホにほかの MIDI 機器は見えていますが、FM-1 が見えていません:",
+    nf_nofm1: "ほかの MIDI 機器は見えていますが、FM-1 が見えていません:",
+    nf_busy: "FM-1 はつながっていますが、ほかのアプリが使っています:",
+    nf_silent: "FM-1 はつながっていますが、応答しませんでした:",
+    open: "この FM-1 には M-VAVE の FM1 Open ファームウェアが入っています。PHEBUS はその上に直接インストールできません。先に公式ファームウェアに戻してから PHEBUS をインストールしてください。何も書き込んでいません。識別名: ",
+    openota: "FM-1 は M-VAVE の FM1 Open の書き込みモードになっています。何も書き込んでいません。下の手順で M-VAVE の FM1 Workbench から完了してください: ",
+    nf_open: "FM1 Open の FM-1 に PHEBUS を入れるには:",
+    o_backup: "残したいものを M-VAVE の FM1 Workbench（Projects & sounds）でバックアップしてください。PHEBUS は FM1 Open のプロジェクトやサンプルを開けません。",
+    o_wb: "Chrome で M-VAVE の FM1 Workbench（open.m-vave.com/fm1-workbench）を開き、Update firmware → Restore original V15。接続し、バックアップを確認して Install original V15 を押し、警告を承認してください。メインの更新ボタンではありません（そちらは FM1 Open をもう一度入れます）。",
+    o_close: "FM-1 が V15 になったら Workbench のタブを閉じてください（FM-1 を使えるのは一度にひとつのページだけです）。",
+    h_cable: "データ通信用のケーブルを使ってください。USB-C ケーブルには充電専用のものが多くあります。別のケーブル（できれば FM-1 付属のもの）を試してください。",
+    h_direct: "ハブ・ドック・モニター経由ではなく、パソコンに直接つないでください。",
+    h_on: "FM-1 の電源を入れ、ホーム画面が出るまで待ってください。",
+    h_mac: "Mac の場合: 「アクセサリの接続を許可しますか」と出たら「許可」を押してください（システム設定 → プライバシーとセキュリティ → アクセサリの接続を許可）。",
+    h_acable: "データ通信用のケーブルを使ってください（USB-C ケーブルには充電専用のものが多くあります）: USB-C どうし、または FM-1 付属のケーブルと USB-C アダプター（OTG）。ハブは使わずに直接つないでください。",
+    h_otg: "スマホによっては（Xiaomi、OPPO、realme、OnePlus など）、OTG がオンのときだけ USB 機器につながります: 設定 →「OTG」で検索 → オンにしてください。しばらく使わないと自動でオフになります。",
+    h_computer: "それでも見つからなければ、パソコンから同じページでインストールしてください。",
+    h_close: "MIDI を使うほかのアプリとブラウザのタブをすべて閉じてください（DAW、バックアップページやエディタ、M-UPGRADE、FM-SWITCH）。Windows では FM-1 を同時に使えるアプリはひとつだけです。",
+    h_replug: "USB ケーブルを抜いて 5 秒待ち、挿し直してください。",
+    h_power: "FM-1 の電源を一度切って、もう一度入れてください。",
+    h_again: "そのあと、もう一度「インストール」を押してください。",
+    found: "FM-1 がつながりました。「インストール」を押してください。",
+    model: "接続されている機器は FM-1 ではありません。",
+    lost: "USB の接続が切れました。挿し直してもう一度押してください。",
+    noloader: "書き込みモードの FM-1 が見つかりません。USB を挿し直してもう一度押してください（終わるまで書き込みモードのままです）。",
+    noreturn: "FM-1 が戻ってきません。電源を入れ直してください。",
+    mismatch: "書き込みは終わりましたが、FM-1 が別のバージョンを報告しています: ",
+    foreign: "FM-1 は別のファームウェアの書き込みモードです。そのアップデーター（M-UPGRADE）で書き込みを終えてから、もう一度インストールしてください: ",
+    badpkg: "インストールするファイルが壊れています。ページを再読み込みしてください。",
+    leave: "書き込み中です。ページを閉じないでください。",
+    license: "GPL-3.0、無保証。ソース:",
+    stockTitle: "公式ファームウェアに戻す",
+    stock1: "先にバックアップページでバックアップを保存してください。公式ファームウェアはこのファームウェアのプロジェクトを開けません。", stockEditor: "バックアップを開く",
+    stock2: "M-VAVE のアップデーター M-UPGRADE（Downloads → PC Software）と公式ファームウェア（PC Firmware → FM-1、V16）をダウンロード:",
+    stock3: "MIDI を使うアプリとブラウザのタブ（このページも）をすべて閉じてから M-UPGRADE を開き、FM-1.fwsc を選んで書き込みを始めてください。",
+    stock4: "M-UPGRADE が FM-1 を見つけない、またはエラー 258 で止まる場合: USB ケーブルを抜いてパソコンに直接（ハブなしで）挿し直し、別の USB ポートでもう一度試してください。",
+    stockNote: "FM-1 は最後に入っていた公式バージョンにだけ戻れます（V16 で届いた、または V16 に更新した FM-1 は V16、V15 から PHEBUS にした FM-1 は V15）。PHEBUS に戻すには、このページでもう一度インストールしてバックアップを復元してください。（このページから公式ファームウェアに戻す機能は、確実でなかったため外しました。）",
+  },
+  en: {
+    intro: "Connect the FM-1 by USB. (Works in Chrome or Edge.)",
+    warn: "Do not unplug the USB cable while writing.",
+    install: "Install", other: "日本語",
+    editor: "Backup (after installing: save and restore the projects and settings on the computer)",
+    edOffline: "Download the backup page to use it without internet (open the file in Chrome or Edge)",
+    direct: "Connect the USB cable directly to the computer. No probe or Transporter is needed.",
+    brick: "If an install fails and the FM-1 no longer starts, recovering it needs a Transporter:",
+    beta: "This is a beta and may be unstable. The author accepts no responsibility if your FM-1 is damaged or misbehaves because of this custom firmware. Use it at your own risk.",
+    nomidi: "This browser cannot do it. Open the page in Chrome or Edge.",
+    devIOS: "No browser on iPhone or iPad can install firmware (Apple allows no Web MIDI), and PHEBUS is not in the FM-SWITCH app's list: install it from a computer or an Android phone on this page.",
+    devAndroid: "On Android: Chrome and a USB-C data cable (with an adapter if needed). Installing from Android is new: if it stops, finish it from a computer on this same page.", loadfail: "Could not load: ",
+    start: "Starting", verify: "Verifying", loader: "Switching to update mode", write: "Writing",
+    reboot: "Restarting", done: "Done", stopped: "Stopped. Replug the USB cable and press Install again.",
+    error: "Error: ",
+    denied: "MIDI (SysEx) access was not allowed. Allow MIDI in the site settings (address bar) and press Install again.",
+    notfound: "FM-1 not found. Check the USB cable (a data cable), close other apps that use MIDI, and press Install again.",
+    nf_noports: "Your computer sees no MIDI device at all, so the FM-1 is not reaching the browser yet:",
+    nf_noports_a: "Your phone sees no MIDI device at all, so the FM-1 is not reaching the browser yet:",
+    nf_nofm1_a: "Your phone sees other MIDI gear, but no FM-1:",
+    nf_nofm1: "Your computer sees other MIDI gear, but no FM-1:",
+    nf_busy: "The FM-1 is connected, but another app is using it:",
+    nf_silent: "The FM-1 is connected but did not answer:",
+    h_cable: "Use a data cable. Many USB-C cables only charge: try another one, ideally the cable that came with the FM-1.",
+    h_direct: "Plug it straight into the computer, not into a hub, dock or monitor.",
+    h_on: "Switch the FM-1 on and wait until its screen shows the home page.",
+    h_mac: "On a Mac: if a message asks to allow the accessory to connect, click Allow (System Settings → Privacy & Security → Allow accessories to connect).",
+    h_acable: "Use a data cable (many USB-C cables only charge): USB-C to USB-C, or the FM-1's cable with a USB-C adapter (OTG). Plug it straight into the phone, not into a hub.",
+    h_otg: "Some phones (Xiaomi, OPPO, realme, OnePlus and others) connect USB devices only while OTG is on: Settings → search for \"OTG\" → turn it on. It switches itself off after a few minutes without use.",
+    h_computer: "Still not found: install from a computer on this same page.",
+    h_close: "Close every other app and browser tab that uses MIDI: a DAW, the backup page or an editor, M-UPGRADE, FM-SWITCH. On Windows only one app at a time can use the FM-1.",
+    h_replug: "Unplug the USB cable, wait 5 seconds and plug it back in.",
+    h_power: "Switch the FM-1 off and on again.",
+    h_again: "Then press Install again.",
+    found: "FM-1 connected. Press Install.",
+    model: "The connected device is not an FM-1.",
+    lost: "The USB connection was lost. Replug it and press Install again.",
+    noloader: "The FM-1 in update mode was not found. Replug the USB cable and press Install again (it stays in update mode until it is finished).",
+    noreturn: "The FM-1 did not come back. Power-cycle it.",
+    mismatch: "Written, but the FM-1 reports another version: ",
+    foreign: "The FM-1 is in the update mode of another firmware. Finish that update with its own updater (M-UPGRADE), then press Install again: ",
+    open: "This FM-1 runs M-VAVE's FM1 Open firmware. PHEBUS cannot be installed over it directly: put the official firmware back first, then install PHEBUS. Nothing was written. Its identity: ",
+    openota: "The FM-1 is in the update mode of M-VAVE's FM1 Open firmware. Nothing was written. Finish with M-VAVE's FM1 Workbench as below: ",
+    nf_open: "To install PHEBUS on an FM-1 with FM1 Open:",
+    o_backup: "Back up what you want to keep with M-VAVE's FM1 Workbench (Projects & sounds): PHEBUS cannot open FM1 Open's projects or samples.",
+    o_wb: "In Chrome, open M-VAVE's FM1 Workbench (open.m-vave.com/fm1-workbench) → Update firmware → Restore original V15. Connect, confirm your backup, click Install original V15 and accept the warning. Not the main update button: that one installs FM1 Open again.",
+    o_close: "When the FM-1 runs V15, close the Workbench tab: only one page at a time can use the FM-1.",
+    badpkg: "The file to install is damaged. Reload the page.",
+    leave: "Writing. Do not close the page.",
+    license: "GPL-3.0, no warranty. Source:",
+    stockTitle: "Return to the official firmware",
+    stock1: "Save a backup first with the backup page: the official firmware cannot open this firmware's projects.", stockEditor: "Open the backup page",
+    stock2: "Download M-VAVE's updater, M-UPGRADE (Downloads → PC Software), and the official firmware (PC Firmware → FM-1, V16):",
+    stock3: "Close every app and browser tab that uses MIDI (this page too), then open M-UPGRADE, choose the FM-1.fwsc file and start the update.",
+    stock4: "If M-UPGRADE does not find the FM-1, or stops with error 258: unplug the USB cable, plug it straight into the computer (no hub), try another USB port, and start again.",
+    stockNote: "An FM-1 goes back only to the official version it last had (V16 if it came with V16 or was updated to it; V15 if it went to PHEBUS from V15). To come back to PHEBUS, install it again on this page and restore your backup. (Returning to the official firmware from this page was removed: it was not reliable.)",
+  },
+};
+let lang = (navigator.language || "en").toLowerCase().startsWith("ja") ? "ja" : "en";
+const t = (k) => TEXT[lang][k];
+let lastKey = null, lastArg = "";
+/* (2026-11-01) phones: iPhone / iPad cannot (no Web MIDI in any iOS browser): the FM-SWITCH app can; Android Chrome can */
+const DEV = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? "devIOS"
+  : /Android/.test(navigator.userAgent) ? "devAndroid" : "";
+/* (2026-11-07: 4 in 10 installs ended "not found") what to try, by why the FM-1 was not found (fm1ota.js why()),
+   shown as a list under the status; it turns green when an FM-1 is plugged in meanwhile */
+const HELP = { noports: ["h_cable", "h_direct", "h_on", "h_mac", "h_again"], nofm1: ["h_cable", "h_direct", "h_on", "h_mac", "h_again"],
+               busy: ["h_close", "h_replug", "h_again"], silent: ["h_replug", "h_power", "h_close", "h_again"],
+               open: ["o_backup", "o_wb", "o_close", "h_again"] };   /* M-VAVE's FM1 Open (fm1ota.js OPEN_RE) */
+/* (2026-11-11) Android: every failure 11-09..11 was "noports" on Android (no MIDI device at all): a charging-only
+   cable, or the phone's OTG switch off (some phones turn it off by themselves); a computer is the way out */
+const ANDROID = /Android/.test(navigator.userAgent);
+const HELP_ANDROID = ["h_acable", "h_otg", "h_on", "h_replug", "h_again", "h_computer"];
+let helpReason = null, helpFound = false;
+const showHelp = (reason) => {
+  helpReason = reason;
+  const box = $("help");
+  if (!reason) { box.hidden = true; return; }
+  box.hidden = false;
+  box.classList.toggle("found", helpFound);
+  const phone = ANDROID && (reason === "noports" || reason === "nofm1");
+  $("help-head").textContent = helpFound ? t("found") : t("nf_" + reason + (phone ? "_a" : ""));
+  const ol = $("help-list");
+  ol.textContent = "";
+  if (!helpFound)
+    for (const k of (phone ? HELP_ANDROID : HELP[reason] || HELP.noports)) { const li = document.createElement("li"); li.textContent = t(k); ol.appendChild(li); }
+};
+const OS = /Android/.test(navigator.userAgent) ? "android" : /CrOS/.test(navigator.userAgent) ? "chromeos"
+  : /Mac/.test(navigator.platform) ? "mac" : /Win/.test(navigator.platform) ? "windows" : /Linux/.test(navigator.platform) ? "linux" : "other";
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach((e) => { e.textContent = t(e.dataset.t); });
+  $("lang").textContent = t("other");
+  if (lastKey) $("status").textContent = t(lastKey) + lastArg;
+  if (helpReason) showHelp(helpReason);
+  if (DEV) { $("dev-note").hidden = false; $("dev-text").textContent = t(DEV); $("dev-link").hidden = DEV !== "devIOS"; }
+}
+$("lang").addEventListener("click", () => { lang = lang === "ja" ? "en" : "ja"; applyLang(); });
+applyLang();
+const sayK = (k, arg = "") => { lastKey = k; lastArg = arg; $("status").textContent = t(k) + arg; };
+const say = (txt) => { lastKey = null; $("status").textContent = txt; };
+const log = (t) => { $("log").textContent += t + "\n"; };
+let image = null;
+const meta = {"version": "1.0.19", "product": "FM-1_926", "pkg": "../../firmware/phebus-1.0.19.fwsc", "sha256": "5732b4f624600ef98aca567942f18f9e0e012538e00f447b14cb2a2777ce547e"};
+
+let writing = false;
+const lockAll = (on) => {
+  writing = on;
+  $("go").disabled = on || !image;
+};
+window.addEventListener("beforeunload", (e) => { if (writing) { e.preventDefault(); e.returnValue = t("leave"); } });
+
+(async () => {
+  if (!navigator.requestMIDIAccess) { if (DEV !== "devIOS") sayK("nomidi"); return; }   /* (iOS: the note says how) */
+  try {
+    const r = await fetch(meta.pkg);
+    if (!r.ok) throw new Error(`${meta.pkg}: HTTP ${r.status}`);
+    const pkg = new Uint8Array(await r.arrayBuffer());
+    if (productOf(pkg) !== meta.product) { sayK("badpkg"); return; }
+    if (meta.sha256 && self.crypto && crypto.subtle) {   /* a damaged download is never offered (the loader checks its CRC too) */
+      const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", pkg))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      if (h !== meta.sha256) { sayK("badpkg"); log(`sha256 ${h}, expected ${meta.sha256}`); return; }
+    }
+    image = logicalImage(pkg);
+    say(`PHEBUS ${meta.version}`);
+    lockAll(writing);
+  } catch (e) { sayK("loadfail", e.message); }
+})();
+
+const total = 74 + 1179;                           /* reads: step 1, step 2 (head + app area, SLOOP 2.0 loader) */
+const step = (k, a) => {
+  log(`${k} ${a ?? ""}`);
+  if (k === "start") sayK("start");
+  if (k === "verify") { sayK("verify"); $("bar").value = Math.min(100, (a / total) * 100); }
+  if (k === "loader") sayK("loader");
+  if (k === "write") { sayK("write"); $("bar").value = Math.min(100, ((74 + a) / total) * 100); }
+  if (k === "reboot") sayK("reboot");
+  if (k === "done") { $("bar").value = 100; sayK("done"); }
+};
+const failed = (e, midi) => {
+  if (e && e.code === "notfound") {
+    helpFound = false;
+    showHelp(e.reason || "noports");
+    if (midi)                                      /* an FM-1 plugged in now: say so (no install by itself) */
+      midi.onstatechange = (ev) => {
+        if (ev.port && ev.port.type === "input" && ev.port.state === "connected" && FM1_PORT.test(ev.port.name || "")) {
+          helpFound = true;
+          say("");                                 /* (the "not found" line is old news: the green box says it) */
+          showHelp(helpReason);
+        }
+      };
+  }
+  if (e && (e.code === "open" || e.code === "openota")) {   /* FM1 Open: the way back to V15, then this firmware */
+    helpFound = false;
+    showHelp("open");
+  }
+  if (e && e.code && TEXT[lang][e.code]) sayK(e.code, e.detail || "");
+  else sayK("error", e && e.message);
+  log(String(e && e.stack || e));
+};
+
+$("go").addEventListener("click", async () => {
+  if (writing) return;
+  lockAll(true);
+  let midi;
+  try { midi = await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (e) { sayK("denied"); lockAll(false); return; }
+  showHelp(null);
+  midi.onstatechange = null;
+  try {
+    const up = new Updater(midi, log);
+    const ota = await up.find((id) => /^ota-/i.test(id.model));
+    if (ota) {
+      ota.link.close();
+      const ok = await up.resume(image, step);
+      sayK(ok ? "done" : "stopped");
+    } else {
+      await up.install(image, meta.product, step);
+    }
+  } catch (e) { failed(e, midi); }
+  lockAll(false);
+});
+
+</script>
+</body>
+</html>
