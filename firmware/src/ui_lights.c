@@ -207,6 +207,22 @@ static int sel_live(void)
         return 0;
     return nav_page_moves();
 }
+/* (Ben, 5 Dec 2026, on 1.0.21: "can you make the select button slowly pulse from dim to full power when it is available to
+ * move through pages? on dim it just looks like it's one of the other LEDs nearby illuminating it accidentally") SEL live with
+ * nothing held: its glow, and lit on a share of the LED frames that rises and falls smoothly, dim to full and back each
+ * SEL_PULSE_MS. The scan's tick spreads the lit frames evenly (main.c fm1_timer5_irq: an accumulator stepped once a frame of
+ * the scan, ~909 a second, no flicker; one load and compare a tick otherwise, no longer pulse in the tick). The share starts
+ * at a tenth (~90 lit frames a second at least: no visible beat), its curve squared for the eye. QUIET: no pulse (nothing
+ * moves there), the hint's backlight as before. sel_pwm: lit frames of 256 (0: no pulse); sel_pwm_pos: SEL's (column << 3) |
+ * row, 0xFF: no pulse (the tick leaves the LEDs alone) */
+#define SEL_PULSE_MS 1800u
+static volatile uint8_t sel_pwm, sel_pwm_pos = 0xFFu;
+static uint32_t sel_pulse(void)
+{
+    uint32_t a = (fm1_ms % SEL_PULSE_MS) * 1024u / SEL_PULSE_MS, s = (uint32_t)(32768 - SINE[(a + 256u) & 1023u]) >> 8;   /* 0..256,
+                                                         * a raised cosine from dim */
+    return 26u + ((s * s * 229u) >> 16);
+}
 /* the button held of hold h (its own light), NB none */
 static uint32_t hold_btn(uint32_t h)
 {
@@ -412,10 +428,19 @@ static void ui_leds(void)
         if (ll_lv[c] != LL_OFF)
             led_put(ll_lv[c] == LL_LIT ? nl : ll_lv[c] == LL_GLOW ? dl : bl, id, 1);
     }
+    k = h == HC_NONE && !quiet && ll_lv[B_SCL] == LL_GLOW && sel_live();   /* SEL's pulse (sel_pulse) */
+    if (!k)
+        sel_pwm_pos = 0xFFu, sel_pwm = 0;               /* (before the LEDs: the tick lets go of SEL first) */
+    __asm__ volatile("" ::: "memory");
     for (c = 0; c < FM1_NCOL; c++) {
         fm1_led[c] = nl[c];
         fm1_led_dim[c] = (uint8_t)(dl[c] & ~nl[c]);
         fm1_led_bg[c] = (uint8_t)(bl[c] & ~nl[c] & ~dl[c]);
     }
     fm1_led_bg_ns = (uint16_t)bgns;
+    __asm__ volatile("" ::: "memory");
+    if (k) {
+        sel_pwm = (uint8_t)sel_pulse();
+        sel_pwm_pos = led_pos[panel.btn[B_SCL]];
+    }
 }

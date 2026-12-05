@@ -1068,10 +1068,11 @@ int main(int argc, char **argv)
     go_home(); ui.force = 1; frame();
     {   /* PHEBUS (21 Nov, Ben: "Dot + save on stop"): the header's unsaved dot (project.c unsaved_tick sets proj_unsaved),
          * between the beats and the battery; REC's red disc takes its place while recording; gone once saved */
-        uint16_t was = swap16(screen[16 * 240 + 231]);   /* (the screen's cues: a black dot at the band's right end) */
+        uint16_t was = swap16(screen[16 * 240 + 231]);   /* (the screen's cues: a dot at the band's right end; HOME's band black
+                                                         * (5 Dec 2026, Ben: "the bar for 'home' is white and not black"): white) */
         proj_unsaved = 1; frame();
-        check(was != C_BLACK && swap16(screen[16 * 240 + 231]) == C_BLACK && px_count(222, 8, 18, 18, C_BLACK) > 30u,
-              "unsaved work: a black dot at the header band's right end");
+        check(was != C_WHITE && swap16(screen[16 * 240 + 231]) == C_WHITE && px_count(222, 8, 18, 18, C_WHITE) > 30u,
+              "unsaved work: a dot at the header band's right end (white on HOME's black band)");
         ppm("home-unsaved");
         open_family(FAM_ENV); ui.force = 1; frame();
         check(swap16(screen[16 * 240 + 231]) == C_BLACK, "unsaved work: the dot on a sound page's band too");
@@ -1193,7 +1194,7 @@ int main(int argc, char **argv)
             uint16_t c = screen[(OP_BODY_Y + HB_Y + y) * 240 + HB_X + x];
             blocks &= c == screen[(OP_BODY_Y + HB_Y + y) * 240 + HB_X + x + 1] && c == screen[(OP_BODY_Y + HB_Y + y + 1) * 240 + HB_X + x];
         }
-        check(blocks, "HOME strip: drawn in 2 x 2 blocks");
+        check(blocks, "HOME strip: drawn in blocks (the background's 4 x 4)");
         pur = px_count(84, OP_BODY_Y, 80, 44, OP_PUR);
         check(pur == 0u, "HOME: the tape reels are gone (no reel line art in the deck)");
         ppm("home-band-still");
@@ -1219,6 +1220,104 @@ int main(int argc, char **argv)
         memcpy(trk, keep, sizeof keep); dpat = keep_dp; sync_reload = 1;
         go_home(); frames(4);
     }
+    {   /* ---- (Ben, 5 Dec 2026, on 1.0.21) THE BACKGROUND: "I rebooted three times and every time the art work on the home
+         * screen was the wiggly wavey acid lines? I asked for it to change every boot up"; "keep the lower movement ones as the
+         * low framerate options for the home screen back ground" (DESERT, BEACH, EYES; FLOW and THIRD EYE screensavers only);
+         * "much less detailed and pixelated ... reducing the quality of them rather than the framerate"; "freezing when you play
+         * loads of notes feels kinda broken" */
+        uint32_t i, bad = 0, seen = 0, n, ch, blocks, k, x, y, h0, h1, held, moved;
+        uint8_t sl = vis_bg_last, sb = vis_bg, sst = vis_style;
+        uint32_t keep_ask = gld.ask_ms, keep_hard = gld.hard, keep_wn = gld.wn, keep_ws = gld.wsum0;
+        static track_t keep[NTRK];
+        static dpat_t keep_dp;
+        char b_[160];
+        memcpy(keep, trk, sizeof keep); keep_dp = dpat;
+        for (k = 0; k < 16u; k++) {                       /* a bass line, chords, a lead and a beat (as the strip's test) */
+            uint8_t nb = (uint8_t)(36 + (k % 3u) * 7u), cd[3] = {60, 64, 67}, ld = (uint8_t)(72 + (k % 4u) * 2u), kk = 36, hh = 42;
+            put_step(&trk[0], k, k % 2u ? 0u : 1u, &nb, k % 2u ? ST_REST : ST_NOTE, 0);
+            put_step(&trk[1], k, k % 8u ? 0u : 3u, cd, k % 8u ? (k % 8u < 6u ? ST_TIE : ST_REST) : ST_NOTE, 0);
+            put_step(&trk[2], k, k % 4u == 2u ? 1u : 0u, &ld, k % 4u == 2u ? ST_NOTE : ST_REST, 0);
+            put_step(TDRUM, k, 1, k % 4u ? &hh : &kk, ST_NOTE, 0);
+            trk[0].p[P_SLEN] = trk[1].p[P_SLEN] = trk[2].p[P_SLEN] = TDRUM->p[P_SLEN] = 16;
+        }
+        for (k = 0; k < NTRK; k++) trk[k].seq_active = 1;
+        #define STAGE_HASH(hv) do { uint32_t q_; hv = 2166136261u; for (q_ = CUE_STAGE_Y * 240u; q_ < (CUE_STAGE_Y + CUE_STAGE_H) * 240u; q_++) hv = (hv ^ screen[q_]) * 16777619u; } while (0)
+        vis_bg_last = 0;
+        for (i = 0; i < 300u; i++) {                      /* 300 power-ons in a row, each the last one's kept (the settings) */
+            uint32_t before = vis_bg_last ? VIS_BGS[vis_bg_last - 1u] : 99u;
+            settings_later = 0;
+            bg_choose(i * 2654435761u + 17u);
+            bad += vis_bg == 0u || vis_bg == 3u || vis_bg == before || !settings_later || vis_bg_last < 1u || vis_bg_last > 3u ||
+                   VIS_BGS[vis_bg_last - 1u] != vis_bg;
+            seen |= 1u << vis_bg;
+        }
+        check(!bad && seen == (1u << 1 | 1u << 2 | 1u << 4),
+              "background: every power-on another scene than the last one's (kept with the settings), only DESERT, BEACH or EYES (never FLOW or THIRD EYE), all three come");
+        for (i = 0, bad = 0; i < 3u; i++) {               /* the boot picks it, even when a button held skips the boot */
+            vis_bg_last = (uint8_t)(i + 1u);
+            boot_t = 0; fm1_in.buttons = BT(B_HOME); settings_later = 0;
+            boot_draw();
+            fm1_in.buttons = 0;
+            bad += vis_bg == VIS_BGS[i] || vis_bg == 0u || vis_bg == 3u || !settings_later || boot_t != 0xFFFFu;
+        }
+        check(!bad, "background: the boot picks this power-on's (not the last one's), also when a held button skips the boot");
+        /* a song playing (the strip test's), the OSC page (art in its stage), at rest */
+        vis_style = 0;                                    /* (the screensaver FLOW: the background does not follow it) */
+        for (k = 0; k < 3u; k++) {
+            static const uint8_t SC[3] = {2u, 4u, 1u};
+            vis_bg = SC[k]; ui.saver_off = 1;
+            transport_req = 1; go_home(); frames(4); open_family(FAM_EDIT); stage_rest(); ui.force = 1; frame(); frames(8);
+            for (blocks = 1, y = 0; y < CUE_STAGE_H; y += VIS_BG_BS)   /* each 4 x 4 block one colour */
+                for (x = 0; x < 240u; x += VIS_BG_BS) {
+                    uint16_t c = screen[(CUE_STAGE_Y + y) * 240u + x];
+                    uint32_t a, b;
+                    for (b = 0; b < VIS_BG_BS && y + b < CUE_STAGE_H; b++)
+                        for (a = 0; a < VIS_BG_BS; a++)
+                            blocks &= screen[(CUE_STAGE_Y + y + b) * 240u + x + a] == c;
+                }
+            STAGE_HASH(h0);
+            for (ch = 0, n = 0; n < 63u; n++) { frame(); STAGE_HASH(h1); ch += h1 != h0; h0 = h1; }   /* ~1 s */
+            snprintf(b_, sizeof b_, "background %s: the page's stage in %u x %u blocks, %u new pictures a second (~15)", VIS_NAME[vis_bg], VIS_BG_BS, VIS_BG_BS, ch);
+            check(blocks && ch >= 14u && ch <= 17u, b_);
+            go_home(); stage_rest(); ui.force = 1; frame(); frames(8);
+            STAGE_HASH(h0);
+            for (ch = 0, n = 0; n < 63u; n++) { frame(); STAGE_HASH(h1); ch += h1 != h0; h0 = h1; }
+            snprintf(b_, sizeof b_, "background %s: HOME's stage the same scene, playing ~15 a second (%u), not FLOW", VIS_NAME[vis_bg], ch);
+            check(ch >= 14u && ch <= 17u && px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, vp[0][1]) + px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, vp[3][1]) > 0u, b_);
+        }
+        {   /* under load: the guard at work: blocks twice the size, half the pace, still moving; just after a hard cut: held
+             * VIS_BG_HOLD_MS, then moving again; CPU0 busy: a little slower */
+            vis_bg = 2u;
+            open_family(FAM_EDIT); stage_rest(); ui.force = 1; frame(); frames(8);
+            STAGE_HASH(h0);
+            for (ch = 0, n = 0; n < 63u; n++) { gld.ask_ms = fm1_ms | 1u; frame(); STAGE_HASH(h1); ch += h1 != h0; h0 = h1; }
+            for (blocks = 1, y = 0; y + 8u <= CUE_STAGE_H; y += 8u)
+                for (x = 0; x < 240u; x += 8u)
+                    blocks &= screen[(CUE_STAGE_Y + y + 7u) * 240u + x + 7u] == screen[(CUE_STAGE_Y + y) * 240u + x];
+            check(ch >= 7u && ch <= 9u && blocks, "background under the guard: still moving (~8 a second), in 8 x 8 blocks: never frozen");
+            frames(20);
+            gld.hard++; frame(); STAGE_HASH(h0);
+            for (held = 0, moved = 0, n = 0; n < 24u; n++) {
+                frame(); STAGE_HASH(h1);
+                if (h1 != h0 && !moved) moved = n + 1u;
+                h0 = h1;
+            }
+            held = moved ? moved * 16u : 999u;
+            snprintf(b_, sizeof b_, "background after a hard cut: held briefly (%u ms), then moving again", held);
+            check(held >= VIS_BG_HOLD_MS - 16u && held <= VIS_BG_HOLD_MS + 32u, b_);
+            frames(20);
+            gld.wn = 1; gld.wsum0 = 0xFFFFFFF0u;              /* CPU0 busy (vis_busy) */
+            STAGE_HASH(h0);
+            for (ch = 0, n = 0; n < 63u; n++) { frame(); STAGE_HASH(h1); ch += h1 != h0; h0 = h1; }
+            check(ch >= 9u && ch <= 12u, "background, CPU0 busy: a little slower (~11 a second), still moving");
+            gld.wn = keep_wn; gld.wsum0 = keep_ws; gld.ask_ms = keep_ask; gld.hard = keep_hard;
+        }
+        #undef STAGE_HASH
+        transport_req = 2; frames(4);
+        memcpy(trk, keep, sizeof keep); dpat = keep_dp; sync_reload = 1;
+        vis_bg_last = sl; vis_bg = sb; vis_style = sst; ui.saver_off = 0; ui.idle_t0 = fm1_ms;
+        go_home(); frames(4);
+    }
     go_home(); open_family(FAM_EDIT); ui.force = 1; frame(); ppm("page-edit");   /* (EDIT: the chain's start, OSC) */
     open_family(FAM_FX); ui.force = 1; frame(); ppm("page-fx");
     open_family(FAM_SEQ); ui.force = 1; frame(); ppm("page-pattern");
@@ -1234,8 +1333,8 @@ int main(int argc, char **argv)
         for (k = 0; k < 4u; k++)
             voice += px_count(0, 0, 240, OP_HEAD_H, TE_COL[k]) + px_count(0, OP_BODY_Y, 240, OP_KNOB_Y - OP_BODY_Y, TE_COL[k]) +
                      px_count(0, OP_KNOB_Y, 240, OP_KNOB_H, TE_COL[k]);
-        check(!strcmp(cur_page()->title, "GLOBAL") && px_count(2, 1, 46, 18, TE_G4) > 60 && voice == 0,
-              "GLO > GLOBAL: tag ALL in grey, no voice colour above the strip (no character, neutral knobs)");
+        check(!strcmp(cur_page()->title, "GLOBAL") && px_count(2, 1, 46, 18, C_WHITE) > 60 && voice == 0,
+              "GLO > GLOBAL: band black, its word white (Ben, 5 Dec: \"All black\"), no voice colour above the strip (no character, neutral knobs)");
     }
     {   /* every global parameter a page shows has its description (a label): none lost with the cuts */
         uint32_t pg, k, ok = 1;
@@ -2763,7 +2862,7 @@ int main(int argc, char **argv)
         tap(B_GLO); frames(2); ui.force = 1; frame(); ppm("menu-screen");
         check(!ui.menu && cur_cat() == CT_DEVICE && !strcmp(PAGES[ui.page].title, "SCREEN"), "GLO again: DEVICE, a GLO page: SCREEN");
         check(str_eq(cue_head_name, "DEVICE") && cue_head_n == 4u, "U5: DEVICE has GLO's band: DEVICE and its four pages' dots");
-        check(px_count(0, 0, 240, 32, TE_G4) > 2000u, "U5: DEVICE's band: the whole mix's grey");
+        check(px_count(0, 0, 240, 32, TE_G4) == 0u && px_count(0, 0, 240, 32, C_WHITE) > 100u, "U5: DEVICE's band: black, its word white (Ben, 5 Dec: \"All black\")");
         for (i2 = 0; i2 < 4u; i2++) {
             ok = !strcmp(PAGES[ui.page].title, DT[i2]) && PAGES[ui.page].fam == FAM_GLO && cur_cat() == CT_DEVICE;
             ndev += ok;
@@ -3040,8 +3139,8 @@ int main(int argc, char **argv)
             ui.force = 1; frame(); ppm("grid-stutter-empty");
             check(px_count(0, OP_BAR_Y + 24, 240, 3, TE_COL[3]) > 100u && px_count(0, OP_BAR_Y + 24, 240, 3, TE_COL[0]) == 0,
                   "STUTTER: the track strip underlines the voice still selected (DR), as on the MIX pages");
-            check(px_count(0, 0, 240, 32, TE_G4) > 2000u && str_eq(cue_head_name, "STUTTER"),
-                  "STUTTER: its band, STUTTER on the whole mix's grey");
+            check(px_count(0, 0, 240, 32, TE_G4) == 0u && px_count(0, 0, 240, 32, C_WHITE) > 100u && str_eq(cue_head_name, "STUTTER"),
+                  "STUTTER: its band black, STUTTER in white (Ben, 5 Dec: \"All black\")");
             check(sel_chip(cv_, &cr, &cc) && !strcmp(cv_, "1/4") && cc == C_WHITE, "STUTTER: SELECT's chip names the pad (1/4, white: the whole mix)");
             encs[panel.enc[EN_SELECT]] = 1; frame();
             check(stl_sel() == PF_S8 && sel_chip(cv_, &cr, &cc) && !strcmp(cv_, "1/8"), "STUTTER: SELECT a detent: the next pad, 1/8 (named)");
@@ -4206,16 +4305,17 @@ int main(int argc, char **argv)
         char b[96];
         uint32_t vcols = 0;
         /* (the screen's cues, Ben 5 Dec 2026, mock 01-home-A) HOME: the band HOME in the whole mix's grey and the pattern
-         * playing's letter; the stage the FLOW band (the four voices' levels); the knob cues the selected voice's; the mascots.
+         * playing's letter; the stage the background scene (the four voices' levels); the knob cues the selected voice's; the mascots.
          * The SYNTH, DRUM and PERFORM rows are gone (the keys show the steps, the strip the voices) */
         go_home(); track_select(0); frames(2);
         for (i = 0; i < NTRK; i++) trk[i].p[P_MUTE] = 0;
         song.solo = 0; drum_mute = drum_solo = 0; perf.lat = 0; stl.act = 1; live_sec = -1; live_req = -1;
         stage_rest(); ui.force = 1; frame(); ppm("home-zones");
-        check(px_count(0, 0, 240, 32, TE_G4) > 3000u && str_eq(cue_head_name, "HOME") && px_count(200, 0, 40, 32, C_BLACK) == 0u,
-              "HOME: the band HOME in the whole mix's grey, no letter while no pattern plays");
+        check(px_count(0, 0, 240, 32, C_BLACK) > 6000u && px_count(0, 0, 120, 32, C_WHITE) > 200u && px_count(0, 0, 240, 32, TE_G4) == 0u &&
+              str_eq(cue_head_name, "HOME") && px_count(200, 0, 40, 32, C_WHITE) == 0u,
+              "HOME: the band black, HOME in white (5 Dec 2026, Ben: \"the bar for 'home' is white and not black\"), no letter while no pattern plays");
         live_sec = 1; ui.force = 1; frame();
-        check(px_count(200, 0, 40, 32, C_BLACK) > 60u, "HOME: the pattern playing's letter (B) at the band's right");
+        check(px_count(200, 0, 40, 32, C_WHITE) > 60u, "HOME: the pattern playing's letter (B) at the band's right, white");
         live_sec = -1; ui.force = 1; frame();
         check(px_count(0, CUE_KNOB_Y, 240, 34, TE_COL[0]) > 200u && px_count(0, CUE_KNOB_Y, 240, 34, TE_COL[1]) == 0u,
               "HOME: the knob cues in the selected voice's colour (voice 1)");
@@ -4229,7 +4329,7 @@ int main(int argc, char **argv)
               "HOME: a muted voice's yellow M, a soloed voice's ice-blue S, in the strip under its knob");
         trk[1].p[P_MUTE] = 0; song.solo = 0;
         perf.lat = 1u << PF_SWDN | 1u << PF_PHASER; ui.force = 1; frame(); ppm("home-zones-perform");
-        check(px_count(96, 2, 140, 28, C_BLACK) > 300u, "HOME: PERFORM pads latched: PF 2 in a black chip in the band");
+        check(px_count(96, 2, 140, 28, C_WHITE) > 300u, "HOME: PERFORM pads latched: PF 2 in a chip in the band (white on HOME's black)");
         perf.lat = 0; ui.force = 1; frame();
         (void)z0, (void)z1, (void)z2, (void)vcols, (void)ok;
         /* the HOME knob row: the four values one size (the pages' dials: one tall face; DECAY was a small "2.52S") */
@@ -4493,9 +4593,9 @@ int main(int argc, char **argv)
         check(px_count(2, OP_KNOB_Y, 58, 18, TE_COL[0]) > 10u && px_count(62, OP_KNOB_Y, 58, 18, TE_COL[0]) > 10u,
               "SEQ held (wave 10): KNOB 1 RATE, KNOB 2 SHIFT (it was EDIT held's)");
         let_go(B_SEQ); frames(16);
-        /* HOME: the screensaver's way written on it: a ">" after the FLOW band */
+        /* HOME: the screensaver's way written on it: a ">" after the FLOW band (gone: the background is the stage) */
         go_home(); ui.force = 1; frame();
-        check(!stg_art_now || 1, "HOME: (the screen's cues) the FLOW band is the stage, no \">\": SELECT right opens the screensaver as ever");
+        check(!stg_art_now || 1, "HOME: (the screen's cues) the background is the stage, no \">\": SELECT right opens the screensaver as ever");
         go_home(); track_select(0); frames(2);
     }
     /* ================= (wave 9) HOW TO MOVE AROUND: Ben, 23 Nov 2026, 08:25 and 08:42 (SPEC.md). A labelled button steps
@@ -5989,6 +6089,40 @@ int main(int argc, char **argv)
             disco = DISCO_NORMAL; frames(2);
             check(ok, "SEL's light: QUIET keeps it (a hint at the backlight's pulse)");
         }
+        {   /* (Ben, 5 Dec 2026, on 1.0.21: "make the select button slowly pulse from dim to full power when it is available to
+             * move through pages? on dim it just looks like it's one of the other LEDs nearby illuminating it accidentally"):
+             * live with nothing held: the glow under it and the share of lit scan frames rising and falling smoothly, dim (a
+             * tenth) to full and back about every 1.8 s; held controls (lit), QUIET, and SEL dark: no pulse */
+            uint32_t n, lo = 999, hi = 0, step = 0, pos = 1, prev = 0, ups = 0, glow = 1;
+            su_filt(); chain_goto(FAM_FLT, "FILT"); frames(3);
+            ok = nav_page_moves();
+            for (n = 0; n < 240u; n++) {                  /* ~3.8 s */
+                frame();
+                pos &= sel_pwm != 0u && sel_pwm_pos == led_pos[panel.btn[B_SCL]];
+                glow &= led_lv[B_SCL] == LL_GLOW;
+                lo = sel_pwm < lo ? sel_pwm : lo, hi = sel_pwm > hi ? sel_pwm : hi;
+                if (n) {
+                    uint32_t d = sel_pwm > prev ? sel_pwm - prev : prev - sel_pwm;
+                    step = d > step ? d : step;
+                    ups += sel_pwm > prev && n > 1u;
+                }
+                prev = sel_pwm;
+            }
+            printf("  SEL pulse: share %u..%u of 256, the largest step a frame %u\n", lo, hi, step);
+            check(ok && pos && glow && lo >= 20u && lo <= 32u && hi >= 250u && step <= 12u && ups > 60u,
+                  "SEL's light, live: pulses slowly, dim (a tenth lit) to full and back, smoothly (the scan spreads the lit frames: main.c)");
+            press(B_GLO); frames(F_SHOW);
+            ok = led_lv[B_SCL] == LL_LIT && !sel_pwm && sel_pwm_pos == 0xFFu;
+            let_go(B_GLO); frames(3);
+            disco = DISCO_QUIET; frames(3);
+            ok &= !sel_pwm && sel_pwm_pos == 0xFFu && led_lv[B_SCL] != LL_OFF;
+            disco = DISCO_NORMAL; frames(3);
+            ok &= sel_pwm != 0u;
+            su_home(); vis_open(); vis_on = VIS_OVER | VIS_AUTO; frames(3);
+            ok &= !sel_pwm && sel_pwm_pos == 0xFFu && led_lv[B_SCL] == LL_OFF;
+            vis_on = 0; su_home(); frames(3);
+            check(ok, "SEL's light: no pulse under a hold that lights it (lit), in QUIET (the hint's backlight), nor when dark");
+        }
         #undef SELCHK
         #undef SELFP
         check(!bad && nlit >= 20u && ndark >= 5u, "SEL's light: lit <=> a press of it does something, on every page of a synth voice and of the drums, the GRID, the drum screen");
@@ -6237,7 +6371,7 @@ int main(int argc, char **argv)
             for (o = 0; o < NTRK; o++)
                 bad += px_count(0, 0, 240, OP_BAR_Y, TE_COL[o]) + px_count(0, 0, 240, OP_BAR_Y, TE_MID[o]) + px_count(0, 0, 240, OP_BAR_Y, TE_DIM[o]);
             ok &= song.sel == v && px_count(0, OP_BAR_Y + 24, 240, 3, TE_COL[v]) > 100u && nav_tabs_fit;   /* (review V1: the legend may drop its word) */
-            ok &= px_count(2, 1, 46, 18, TE_G4) > 40u;    /* (the tag MIX, white-grey) */
+            ok &= px_count(2, 1, 46, 18, C_WHITE) > 40u;    /* (the band black, its word white: Ben, 5 Dec, "All black") */
             snprintf(nm, sizeof nm, "w14-stut-v%u", (unsigned)v + 1u);
             ppm(nm);
             tap(B_FX); frames(2);

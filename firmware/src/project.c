@@ -1002,7 +1002,8 @@ typedef struct {
     uint8_t song_rsv[36];                          /* (PHEBUS wave 1) where the song order was (KARMA's SONG screen, cut):
                                                     * kept so the layout stays; read and written as zeros, ignored. (5 Dec
                                                     * 2026) bytes 0, 1: PERSIST_RQ and the REC screen's QUANT (seq.c
-                                                    * rec_quant; without the mark: 0 %) */
+                                                    * rec_quant; without the mark: 0 %); byte 2: the last power-on's
+                                                    * background scene (panel.c vis_bg_last; without the mark: none) */
     uint32_t lights;                               /* SLOOP 2.3: the backlight (panel.c lights_word); appended,
                                                     * so 2.2 still reads its part (st_load cuts at its size) */
 } persist_t;
@@ -1010,10 +1011,12 @@ typedef struct {
 _Static_assert(sizeof(persist_t) == PERSIST_SIZE_V22 + 4u, "lights: the last word, no padding before it");
 _Static_assert(__builtin_offsetof(persist_t, song_rsv) == 48u, "the old song order: bytes 48..83 of the settings");
 #define PERSIST_MAGIC 0x50455233u                  /* "PER3" (with the old song order's 36 bytes) */
-#define PERSIST_RQ 0x51u                           /* 'Q': song_rsv[1] is REC QUANT (an old song order's bytes: no mark) */
+#define PERSIST_RQ 0x51u                           /* 'Q': song_rsv[1] is REC QUANT, [2] the background's last (an old song
+                                                    * order's bytes: no mark) */
 static void persist_rq_get(const persist_t *p)
 {
     rec_quant = (uint8_t)(p->song_rsv[0] == PERSIST_RQ && p->song_rsv[1] <= 100u ? p->song_rsv[1] : 0u);
+    vis_bg_last = (uint8_t)(p->song_rsv[0] == PERSIST_RQ && p->song_rsv[2] <= 3u ? p->song_rsv[2] : 0u);
 }
 #if FELUCCA_FLASH
 static persist_t persist_saved;
@@ -1052,7 +1055,7 @@ static void persist_boot(void)                    /* before settings_init / pane
                 p.lights = 0;
             persist_rq_get(&p);                    /* (5 Dec 2026) REC QUANT */
             memset(p.song_rsv, 0, sizeof p.song_rsv);   /* (an old song order: ignored, cleared at the next save) */
-            p.song_rsv[0] = PERSIST_RQ, p.song_rsv[1] = rec_quant;
+            p.song_rsv[0] = PERSIST_RQ, p.song_rsv[1] = rec_quant, p.song_rsv[2] = vis_bg_last;
             persist_saved = p;
         } else if (n == (int)(8u + sizeof(panel_t)) && p.magic == 0x50455231u) {   /* "PER1": palette, panel */
             const uint32_t *w = (const uint32_t *)&p;
@@ -1200,6 +1203,7 @@ static void persist_fill(persist_t *p)              /* the settings as they are 
     p->lights = lights_word();
     p->song_rsv[0] = PERSIST_RQ;                   /* (5 Dec 2026) REC QUANT */
     p->song_rsv[1] = rec_quant;
+    p->song_rsv[2] = vis_bg_last;                  /* (5 Dec 2026) the background's last */
 }
 
 static void settings_save(void)
@@ -1254,7 +1258,7 @@ static uint32_t settings_restore(const void *raw, uint32_t n)
         return 2;
     persist_rq_get(&p);                             /* (5 Dec 2026) REC QUANT, if the backup has it */
     memset(p.song_rsv, 0, sizeof p.song_rsv);       /* (a backup's old song order: ignored) */
-    p.song_rsv[0] = PERSIST_RQ, p.song_rsv[1] = rec_quant;
+    p.song_rsv[0] = PERSIST_RQ, p.song_rsv[1] = rec_quant, p.song_rsv[2] = vis_bg_last;
     if (!flash_ok || settings_write(&p))
         return 4;
     persist_saved = p;

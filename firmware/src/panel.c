@@ -119,6 +119,8 @@ static uint8_t usb_stems_set;                   /* menu USB AUDIO = STEMS: the 6
 #endif
 #define VIS_N 5u                                /* the screensavers: FLOW, EYES, DESERT, THIRD EYE, BEACH (ui_vis.c) */
 static uint8_t vis_style;                       /* the screensaver shown, 0..VIS_N-1 (ui_vis.c) */
+static uint8_t vis_bg_last;                     /* (5 Dec 2026) the last power-on's background scene, 1..3 (0: none): ui_vis.c
+                                                 * bg_choose; kept with the settings (project.c persist_t song_rsv[2]) */
 static uint32_t saver_off_get(void);            /* (Ben, 26 Nov 2026) GLO > DEVICE > SCREEN > SAVER OFF: bit 3 (ui_input.c) */
 static void saver_off_set(uint32_t off);
 static uint32_t lights_word(void)

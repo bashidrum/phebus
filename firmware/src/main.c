@@ -28,6 +28,22 @@ FM1_HOT void fm1_timer5_irq(void)
     static uint32_t sub, owed;
     uint32_t t0 = fm1_ticks(), usb_due = sub % 5u == 0u;
     fm1_timer5_ack();
+    {   /* (5 Dec 2026) SEL's slow pulse (ui_lights.c sel_pwm): lit on sel_pwm of every 256 frames of the scan, spread evenly
+         * (stepped once a frame, ~909 a second), set again every tick before the scan reads it (ui_leds rewrites fm1_led) */
+        static uint16_t fr;
+        static uint8_t acc, on;
+        uint32_t q = sel_pwm_pos;
+        if (q != 0xFFu) {
+            uint8_t *c = &fm1_led[q >> 3], b = (uint8_t)(1u << (q & 7u));   /* (ui_input.c led_pos: a column of the scan) */
+            if ((uint16_t)fm1_in.frames != fr) {
+                uint32_t a = acc + (uint32_t)sel_pwm;
+                fr = (uint16_t)fm1_in.frames;
+                on = (uint8_t)(a > 255u);
+                acc = (uint8_t)a;
+            }
+            *c = on ? (uint8_t)(*c | b) : (uint8_t)(*c & ~b);
+        }
+    }
     fm1_input_tick();
     {   /* milliseconds from the 24 MHz TIMER4 (robust to a late tick) */
         static uint32_t last, acc;

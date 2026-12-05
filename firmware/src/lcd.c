@@ -7,7 +7,7 @@
  * while the last strip of a frame goes out. */
 /* pins and SPI1: hal/fm1_lcd_hw.h */
 #ifndef LCD_BAUD
-#define LCD_BAUD 4u                /* lsb/(BAUD+1): 4 = 12 MHz */
+#define LCD_BAUD 2u                /* lsb/(BAUD+1): 2 = 20 MHz (Ben, 5 Dec: "Try 20 MHz"; 4 was 12 MHz) */
 #endif
 
 static uint8_t lcd_small[64];

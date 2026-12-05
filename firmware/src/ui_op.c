@@ -838,7 +838,7 @@ static void op_mix_draw(const char *const val[4], const int32_t ratio[4], uint32
 
 /* ----------------------------------------------------------------- HOME --- */
 static uint32_t home_band_tick(void);                   /* ui_vis.c */
-static void home_band(int32_t x0, int32_t y0, uint32_t w, uint32_t h);
+static void home_band(uint32_t moving);
 /* HOME (PHEBUS wave 7; Ben's picker "HOME: B: three zones", review/direction/mock-home-B: SYNTH, DRUM and PERFORM panels,
  * one per pillar). Between the header (PATTERN A..D while one plays, the unsaved dot) and the knobs:
  *   deck     the bar of the selected track's loop, a strip of the FLOW backdrop moving with the four voices' levels (Ben
@@ -888,9 +888,10 @@ static void home_kit_name(char *nm)                     /* (wave 12) the kit's n
 {
     drum_kit_name(nm, 11);
 }
-static void op_home_body(void)                          /* (the screen's cues, mock 01-home-A) the stage: the FLOW band, the
-                                                         * four voices' levels moving it, a few frames a second as the art
-                                                         * (still when nothing moves, and in QUIET) */
+static void op_home_body(void)                          /* (the screen's cues, mock 01-home-A) the stage: the power-on's
+                                                         * background scene (ui_vis.c home_band), the four voices' levels
+                                                         * moving it at the art's pace (still when nothing moves, and in
+                                                         * QUIET) */
 {
     uint32_t moving;
     op_band_tick();
@@ -898,7 +899,7 @@ static void op_home_body(void)                          /* (the screen's cues, m
     home_inv_zone = (uint8_t)(home_fx ? 4u : song.sel & 3u);
     home_zone_sig[0] = moving;
     if (stage_open(STG_ART | STG_OWN | (moving ? 0u : STG_STILL), 0x40E5u)) {
-        home_band(0, 0, 240, CUE_STAGE_H);
+        home_band(moving);
         stage_close();
     }
 }

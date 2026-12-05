@@ -3,7 +3,7 @@
  * the buttons actually do and vaguely keeping track of things, and art work". One grid on every screen, top to bottom:
  *
  *   header band   y 0..31    the page's name in the 2x face, black on the colour of what the page acts on (a voice's; the
- *                            whole mix's grey), page dots at the right, a big - and + only where OCT- / OCT+ do something
+ *                            whole mix's grey; HOME's: white on black), page dots at the right, a big - and + only where OCT- / OCT+ do something
  *   play strip    y 32..35   a 60 px segment across with the bar's position, red while recording; gone when stopped
  *   stage         y 36..135  art at rest (his screensaver scene, a slow-moving backdrop), or the page's picture where one says
  *                            something; while a knob turns: that knob big, ~1.2 s after the last touch, then a 0.3 s 2 x 2
@@ -13,8 +13,8 @@
  *   track strip   y 212..239 the mascots, as ever (ui_op.c op_trackbar)
  *
  * Nothing he must read at rest is under 32 px tall (the small face stays for LOAD, ABOUT and SYSTEM, read up close). Each zone
- * redraws only when its signature changes; the art a few times a second, held still under the overload guard as the
- * screensaver is (ui_vis.c vis_guard), slower while CPU0 is busy (vis_busy). Included by ui_studio.c. */
+ * redraws only when its signature changes; the art (the power-on's background scene, low resolution) ~15 times a second,
+ * coarser and slower under load, held only just after the guard cut hard (ui_vis.c vis_bg_pace). Included by ui_studio.c. */
 #define CUE_HEAD_H 32
 #define CUE_STRIP_Y 32
 #define CUE_STAGE_Y 36
@@ -23,15 +23,13 @@
 #define CUE_KNOB_H 76                                   /* (to the track strip's rule: rows 210, 211 black) */
 #define CUE_HOLD_MS 1200u                               /* the detail stays this long after the last touch */
 #define CUE_FADE_MS 300u                                /* then dissolves, two checker steps */
-#define CUE_ART_MS 200u                                 /* the art's pace (~5 a second); twice as long while CPU0 is busy */
 
 static uint32_t nav_cat(uint32_t *k, uint32_t *n);      /* (ui_nav.c) */
 static void pm_words(const char **m, const char **p);   /* (ui_input.c) */
 static int32_t batt_level(void);                        /* (ui_draw.c) */
 static uint8_t proj_unsaved;                            /* (ui_op.c) */
-static int vis_guard(void);                             /* (ui_vis.c) */
-static int vis_busy(void);
-static void vis_stage_paint(uint32_t frames);           /* (ui_vis.c: the scene into the stage's canvas) */
+static uint32_t vis_bg_pace(void);                      /* (ui_vis.c: the background's pace, 0: held) */
+static void vis_stage_paint(void);                      /* (ui_vis.c: the background scene into the stage's canvas) */
 static int msg_rec(void);                               /* (ui_drum.c) */
 
 /* the header's word for each category: the page's family, whole where it fits beside its dots (Ben's Rytm words kept: SRC,
@@ -47,14 +45,15 @@ static const char *const CUE_NAME[CT_N] = {
     [CT_KITS] = "KITS", [CT_STUT] = "STUTTER", [CT_PROJ] = "PROJECT",
 };
 
-/* the band's colour: a voice's own; anything else (the whole mix's, white, a grey) the whole mix's grey; red stays red (REC) */
+/* the band's colour: a voice's own; anything else (the whole mix's, white, a grey) the whole mix's grey; red stays red (REC),
+ * black too (HOME's: Ben, 5 Dec 2026, "I also don't love that the bar for 'home' is white and not black": its word white) */
 static uint16_t cue_fill(uint16_t c)
 {
     uint32_t v;
     for (v = 0; v < 4u; v++)
         if (TE_COL[v] == c)
             return c;
-    return c == TE_RED ? c : G_4;
+    return c == TE_RED ? c : C_BLACK;   /* (Ben, 5 Dec: "All black": every whole-mix band black, its words white) */
 }
 static int32_t sp_t = 40, sp_b = 114, sp_l = 8, sp_r = 232;   /* (ui_op.c's plots: their rows and columns, set by who draws) */
 static uint32_t cue_hash(uint32_t h, const char *s) { return studio_hash(h * 31u + 7u, s ? s : "\1"); }
@@ -70,7 +69,7 @@ static int cue_batt_low(void) { return song.batt_raw && batt_level() <= 1 && !(u
  * letter, a number) or the page dots between a big - and + (pm: bit 0 OCT- does something, bit 1 OCT+) */
 static void cue_band(const char *name, uint16_t col, uint32_t n, uint32_t k, uint32_t pm, const char *right, uint32_t *cache)
 {
-    uint16_t bg = cue_fill(col), fg = C_BLACK;
+    uint16_t bg = cue_fill(col), fg = bg == C_BLACK ? C_WHITE : C_BLACK;
     char nm[12];
     int32_t x = 236, room;
     uint32_t sig = cue_hash(cue_hash(n * 977u + k * 31u + pm * 7u + bg * 3u + (uint32_t)cue_batt_low() * 99991u + (uint32_t)(cue_dot_play + 1) * 7919u +
@@ -184,7 +183,7 @@ static void cue_strip(uint16_t col, uint32_t *cache)
 {
     const track_t *t = song.sel == TRK_DRUM ? TDRUM : TSEL;
     uint32_t len = trk_len(t), pos = song.playing && len ? t->seq_idx % len % 16u : 0u;
-    uint16_t c = song.rec || sr_on ? TE_RED : cue_fill(col) == G_4 ? G_5 : col;
+    uint16_t c = song.rec || sr_on ? TE_RED : cue_fill(col) == C_BLACK ? G_5 : col;
     uint32_t sig = song.playing ? 1u + pos * 7u + c * 131u : 0u;
     if (!ui.force && sig == *cache)
         return;
@@ -266,7 +265,7 @@ static void stage_mask(uint32_t ph)
 }
 static void stage_detail(void)                          /* the whole stage: name, value big, bar */
 {
-    uint16_t c = cue_fill(stg.col) == G_4 ? G_4 : stg.col;
+    uint16_t c = cue_fill(stg.col) == C_BLACK ? G_4 : stg.col;
     int32_t vw = text_w(&FONT_XL, stg.val);
     cv_rect(0, 0, 240, CUE_STAGE_H, C_BLACK);
     if (stg_fn) {
@@ -287,7 +286,7 @@ static void stage_detail(void)                          /* the whole stage: name
 }
 static void stage_corner(void)                          /* over a picture: the name top left, the value top right */
 {
-    uint16_t c = cue_fill(stg.col) == G_4 ? G_4 : stg.col;
+    uint16_t c = cue_fill(stg.col) == C_BLACK ? G_4 : stg.col;
     int32_t lw = text_w(&FONT_L, stg.lab) + 12, vw = text_w(&FONT_XL, stg.val);
     if (stg_fn) {
         stage_detail();
@@ -335,11 +334,11 @@ static int stage_open(uint32_t kind, uint32_t sig)
         cv_blit(0, CUE_STAGE_Y);
         return 0;
     }
-    if ((kind & STG_ART) && !(kind & STG_STILL) && (ph != 1u || ui.msg_t)) {   /* the art's pace: a frame each CUE_ART_MS, held
-                                                         * under the guard */
-        uint32_t every = vis_busy() ? 2u * CUE_ART_MS : CUE_ART_MS;
-        if (vis_guard())
-            stg.art_ms = fm1_ms;
+    if ((kind & STG_ART) && !(kind & STG_STILL) && (ph != 1u || ui.msg_t)) {   /* the art's pace (ui_vis.c vis_bg_pace: 0,
+                                                         * held a moment after the guard cut hard) */
+        uint32_t every = vis_bg_pace();
+        if (!every)
+            stg.art_ms = fm1_ms - 4096u;                /* (held: the next picture the moment it may move again) */
         else if (fm1_ms - stg.art_ms >= every || ui.force)
             stg.art_n++, stg.art_ms = fm1_ms;
         art = stg.art_n;
@@ -362,7 +361,7 @@ static int stage_open(uint32_t kind, uint32_t sig)
         return 0;
     }
     if (kind == STG_ART)
-        vis_stage_paint(1u);
+        vis_stage_paint();
     stg.go = 1;
     return 1;
 }

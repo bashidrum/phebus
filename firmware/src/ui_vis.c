@@ -31,6 +31,9 @@ static struct {
 static uint32_t vis_rng;                            /* the dice for the boot's and the screensaver's pick (vis_stir) */
 static uint8_t vis_last;                            /* the picture shown last: the next pick is another one */
 static uint16_t vp[4][4];                           /* this picture's colours of each voice: dark, body, bright, hot */
+/* the columns a row of DESERT, BEACH or EYES works out: from vis_bo every vis_bx (the screensaver: every 2nd, 2 x 2 blocks; the
+ * background's blocks: one in the middle of each, vis_bg_paint) */
+static uint8_t vis_bx = 2u, vis_bo;
 
 /* shown: over HOME's TRACKS screen (as ever) or, VIS_OVER, over the page it was opened on (seq.c vis_on) */
 static int vis_shown(void) { return vis_on && !ui.menu && ((vis_on & VIS_OVER) || cur_page()->scope == SC_TRK); }
@@ -110,11 +113,8 @@ static int32_t vis_tear_at(uint32_t t0, uint32_t sy)
         d >>= 1;
     return (h >> 28) & 1u ? d : -d;
 }
-static uint8_t fl_still;                            /* (HOME's strip: it stands still when stopped, so no tear in it) */
 static int32_t vis_tear(uint32_t sy)
 {
-    if (fl_still)
-        return 0;
     uint32_t t0 = (fm1_ms & ~32767u) + 10000u + (vis_hash(fm1_ms >> 15, 0x51u) >> 8) % 12000u;
     if (fm1_ms - t0 < 160u)
         return vis_tear_at(t0, sy);
@@ -265,14 +265,15 @@ static void eye_set(uint32_t i, int32_t x, int32_t y, int32_t hw, int32_t hh0, i
 {
     static const uint8_t RC[4] = {2, 1, 0, 3};      /* the iris rings: bright, body, dark, hot */
     int32_t r = (hh * hh + hw * hw) / (2 * hh), r0 = (hh0 * hh0 + hw * hw) / (2 * hh0), g = hw / 5, off;
+    int32_t lw = vis_bx > 2u ? vis_bx : 2, ew = vis_bx > 2u ? vis_bx : 3;   /* (the lines: a block wide in the background's) */
     uint32_t j;
     ey[i].x = x, ey[i].y = y;
     ey[i].c = r - hh;                               /* the lids: circles r, their centres c below and above */
     ey[i].r2 = r * r;
-    ey[i].o2 = (r + 2) * (r + 2);
+    ey[i].o2 = (r + lw) * (r + lw);
     ey[i].c0 = r0 - hh0;                            /* the echoes: the open lens grown by g and 2g, 3 px wide */
-    ey[i].k1 = (r0 + g) * (r0 + g), ey[i].k1e = ey[i].k1 + 6 * (r0 + g);
-    ey[i].k2 = (r0 + 2 * g) * (r0 + 2 * g), ey[i].k2e = ey[i].k2 + 6 * (r0 + 2 * g);
+    ey[i].k1 = (r0 + g) * (r0 + g), ey[i].k1e = ey[i].k1 + 2 * ew * (r0 + g);
+    ey[i].k2 = (r0 + 2 * g) * (r0 + 2 * g), ey[i].k2e = ey[i].k2 + 2 * ew * (r0 + 2 * g);
     ey[i].rp2 = rp * rp;
     ey[i].ri2 = ri * ri;
     ey[i].fi2 = ey[i].rw < 768u ? ri * ri + 30 : (rp + 5) * (rp + 5);   /* (every pixel: the iris, or round the pupil) */
@@ -356,12 +357,14 @@ static void eyes_over(uint16_t *q, int32_t sy)      /* the eyes over row sy (pai
             }
         }
     }
-    for (x = 0; x < 240u; x += 2u)
+    for (x = vis_bo; x < 240u; x += vis_bx)
         if (own[x >> 1] < 4u) {
             uint16_t c = eyes_px(own[x >> 1], (int32_t)x, sy);
             if (c != VIS_KEEP)
                 q[x] = q[x + 1u] = swap16(c);
         }
+    if (vis_bx > 2u)                                /* (the background's blocks: one pixel each, no finer edges) */
+        return;
     VIS_ROW2(q);
     for (k = 0; k < nf; k += 2u) {
         int32_t a = fx[k] < 0 ? 0 : fx[k], b = fx[k + 1u] > 240 ? 240 : fx[k + 1u], i;
@@ -395,7 +398,7 @@ static void eyes_prep(void)
     ey_ring = (int32_t)((vs.tq >> 9) & 15u);
     ey_n = 4;
     for (i = 0; i < 4u; i++) {
-        ey[i].rw = 512;                             /* (rings 2 px) */
+        ey[i].rw = vis_bx > 2u ? 256u * vis_bx : 512u;   /* (rings 2 px; the background's: a block) */
         int32_t e = vs.e[i], x = 120 + (icos(ang + i * 256u) * R >> 15), y = 120 + (isin(ang + i * 256u) * R >> 15);
         eye_set(i, x, y, EYE_HW, EYE_HH, (int32_t)eye_blink(T, i, EYE_HH), i, 3 + e * 5 / 256 + vs.flash[i] / 4, 13 + e * 2 / 256, (uint32_t)e);
         ey[i].gx = clamp((tx - x) / 6, -9, 9);
@@ -407,8 +410,9 @@ static void eyes_back_row(uint16_t *q, int32_t sy)   /* the rings and the star, 
 {
     int32_t aw = vis_abs(sy - 120), n, a, b, x;
     memset(q, 0, 240u * sizeof(uint16_t));
-    for (n = 2; n < 12; n++) {                      /* ring n: the octagonal distance d - ey_ring in [16n, 16n + 2) */
-        int32_t lo = 16 * n + ey_ring, hi = lo + 2, seg;
+    for (n = 2; n < 12; n++) {                      /* ring n: the octagonal distance d - ey_ring in [16n, 16n + 2) (the
+                                                     * background's: a block wide) */
+        int32_t lo = 16 * n + ey_ring, hi = lo + (vis_bx > 2u ? vis_bx : 2), seg;
         uint16_t c = swap16(ey_bg[n & 3]);
         for (seg = 0; seg < 2; seg++) {
             if (!seg)                               /* ax < aw: d = aw + ax * 3 / 8 */
@@ -466,7 +470,7 @@ static void desert_row(uint16_t *q, int32_t sy, int sky)   /* (sky 0: the sky le
     if (dh > -14 && dh < 24)                        /* the shimmer */
         dx = isin((uint32_t)sy * 90u + T * 24u) * 2 >> 15;
     dx += vis_tear((uint32_t)sy);                   /* (the rare tear) */
-    for (x = 0; x < 240u; x += 2u) {
+    for (x = vis_bo; x < 240u; x += vis_bx) {
         int32_t sx = dx ? clamp((int32_t)x + dx, 0, 239) : (int32_t)x, s = s0, cx = sx - 120;
         uint32_t xi = (uint32_t)sx >> 1;
         uint16_t c = C_BLACK;
@@ -487,8 +491,14 @@ static void desert_row(uint16_t *q, int32_t sy, int sky)   /* (sky 0: the sky le
                     r++;
                 int32_t ro = (r * 29) >> 5;         /* (the old sun's radius here: it is drawn 32/29 as large) */
                 xs = ro - rip + 48;
-                c = ro < 7 ? C_WHITE : ro < rs ? (xs % 6 == 5 ? C_BLACK : vp[(xs / 6) & 3][1 + ((xs / 6) & 1)])
-                                     : ro < rs + 22 && xs % 6 < 2 ? vp[(xs / 6) & 3][0] : C_BLACK;
+                if (vis_bx > 2u) {                  /* (the background's blocks: a ring a block wide, no black line between;
+                                                     * the halo's every other block) */
+                    int32_t k = xs / (int32_t)vis_bx;
+                    c = ro < 7 ? C_WHITE : ro < rs ? vp[k & 3][1 + (k & 1)] : ro < rs + 22 && !(k & 1) ? vp[k & 3][0] : C_BLACK;
+                } else {
+                    c = ro < 7 ? C_WHITE : ro < rs ? (xs % 6 == 5 ? C_BLACK : vp[(xs / 6) & 3][1 + ((xs / 6) & 1)])
+                                         : ro < rs + 22 && xs % 6 < 2 ? vp[(xs / 6) & 3][0] : C_BLACK;
+                }
             } else if (sy < DS_HOR - 6) {
                 uint32_t hs = vis_hash(xi, (uint32_t)sy >> 1);
                 if ((hs >> 24) < 2u)
@@ -611,7 +621,7 @@ static void beach_row(uint16_t *q, int32_t sy)      /* rows sy, sy + 1 */
         D = 160000 / (dz + 40);
         td = vis_tear((uint32_t)sy);
     }
-    for (x = 0; x < 240u; x += 2u) {
+    for (x = vis_bo; x < 240u; x += vis_bx) {
         int32_t xi = (int32_t)x, shore = BH_SHORE + lap + (isin(x * 2u + T * 2u) * 3 >> 15);
         uint16_t c;
         if (sy < BH_HOR) {                          /* the sky: bands of a sunset, their edges swaying a little; a low sun; stars */
@@ -818,68 +828,131 @@ static void vis_draw(void)
     vis_name_t = (uint8_t)(vis_name_t > every / 2u ? vis_name_t - every / 2u : 0u);
 }
 
-/* ---- (the screen's cues, Ben 5 Dec 2026: "art = his chosen screensaver scene", "slow-moving backdrop") the scene in the
- * stage, y 36..135: rows VIS_STAGE_Y0[st] .. + 99 of the screensaver's own picture (its middle: the eye, the sun, the beach
- * and its four), into the canvas the stage set up (240 x 100, ui_cue.c stage_open: no RAM of its own). Called a few times a
- * second at most (ui_cue.c CUE_ART_MS), never under the overload guard; the scene's clock and the voices' levels move on as
- * the screensaver's do */
+/* ---- THE BACKGROUND (Ben, 5 Dec 2026, on 1.0.21): the art in the stage of HOME and the pages (ui_cue.c, y 36..135).
+ * "keep the lower movement ones as the low framerate options for the home screen back ground": DESERT ("The sunset looks
+ * good"), BEACH ("The characters on the beach look really good"), EYES ("The rotating 4 eyes work well"); FLOW and THIRD EYE
+ * ("the wiggles don't look good there") are screensavers only. One of the three each power-on, never the last one's (bg_choose;
+ * vis_bg_last kept with the settings). "much less detailed and pixelated ... a bit like a 8 bit version, fewer pixels at play
+ * makes the load lighter so it doesn't feel shuddery": the screensaver's own picture (its middle rows, VIS_STAGE_Y0) worked out
+ * once in each VIS_BG_BS x VIS_BG_BS block (the pixel in its middle) and the block filled, VIS_BG_MS apart; its motion at the
+ * screensaver's pace. Under load it does not freeze ("freezing when you play loads of notes feels kinda broken"): CPU0 busy,
+ * a little slower; the guard at work, blocks twice the size at half the pace; held only just after the guard had to cut
+ * hard (vis_bg_pace). Into the canvas the stage set up (240 x 100: no RAM of its own). */
+#define VIS_BG_BS 4u                                    /* the block (px) */
+#define VIS_BG_MS 60u                                   /* the pace: ~15 a second (every 4th frame) */
+#define VIS_BG_HOLD_MS 120u                             /* held this long after the guard cut hard (a note or a late half) */
+static const uint8_t VIS_BGS[3] = {2u, 4u, 1u};         /* the scenes: DESERT, BEACH, EYES */
+static uint8_t vis_bg = 2u;                             /* this power-on's (a picture's number, one of VIS_BGS) */
+static uint8_t vis_bg_bs, vis_bg_now = VIS_BG_BS;       /* (the previews and tests: another block, 0: VIS_BG_BS); the block now */
+static uint32_t vis_bg_ms, vis_bg_hard, vis_bg_hard_ms; /* the scene's clock (its steps); the guard's hard cuts seen, the last */
 static const uint8_t VIS_STAGE_Y0[VIS_N] = {70, 70, 60, 48, 132};
-static void vis_stage_paint(uint32_t frames)
+/* the power-on's pick: one of the other two than the last power-on's, at random (seed: the boot's), kept with the settings
+ * (saved once quiet) */
+static void bg_choose(uint32_t seed)
 {
-    uint32_t st = vis_style % VIS_N, y, y0 = VIS_STAGE_Y0[st];
-    vis_update(frames);
-    vis_prep(st);
-    cv_w = 240u, cv_h = CUE_STAGE_H, cv_oy = 0;
-    for (y = 0; y < CUE_STAGE_H; y += 2u) {
-        uint16_t *q = &cv_px[y * 240u];
-        int32_t sy = (int32_t)(y0 + y);
-        if (st == 0u)
-            flow_row(q, (uint32_t)sy, 1u, 1u, 240u), VIS_ROW2(q);
-        else if (st == 1u)
-            eyes_back_row(q, sy), eyes_over(q, sy);
-        else if (st == 2u)
-            desert_row(q, sy, 1), VIS_ROW2(q);
-        else if (st == 4u)
-            beach_row(q, sy);
-        else {
-            if (sy < DS_HOR) {
-                int32_t ay = vis_abs(sy - ey[0].y) + ey[0].c, w2 = ey[0].r2 - (ay + 1) * (ay + 1), w;
-                w = w2 > 0 ? (int32_t)vis_sqrt((uint32_t)w2) - 2 : 0;
-                w = w > 0 ? w : 0;
-                flow_row(q, (uint32_t)sy, (uint32_t)(ey[0].x - w + 1) & ~1u, (uint32_t)(ey[0].x + w) & ~1u, 240u);
-            } else {
-                desert_row(q, sy, 0);
-            }
-            eyes_over(q, sy);
-        }
+    uint32_t k = vis_hash(seed, 0xB6u) >> 20, last = vis_bg_last;
+    k = last >= 1u && last <= 3u ? (last + (k & 1u)) % 3u : k % 3u;   /* (last - 1 + 1 or 2) */
+    vis_bg = VIS_BGS[k];
+    vis_bg_last = (uint8_t)(k + 1u);
+    settings_later = 1;
+}
+/* the background's period now (ms; 0: held), its block in vis_bg_now */
+static uint32_t vis_bg_pace(void)
+{
+    uint32_t b = vis_bg_bs ? vis_bg_bs : VIS_BG_BS, h = gld.hard;
+    if (h != vis_bg_hard)
+        vis_bg_hard = h, vis_bg_hard_ms = fm1_ms | 1u;
+    vis_bg_now = (uint8_t)b;
+    if (vis_bg_hard_ms && fm1_ms - (vis_bg_hard_ms & ~1u) < VIS_BG_HOLD_MS)
+        return 0;
+    if (vis_guard()) {
+        vis_bg_now = (uint8_t)(b * 2u);
+        return VIS_BG_MS * 2u;
+    }
+    return vis_busy() ? VIS_BG_MS * 3u / 2u : VIS_BG_MS;
+}
+/* BEACH's pictures past rows a..b-1 of the screen (run-length rows read without drawing: the rows between the blocks') */
+static void beach_skip(int32_t a, int32_t b)
+{
+    uint32_t i;
+    for (i = bh_nochar ? 4u : 0u; i < 6u; i++) {
+        int32_t r, e = bh_y[i] + (i < 4u ? OP_BCH_H : OP_PALM_H);
+        for (r = a > bh_y[i] ? a : bh_y[i]; r < b && r < e; r++)
+            while (*bh_p[i]++ != 255u)
+                ;
     }
 }
-
-/* ---- HOME's band (PHEBUS, Ben 21 Nov 2026: "I don't like how the tape reel looks"; picker "A strip of the flowing
- * backdrop": "a band of the FLOW pattern moving with the four voices' levels"): FLOW's voice-driven field in a strip of the
- * deck, each voice's band swelling with its own level (HOME's meters, ui_op.c op_mx), sinking dim when quiet. It flows
- * while the song plays or a voice sounds and stands still otherwise. home_band_tick once a frame (1: it moves, draw it
- * again, every other frame), home_band into the deck's canvas: w x h at (x0, y0), in 2 x 2 blocks */
-static uint32_t home_band_tick(void)
+/* the scene, in bs x bs blocks, into the stage's canvas */
+static void vis_bg_paint(uint32_t bs)
 {
-    int32_t lv[4];
+    uint32_t st = vis_bg % VIS_N, y0 = VIS_STAGE_Y0[st], h = (bs / 2u) & ~1u, j, x, i, r;
+    vis_bx = (uint8_t)bs, vis_bo = (uint8_t)h;          /* (before the prep: the eyes' lines a block wide) */
+    vis_prep(st);
+    cv_w = 240u, cv_h = CUE_STAGE_H, cv_oy = 0;
+    if (st == 4u) {                                     /* (the palms' crowns at the top of the stage, as Ben saw them on
+                                                         * 1.0.21: "The characters on the beach look really good") */
+        bh_y[4] = bh_y[5] = (int16_t)y0;
+        beach_skip(0, (int32_t)(y0 + h));
+    }
+    for (j = 0; j < CUE_STAGE_H; j += bs) {
+        uint16_t *q = &cv_px[j * 240u];
+        int32_t sy = (int32_t)(y0 + j + h);
+        if (st == 1u)
+            eyes_back_row(q, sy), eyes_over(q, sy);
+        else if (st == 4u)
+            beach_row(q, sy), beach_skip(sy + 2, sy + (int32_t)bs);
+        else
+            desert_row(q, sy, 1);
+        for (x = 0; x < 240u; x += bs)                  /* each block its middle's colour, then its rows */
+            for (i = 1, q[x] = q[x + h]; i < bs && x + i < 240u; i++)
+                q[x + i] = q[x];
+        for (r = 1; r < bs && j + r < CUE_STAGE_H; r++)
+            memcpy(q + r * 240u, q, 240u * sizeof(uint16_t));
+    }
+    vis_bx = 2u, vis_bo = 0u;
+}
+/* the scene's motion since it was last drawn, as the screensaver's (a step each ~33 ms); lv: the levels (0: the peaks) */
+static void vis_bg_step(const int32_t *lv, uint32_t go)
+{
+    uint32_t n = (fm1_ms - vis_bg_ms) / 33u;
+    if (!n)
+        return;
+    vis_bg_ms = n > 8u ? fm1_ms : vis_bg_ms + n * 33u;
+    vis_step_n(lv, go, n > 4u ? 4u : n);
+}
+/* a page's stage (ui_cue.c stage_open, at the pace vis_bg_pace gave) */
+static void vis_stage_paint(void)
+{
+    vis_bg_step(0, 1);
+    vis_bg_paint(vis_bg_now);
+}
+
+/* ---- HOME's stage (PHEBUS, Ben 21 Nov 2026: a band of the backdrop "moving with the four voices' levels"; 5 Dec 2026: the
+ * background scene, as the pages'): the scene moved by HOME's meters (ui_op.c op_mx). It moves while the song plays or a voice
+ * sounds and stands still otherwise. home_band_tick once a frame (1: it moves), home_band into the stage's canvas at the art's
+ * pace */
+static void home_levels(int32_t *lv)
+{
     uint32_t i;
     for (i = 0; i < 4u; i++)
         lv[i] = (int32_t)op_mx[i] * 256 / (TS_H - 2);
-    return vis_step(lv, song.playing);
 }
-static void home_band(int32_t x0, int32_t y0, uint32_t w, uint32_t h)
+static uint32_t home_band_tick(void)
 {
-    uint32_t y;
-    vis_palette();
-    flow_prep();
-    fl_still = 1;                                   /* (the strip stands still when stopped: no tear in it either) */
-    for (y = 0; y < h; y += 2u) {
-        uint16_t *q = &cv_px[(uint32_t)(y0 + (int32_t)y) * cv_w + (uint32_t)x0];
-        flow_row(q, y, w, w, w);                    /* (the screensaver's scale: no busier than Ben's limit) */
-        memcpy(q + cv_w, q, w * sizeof(uint16_t));
-    }
-    fl_still = 0;
+    uint32_t i, go = song.playing | vs.kick | vis_hit | vis_kick_hit;
+    for (i = 0; i < 4u; i++)
+        go |= op_mx[i] | vs.e[i] | vs.flash[i];
+    return go != 0u;
+}
+static void home_band(uint32_t moving)                 /* (still: drawn again as it stands, no step) */
+{
+    int32_t lv[4];
+    home_levels(lv);
+    if (moving)
+        vis_bg_step(lv, song.playing);
+    else
+        vis_bg_ms = fm1_ms;
+    vis_bg_paint(vis_bg_now);
 }
 
 /* ---- the boot's FLOW (Ben, 20 Nov 2026: "acid psychedelic modern glitch art ... flowing and morphing"; the four voices'
@@ -996,6 +1069,8 @@ static int boot_draw(void)
     uint32_t t = boot_t;
     if (t >= BOOT_END)
         return 0;
+    if (!t)                                             /* (the background of this power-on: even when the boot is skipped) */
+        bg_choose(fm1_ticks() * 2246822519u ^ fm1_ms * 3266489917u ^ (uint32_t)song.batt_raw << 9 ^ (uint32_t)song.master_q12 << 17);
     if (fm1_in.buttons || fm1_in.notes || ++boot_t >= BOOT_END) {
         boot_t = 0xFFFFu;
         memset(vs.e, 0, sizeof vs.e);                   /* (the boot's breathing levels: gone, the strip stands still) */

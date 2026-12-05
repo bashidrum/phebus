@@ -314,7 +314,7 @@ static void studio_tracks_draw(void)
          * its pattern; none stored or picked yet: the instrument's name */
         char ti[2] = {(char)('A' + (live_sec & 3)), 0};
         cue_chip_state();
-        cue_band("HOME", G_4, 0, 0, 0, live_sec >= 0 && live_sec <= 3 ? ti : 0, &head);   /* (the screen's cues: the pattern's
+        cue_band("HOME", C_BLACK, 0, 0, 0, live_sec >= 0 && live_sec <= 3 ? ti : 0, &head);   /* (the screen's cues: the pattern's
                                                          * letter at the right, HOME only) */
         cue_chip = 0;
         cue_strip(home_fx ? G_4 : TE_COL[song.sel & 3u], &strip);

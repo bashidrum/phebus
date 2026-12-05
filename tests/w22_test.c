@@ -451,9 +451,14 @@ static void t22_project(void)
     rec_quant = 0;
     persist_rq_get(&ps);
     check(rec_quant == 35u, "project: REC QUANT kept in the settings (35 %)");
+    vis_bg_last = 3;                                        /* (5 Dec 2026) the last power-on's background scene, the same way */
+    persist_fill(&ps);
+    vis_bg_last = 0;
+    persist_rq_get(&ps);
+    check(vis_bg_last == 3u, "project: the last power-on's background scene kept in the settings");
     memset(ps.song_rsv, 0x33, sizeof ps.song_rsv);          /* (an old song order's bytes: no mark) */
     persist_rq_get(&ps);
-    check(rec_quant == 0u, "project: settings from before: REC QUANT 0 %");
+    check(rec_quant == 0u && vis_bg_last == 0u, "project: settings from before: REC QUANT 0 %, no background scene named");
 }
 
 static void t22_keep(void)
