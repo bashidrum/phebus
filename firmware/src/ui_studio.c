@@ -279,7 +279,7 @@ static int home_dial(uint32_t k, const char **lab, char *v, int32_t *ratio)
     } else if (k == 1u) {
         x = home_dec_pos(t);
         if (x == HOME_SUS) {
-            str_cpy(v, W_SUS, 8);
+            str_cpy(v, "SUS", 8);   /* (Ben, 5 Dec: the HOME value reads SUS) */
             *ratio = 1000;
             return 1;
         }

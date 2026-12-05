@@ -281,7 +281,7 @@ static void t_decay(void)
     for (v = 0; v < NPART; v++) {
         fresh();
         song.sel = (uint8_t)v; go_home(); frames(3);
-        check(trk[v].p[P_SUS] > 0 && str_eq(dial_val(1), W_SUS) && home_dec_pos(&trk[v]) == HOME_SUS,
+        check(trk[v].p[P_SUS] > 0 && str_eq(dial_val(1), "SUS") && home_dec_pos(&trk[v]) == HOME_SUS,
               v ? "DECAY: the dry start sustains: the dial at the top, SUS" : "DECAY, voice 1: the dry start sustains: the dial at the top, SUS");
         dec_goal = HOME_SUS; L[2] = length_ms(hit_note, v);
         dec_goal = 70; L[1] = length_ms(hit_note, v);
@@ -293,7 +293,7 @@ static void t_decay(void)
         dec_to(40);
         ok = trk[v].p[P_SUS] == 0 && trk[v].p[P_DEC] == 40;
         dec_to(HOME_SUS);
-        check(ok && trk[v].p[P_SUS] == TP[P_SUS].max && str_eq(dial_val(1), W_SUS),
+        check(ok && trk[v].p[P_SUS] == TP[P_SUS].max && str_eq(dial_val(1), "SUS"),
               "DECAY: below the top SUSTAIN 0 and DECAY the dial's; turned back to the top the note holds again (SUS)");
     }
     for (l = 0; l < 2u; l++) {
