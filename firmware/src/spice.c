@@ -339,7 +339,7 @@ static uint32_t spice_step(const track_t *t, uint32_t j, step_t *c, uint8_t *gle
         c->vel = (uint8_t)clamp((int32_t)base + dv, 1, 127);
         c->flags &= (uint8_t)~SF_ACCENT;
     }
-    if (!c->rat && (h = sp_rat(t, p, src, 0, f.len)) != 0)
+    if (!c->rat && !st_played(c) && (h = sp_rat(t, p, src, 0, f.len)) != 0)   /* (a played step has no ratchet) */
         c->rat = (uint8_t)((h - 1u) * 0x55u);           /* (each note: 2 bits) */
     *glen = (uint8_t)(SP_G1 + sp_vary(ti, p, src, SPL_GATE));
     return src == j ? 1u : 2u;

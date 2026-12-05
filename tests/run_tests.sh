@@ -129,6 +129,8 @@ $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w20_test" 
 run "30 Nov: the arp over KEYS PROG (no stray note 0, nothing stuck on ARP off or STOP), recorded chords arpeggiating over their steps, FOLLOW reading the chord" "$OUT/w20_test" "$OUT"
 $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w21_test" tests/w21_test.c $PLX -lm
 run "4 Dec: the fills: FILL MODE AUTO by default (old projects too), the last 1 or 2 beats of the bar on all four parts from the library, in the key and on the chords, the pattern back on the one, a fill every bar latched, STEPS as before, a voice's own FILL steps win, no SPICE in a fill, mute, ARP, nothing stuck" "$OUT/w21_test" "$OUT"
+$CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w22_test" tests/w22_test.c $PLX -lm
+run "5 Dec: recording as played: a held low note under a line on a LEGATO voice played back as played (note-ons and offs within 1/64 of a step, the voice's note block by block), QUANT 100 % and 50 %, POLY overlaps, old patterns as 1.0.16 played them (tests/w22_ref.txt), projects, SPICE, ARP, undo, nothing stuck" "$OUT/w22_test" "$OUT"
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -o "$OUT/ui_pages_test" tests/ui_pages_test.c $PLX -lm
 run "live UI: pages, layers (punch, steps, erase, roll, key, mix), holds, drums, REC, fuzz" "$OUT/ui_pages_test" "$OUT"
 # no divide by 0 (the FM-1 runs with the div0 trap off, hal/fm1_irq.h: a real one would give a wrong value

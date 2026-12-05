@@ -677,20 +677,28 @@ static void sg_held_knob(uint32_t k, int32_t s)
                 last_note = st->note[0];
                 if (d && heard < 0)
                     heard = (int32_t)idx;
+            } else if (sl == 1u && st_played(st)) {    /* (5 Dec 2026) a played note's LEN: a step a click, from an eighth
+                                                         * of a step to the pattern's length (it keeps its fraction) */
+                st_len64_set(st, (uint32_t)clamp((int32_t)st_len64(st) + (s > 0 ? 64 : -64), 8, (int32_t)len * 64));
             } else if (sl == 1u) {                      /* LEN: the TIEs after it (ui.c note_set_len) */
                 uint32_t was = note_len(t, idx), n = note_set_len(t, idx, (uint32_t)clamp((int32_t)was + (s > 0 ? 1 : -1), 1, NSTEP));
                 if (s > 0 && n == was)
                     ui.msg_t = 0, ui_message(idx + n < len ? "NOTE AHEAD" : "END OF PATTERN");
             } else if (sl == 2u) {                      /* VEL 1..127, every note at NORM (an accent goes: it is 127) */
                 st->vel = (uint8_t)clamp((int32_t)step_vel_shown(st) + s, 1, 127);
-                st->lvl = 0;
+                if (!st_played(st))
+                    st->lvl = 0;                        /* (a played step's lvl is its length) */
                 st->flags &= (uint8_t)~SF_ACCENT;
             } else if (sl == 4u) {                      /* FLAG: - ACC SLD A+S */
                 uint32_t f = (st->flags & SF_ACCENT ? 1u : 0u) | (st->flags & SF_SLIDE ? 2u : 0u);
                 f = (uint32_t)clamp((int32_t)f + (s > 0 ? 1 : -1), 0, 3);
                 st->flags = (uint8_t)((st->flags & ~(SF_ACCENT | SF_SLIDE)) | (f & 1u ? SF_ACCENT : 0u) | (f & 2u ? SF_SLIDE : 0u));
             } else if (sl == 5u) {                      /* RETRIG x1..x4 (a synth step repeated in its time), every note */
-                uint32_t r = (uint32_t)clamp((int32_t)(st->rat & 3u) + (s > 0 ? 1 : -1), 0, 3);
+                uint32_t r = (uint32_t)clamp((int32_t)(st_played(st) ? 0 : st->rat & 3u) + (s > 0 ? 1 : -1), 0, 3);
+                if (r && st_played(st)) {               /* (5 Dec 2026) a played note retrigged: a note of the grid, a step */
+                    st->flags &= (uint8_t)(SF_ACCENT | SF_SLIDE);
+                    st->lvl = 0;
+                }
                 st->rat = (uint8_t)(r * 0x55u);
             }
         }
@@ -736,7 +744,8 @@ static void sg_free_knob(uint32_t k, int32_t s)
         sg_undo(t);
         fm1_irq_off();
         st->vel = (uint8_t)clamp((int32_t)step_vel_shown(st) + accel(EN_K4, s, 126), 1, 127);
-        st->lvl = 0;
+        if (!st_played(st))
+            st->lvl = 0;                                /* (a played step's lvl is its length) */
         st->flags &= (uint8_t)~SF_ACCENT;
         fm1_irq_on();
         sync_reload = 1;
@@ -1180,7 +1189,7 @@ static uint32_t sg_lines(const track_t *t, uint32_t idx, char ln[4][31])
         const step_t *st = &t->step[idx];
         if (step_on(st)) {
             str_cpy(ln[0], "LEN ", 31);                /* (VEL: the knob row has it, review 19) */
-            fmt_int(ln[0] + 4, (int32_t)note_len(t, idx));
+            note_len_txt(ln[0] + 4, t, idx);           /* (5 Dec 2026: a played note's to a tenth of a step) */
             if (st->flags & (SF_ACCENT | SF_SLIDE)) {
                 str_cpy(ln[0] + str_len(ln[0]), "  ", 3);
                 str_cpy(ln[0] + str_len(ln[0]), SG_FLAG[(st->flags & SF_ACCENT ? 1u : 0u) | (st->flags & SF_SLIDE ? 2u : 0u)], 4);
@@ -1265,7 +1274,17 @@ static void sg_tiles_draw(uint32_t y, uint32_t big)
 {
     const track_t *t = TSEL;
     uint32_t j, len = trk_len(t), b0 = sg_page() * 16u, pages = (len + 15u) / 16u, sel = song.sel & 3u, live = big && sg_pages_live();
-    uint32_t th = big ? 26u : 22u, row = big ? 30u : 0u, h = live ? SG_TILES_LIVE_H : big ? 72u : 36u;
+    uint32_t th = big ? 26u : 22u, row = big ? 30u : 0u, h = live ? SG_TILES_LIVE_H : big ? 72u : 36u, tail = 0, i;
+    for (i = 0; i < len && !is_drum(t); i++) {          /* (5 Dec 2026) the steps a played note sounds over: a thin bar */
+        const step_t *st = &t->step[i];
+        uint32_t e, k;
+        if (!step_on(st) || !st_played(st))
+            continue;
+        e = (st_len64(st) - 1u) / 64u;                  /* (the steps after its own it reaches into) */
+        for (k = 1; k <= e && k < len; k++)
+            if ((i + k) % len >= b0 && (i + k) % len < b0 + 16u)
+                tail |= 1u << ((i + k) % len - b0);
+    }
     cv_begin(240, h, C_BLACK);
     for (j = 0; j < 16u; j++) {
         uint32_t idx = b0 + j, held = (sg_held >> j) & 1u;
@@ -1319,6 +1338,8 @@ static void sg_tiles_draw(uint32_t y, uint32_t big)
                 op_box(x, ty, w, (int32_t)th, TE_DIM[sel]);
             } else {
                 op_box(x, ty, w, (int32_t)th, held ? C_WHITE : j % 4u ? TE_DIM[sel] : TE_MID[sel]);
+                if ((tail >> j) & 1u)                   /* (a played note held on over it) */
+                    cv_rect(x - 2, ty + (int32_t)th / 2 - 1, w + 2, 2, held ? C_WHITE : TE_MID[sel]);
             }
             {                                           /* (wave 4, as the drum screen) a lock: a square in it; a nudge: a
                                                          * dot top centre (top right: the slide) */
@@ -1444,7 +1465,7 @@ static void sg_draw(void)
     op_header(tag, TE_COL[vv], title, &head);
     for (i = 0; i < len; i++) {                          /* (what the tiles and the detail show) */
         const step_t *st = &t->step[i];
-        sig = sig * 31u + st->note[0] + st->n * 131u + st->time * 7u + st->vel * 17u + st->flags * 3u + st->rat * 5u;
+        sig = sig * 31u + st->note[0] + st->n * 131u + st->time * 7u + st->vel * 17u + st->flags * 3u + st->rat * 5u + st->lvl * 11u;
         sig = sig * 7u + step_fill(t, i) + (uint32_t)(t->micro[i] + 64) * 3u;
     }
     for (i = 0; i < NLOCK; i++)

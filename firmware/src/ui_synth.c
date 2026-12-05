@@ -197,11 +197,14 @@ static void syn_trig_vals(int32_t first, uint32_t half, const char *lab[4], char
             note_name(v[0], st->note[0]);
         else
             str_cpy(v[0], "--", 4);
-        fmt_int(v[1], step_on(st) ? (int32_t)note_len(t, c) : 0);
+        if (step_on(st))
+            note_len_txt(v[1], t, c);                   /* (5 Dec 2026: a played note's to a tenth of a step) */
+        else
+            fmt_int(v[1], 0);
         fmt_int(v[2], step_on(st) ? (int32_t)step_vel_shown(st) : 0);
         str_cpy(v[3], SG_COND[step_fill(t, c)], 8);
         ratio[0] = step_on(st) ? st->note[0] * 1000 / 127 : 0;
-        ratio[1] = step_on(st) ? (int32_t)note_len(t, c) * 1000 / (int32_t)len : 0;
+        ratio[1] = step_on(st) ? note_len_ratio(t, c) : 0;
         ratio[2] = step_on(st) ? (int32_t)step_vel_shown(st) * 1000 / 127 : 0;
         ratio[3] = (int32_t)step_fill(t, c) * 333;
         return;

@@ -586,7 +586,8 @@ static void step_add(track_t *t, uint32_t idx, uint32_t note, uint32_t vel, uint
 {
     step_t *s = &t->step[idx];
     uint32_t k;
-    if (only || s->time != ST_NOTE || !s->n || t->p[P_VOICE] != V_POLY) {
+    if (only || s->time != ST_NOTE || !s->n || t->p[P_VOICE] != V_POLY || st_played(s)) {   /* (a played step: its lvl is
+                                                     * its length, a note of the grid's replaces it) */
         s->n = 0;                                   /* a fresh step */
         s->flags = 0;
         s->vel = 0;
@@ -644,6 +645,121 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel, uint32_t rat, int 
         t->rh_note[t->rh_n++] = (uint8_t)note;      /* a chord: held until its last key is up */
 }
 
+/* ---- (5 Dec 2026, Ben: "When I record notes in... it records them as steps, which is useable but really basic sounding if
+ * I'm doing something like holding a bass note in a monophonic bass synth and playing a line on top"; pickers "Record as
+ * played, QUANT knob" and "Replay exactly as played") A note played live into a synth voice goes onto its nearest step (as
+ * ever: rec_target) as a PLAYED step (core.h SF_PLAYED): the step's nudge is where it was played in it, pulled towards the
+ * step by REC QUANT (0 % exactly as played .. 100 % on the step), and its length is the time the key was held (measured on
+ * the transport clock, in 1/64 of a straight step: swing and tempo do not change it), whatever the steps after it hold. So a
+ * held bass note stays one held note under the line played over it, and played back each note starts and ends where it did
+ * and goes through the voice's own note stack (seq_step: MONO / LEGATO glide and fall back to the held note as the keys made
+ * them). The notes still held (apr: the step each went on, when it went down) get their length when let go, when the take
+ * ends (STOP, REC off, another voice armed), or before the steps change under them (a section, CHAIN, a jump) */
+static uint8_t rec_quant;                     /* REC screen KNOB 4 QUANT, 0..100 % (a setting of the FM-1: project.c persist) */
+#define APR_N 4u
+static struct { uint32_t t0[APR_N]; uint8_t note[APR_N], step[APR_N], n; } apr[NPART] __attribute__((section(".pool")));
+static uint32_t clk_now(void) { return clk_beat * BEAT_U + clk_pos; }   /* (mod 2^32: only differences are used) */
+/* the clock units u (a time on the clock) in 1/64 of track t's straight step, and back (no 64-bit division: whole steps,
+ * then the part of one) */
+static uint32_t u_to_64(const track_t *t, uint32_t u)
+{
+    uint32_t su = div_units(trk_div(t));
+    return u / su * 64u + (u % su) * 64u / su;
+}
+static uint32_t len64_units(const track_t *t, uint32_t l)
+{
+    uint32_t su = div_units(trk_div(t));
+    return (l >> 6) * su + (l & 63u) * su / 64u;
+}
+/* pending note i of synth voice t let go now: the length it was held, onto its step (a chord's longest) */
+static void apr_end(track_t *t, uint32_t i)
+{
+    uint32_t ti = trk_index(t) % NPART, k, l, max = trk_len(t) * 64u;
+    step_t *s = &t->step[apr[ti].step[i] % NSTEP];
+    l = u_to_64(t, clk_now() - apr[ti].t0[i]);
+    l = l < 1u ? 1u : l > max ? max : l;
+    if (s->time == ST_NOTE && st_played(s)) {
+        for (k = 0; k < s->n && s->note[k] != apr[ti].note[i]; k++)
+            ;
+        if (k < s->n && l > st_len64(s))
+            st_len64_set(s, l);
+    }
+    apr[ti].n--;
+    for (k = i; k < apr[ti].n; k++) {
+        apr[ti].t0[k] = apr[ti].t0[k + 1u];
+        apr[ti].note[k] = apr[ti].note[k + 1u];
+        apr[ti].step[k] = apr[ti].step[k + 1u];
+    }
+}
+static void apr_end_all(track_t *t)
+{
+    if (trk_index(t) < NPART)
+        while (apr[trk_index(t)].n)
+            apr_end(t, 0);
+}
+static void apr_end_tracks(void)
+{
+    uint32_t i;
+    for (i = 0; i < NPART; i++)
+        apr_end_all(&trk[i]);
+}
+/* a played note recorded into synth voice t (input_on, the take armed and playing) */
+static void rec_played(track_t *t, uint32_t note, uint32_t vel)
+{
+    uint32_t ti = trk_index(t) % NPART, len = trk_len(t), later, abs = rec_target(t, &later), idx = abs % len, k, fresh;
+    uint32_t into, slen, cur = trk_grid(t, &into, &slen), lat = REC_LAT * (uint32_t)song.g[G_BPM];
+    int32_t off, m;
+    step_t *s = &t->step[idx];
+    undo_mark(t, UNDO_REC(t));
+    if (s->time == ST_NOTE && s->n && !st_played(s) && t->p[P_VOICE] == V_POLY) {
+        step_add(t, idx, note, vel, vel_lvl(vel), 0, 0);   /* (overdub onto a chord of the grid: it joins it, as before) */
+    } else {
+        fresh = s->time != ST_NOTE || !s->n || !st_played(s);
+        if (!fresh && t->p[P_VOICE] != V_POLY) {    /* MONO / LEGATO: one note a step, unless the one there is still held */
+            for (k = 0; k < apr[ti].n && !(apr[ti].step[k] == idx && apr[ti].note[k] == s->note[0]); k++)
+                ;
+            fresh = k == apr[ti].n;
+        }
+        if (fresh) {
+            memset(s, 0, sizeof *s);
+            lat = lat < slen / 2u ? lat : slen / 2u;   /* (as rec_target: where it was heard, in the step it went on) */
+            off = (int32_t)into - (int32_t)lat - (abs != cur ? (int32_t)slen : 0);
+            if (t->seq_abs == SEQ_NONE && !clk_beat && !clk_pos)
+                off = 0;                            /* (the note that starts the loop, REC START NOTE: its downbeat) */
+            m = (off * 64 + (off < 0 ? -(int32_t)slen / 2 : (int32_t)slen / 2)) / (int32_t)(slen ? slen : 1u);
+            m = m * (100 - (int32_t)(rec_quant > 100u ? 100u : rec_quant)) / 100;
+            t->micro[idx] = (int8_t)clamp(m, MICRO_MIN, MICRO_MAX);
+            st_len64_set(s, 1);                     /* (its length when it is let go) */
+        }
+        for (k = 0; k < s->n && s->note[k] != note; k++)
+            ;
+        if (k == s->n && s->n < 4u)
+            s->n++;
+        s->note[k < 4u ? k : 3u] = (uint8_t)note;
+        s->time = ST_NOTE;
+        s->flags |= SF_PLAYED;
+        if (vel > s->vel)
+            s->vel = (uint8_t)vel;
+        for (k = 0; k < apr[ti].n && apr[ti].note[k] != note; k++)
+            ;
+        if (k == apr[ti].n && k == APR_N)
+            apr_end(t, 0), k = APR_N - 1u;          /* (five held: the first is let go) */
+        apr[ti].note[k] = (uint8_t)note;
+        apr[ti].step[k] = (uint8_t)idx;
+        apr[ti].t0[k] = clk_now();
+        if (k == apr[ti].n)
+            apr[ti].n++;
+    }
+    t->seq_active = 1;
+    if (later) {                                    /* it sounds now: the step must not trigger it again */
+        if (t->rskip_abs != abs)
+            t->rskip_n = 0;
+        t->rskip_abs = abs;
+        if (t->rskip_n < 4u)
+            t->rskip[t->rskip_n++] = (uint8_t)note;
+    }
+}
+
 static void dt_retrig_hits(uint32_t i, uint32_t l, uint32_t hits);   /* (below) */
 static void dt_retrig_rate(uint32_t i, uint32_t l, uint32_t r);
 /* live recording into the drum track: the sound's trig at the velocity played (over one there: its velocity), and a roll
@@ -696,6 +812,12 @@ static void rec_hold(track_t *t, uint32_t idx, uint32_t len, uint32_t abs)
 static void rec_release(track_t *t, uint32_t note)
 {
     uint32_t i, k = 0, into, slen, half, lat;
+    if (trk_index(t) < NPART)
+        for (i = 0; i < apr[trk_index(t)].n; i++)
+            if (apr[trk_index(t)].note[i] == note) {
+                apr_end(t, i);                      /* (a played note: its length) */
+                break;
+            }
     for (i = 0; i < t->rh_n; i++)
         if (t->rh_note[i] != note)
             t->rh_note[k++] = t->rh_note[i];
@@ -999,9 +1121,12 @@ static void erase_step(track_t *t, uint32_t idx)
         uint32_t i, k = 0, lv = 0, rt = 0;
         if (s->time != ST_NOTE)
             return;
+        if (st_played(s))
+            lv = s->lvl;                              /* (a played step: lvl is its length, kept) */
         for (i = 0; i < s->n; i++)
             if (!er_has(s->note[i])) {
-                lv |= ((s->lvl >> (2u * i)) & 3u) << (2u * k);
+                if (!st_played(s))
+                    lv |= ((s->lvl >> (2u * i)) & 3u) << (2u * k);
                 rt |= ((s->rat >> (2u * i)) & 3u) << (2u * k);
                 s->note[k++] = s->note[i];
             }
@@ -1015,6 +1140,7 @@ static void erase_step(track_t *t, uint32_t idx)
             s->time = ST_REST;
             s->flags = 0;
             s->vel = 0;
+            s->lvl = 0;
         }
     }
 }
@@ -1273,7 +1399,7 @@ static void input_on(track_t *t, uint32_t note, uint32_t vel)
         return;
     }
     if (((song.rec >> trk_index(t)) & 1u) && song.playing)
-        rec_note(t, note, vel, 0, 1);
+        rec_played(t, note, vel);                 /* (5 Dec 2026: as played) */
     if (in_chord)                                 /* a chord from the keys: maybe strummed (voice.c) */
         trk_note_chord(t, in_chord, in_chord_n, in_chord_i, vel);
     else
@@ -1969,7 +2095,61 @@ static void seq_start(void)
     seq_reset_tracks(0);
 }
 
-static void seq_release(track_t *t)
+/* ---- (5 Dec 2026) the played notes sounding (seq_step: a PLAYED step's), each with the clock units to its note-off: they
+ * end at their own time, not with the step. Full: the one ending soonest ends now */
+#define APL_N 8u
+static struct { uint32_t off[APL_N]; uint8_t note[APL_N], n; } apl[NPART];
+static void apl_off(track_t *t, uint32_t i)
+{
+    uint32_t ti = trk_index(t) % NPART, k;
+    trk_note_off(t, apl[ti].note[i]);
+    seq_out_off(t, apl[ti].note[i]);
+    apl[ti].n--;
+    for (k = i; k < apl[ti].n; k++) {
+        apl[ti].off[k] = apl[ti].off[k + 1u];
+        apl[ti].note[k] = apl[ti].note[k + 1u];
+    }
+}
+static void apl_all_off(track_t *t)
+{
+    if (trk_index(t) < NPART)
+        while (apl[trk_index(t)].n)
+            apl_off(t, 0);
+}
+static void apl_on(track_t *t, uint32_t note, uint32_t u)   /* before its note-on: note sounds for u units */
+{
+    uint32_t ti = trk_index(t) % NPART, k, f = 0;
+    for (k = 0; k < apl[ti].n; k++)
+        if (apl[ti].note[k] == note) {
+            apl_off(t, k);                          /* (played again while it sounds: let go first, as a key must be) */
+            break;
+        }
+    if (apl[ti].n >= APL_N) {
+        for (k = 1; k < apl[ti].n; k++)
+            if (apl[ti].off[k] < apl[ti].off[f])
+                f = k;
+        apl_off(t, f);
+    }
+    apl[ti].note[apl[ti].n] = (uint8_t)note;
+    apl[ti].off[apl[ti].n++] = u ? u : 1u;
+}
+static void apl_tick(track_t *t, uint32_t adv)       /* a block: the note-offs due in it */
+{
+    uint32_t ti = trk_index(t), k = 0;
+    if (ti >= NPART)
+        return;
+    while (k < apl[ti].n)
+        if (apl[ti].off[k] <= adv) {
+            apl_off(t, k);
+        } else {
+            apl[ti].off[k] -= adv;
+            k++;
+        }
+}
+
+/* the notes of the steps sounding end (a REST, the next NOTE step, their gate): not the played ones (they end at their
+ * own time, apl) */
+static void seq_release_n(track_t *t)
 {
     uint32_t i;
     for (i = 0; !t->seq_arp && i < t->seq_n; i++) {   /* (seq_arp: the arp plays them and ends them, arp_tick) */
@@ -1983,6 +2163,11 @@ static void seq_release(track_t *t)
     t->seq_hold = 0;
     t->slide_glide = 0;                             /* live MONO / LEG keys must not glide after it */
 }
+static void seq_release(track_t *t)                 /* everything the sequencer sounds on t ends (STOP, a section, a fill) */
+{
+    seq_release_n(t);
+    apl_all_off(t);
+}
 
 static void seq_stop(void)
 {
@@ -1990,6 +2175,7 @@ static void seq_stop(void)
 #if FELUCCA_ARRANGER
     live_req = -1;
 #endif
+    apr_end_tracks();                               /* (the played notes still held: their length, as far as it got) */
     if (song.playing)
         guard_stop();                               /* (3.1.5 test 11) how far the overload guard had trimmed */
     perf_unlatch();                                 /* (wave 6) STOP ends PERFORM's latches (a pad still held plays on) */
@@ -2014,7 +2200,7 @@ static void seq_stop(void)
 static uint32_t step_vel(const step_t *s, uint32_t i)
 {
     uint32_t base = (s->flags & SF_ACCENT) ? 127u : (s->vel ? s->vel : 96u);
-    return lvl_vel((s->lvl >> (2u * i)) & 3u, base);
+    return st_played(s) ? base : lvl_vel((s->lvl >> (2u * i)) & 3u, base);   /* (a played step: its VEL, lvl its length) */
 }
 
 /* ---- SPICE (spice.c): the step playing on each synth voice as SPICE varies it, and its length factor */
@@ -2040,7 +2226,7 @@ static void seq_step(track_t *t, const step_t *s, uint32_t slen, uint32_t skip)
         return;
     }
     if (s->time == ST_REST || !s->n) {
-        seq_release(t);
+        seq_release_n(t);
         return;
     }
     if (t->p[P_AMODE] && trk_index(t) < NPART) {    /* (30 Nov 2026, Ben: "turn on arpeggiator on the same voice and hear the
@@ -2050,7 +2236,7 @@ static void seq_step(track_t *t, const step_t *s, uint32_t slen, uint32_t skip)
         for (i = 0; i < s->n; i++)
             if (roll_has(t, s->note[i]))
                 skip |= 1u << i;
-        seq_release(t);
+        seq_release_n(t);
         for (i = 0; i < s->n; i++)
             if (!((skip >> i) & 1u))
                 t->seq_notes[n++] = s->note[i];
@@ -2063,6 +2249,36 @@ static void seq_step(track_t *t, const step_t *s, uint32_t slen, uint32_t skip)
         }
         t->seq_off = gate;
         t->seq_hold = (s->flags & SF_SLIDE) != 0 || next_tie;
+        if (st_played(s)) {                         /* (a played step: over its notes' length) */
+            t->seq_off = len64_units(t, st_len64(s));
+            if (sp_gate[trk_index(t)] != 128u)
+                t->seq_off = t->seq_off / 128u * sp_gate[trk_index(t)];
+            t->seq_hold = 0;
+        }
+        return;
+    }
+    if (st_played(s) && trk_index(t) < NPART) {    /* (5 Dec 2026) a played step: each note from now for its length, through
+                                                     * the voice as the keys played it (a note held on sounds under it: MONO
+                                                     * and LEGATO glide to it and back as they did) */
+        uint32_t ti = trk_index(t), u = len64_units(t, st_len64(s)), len = trk_len(t);
+        if (sp_gate[ti] != 128u)
+            u = u / 128u * sp_gate[ti];
+        for (i = 0; i < s->n; i++) {
+            if (roll_has(t, s->note[i]))
+                skip |= 1u << i;
+            for (j = 0; j < apr[ti].n; j++)
+                if (apr[ti].note[j] == s->note[i] && apr[ti].step[j] == t->seq_idx % len)
+                    skip |= 1u << i;                /* (still held in the take: the key sounds it) */
+        }
+        seq_release_n(t);
+        t->slide_glide = (t->step[(t->seq_idx + len - 1u) % len].flags & SF_SLIDE) != 0;   /* (SLD before it: a glide) */
+        for (i = 0; i < s->n; i++)
+            if (!((skip >> i) & 1u)) {
+                apl_on(t, s->note[i], u);
+                trk_note_chord(t, s->note, s->n, i, step_vel(s, i));
+                seq_out_on(t, s->note[i], step_vel(s, i));
+            }
+        t->slide_glide = 0;
         return;
     }
     if (s->rat) {                                   /* ratchets: each hit its share of the step */
@@ -2351,7 +2567,7 @@ static void seq_ratchets(track_t *t, uint32_t into, uint32_t slen)
         uint32_t ti = trk_index(t);
         const step_t *s = ti < NPART && sp_on[ti] ? &sp_cur[ti] : &t->step[t->seq_idx % NSTEP];   /* (wave 5: as Spice
                                                      * varies it) */
-        if (s->time != ST_NOTE || !s->rat)
+        if (s->time != ST_NOTE || !s->rat || st_played(s))
             return;
         for (i = 0; i < s->n; i++) {
             uint32_t hits = 1u + ((s->rat >> (2u * i)) & 3u), h;
@@ -2418,10 +2634,13 @@ static void seq_tick(track_t *t, uint32_t adv)
     int32_t rel;
     if (t->seq_n && !t->seq_hold) {
         if (t->seq_off <= adv)
-            seq_release(t);
+            seq_release_n(t);
         else
             t->seq_off -= adv;
     }
+    apl_tick(t, adv);                                /* (the played notes due to end) */
+    if (trk_index(t) < NPART && apr[trk_index(t)].n && !((song.rec >> trk_index(t)) & 1u))
+        apr_end_all(t);                              /* (the take is over: what is still held ends there) */
     if (!song.playing)
         return;
     abs = trk_grid(t, &into, &slen);
@@ -2473,7 +2692,7 @@ static void seq_tick(track_t *t, uint32_t adv)
             } else {
                 rec_hold(t, idx, len, nabs);
                 if (!fls)
-                    seq_release(t);                  /* (the fill's notes for the arp are the fill's) */
+                    seq_release_n(t);                /* (the fill's notes for the arp are the fill's) */
             }
         } else if (is_drum(t)) {
             uint32_t skip = t->rskip_abs == nabs ? t->rskip_lanes : 0u;
@@ -2811,6 +3030,7 @@ static uint16_t spp_pos;
 static void seq_jump(uint32_t pos16)
 {
     uint32_t bar = pos16 / 16u, in = (pos16 % 16u) * (BEAT_U / 4u), i;
+    apr_end_tracks();                              /* (the clock jumps: what is held while recording ends here) */
     for (i = 0; i < NTRK; i++)
         seq_release(&trk[i]);
     seq_reset_tracks(in % BEAT_U);

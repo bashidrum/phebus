@@ -219,6 +219,15 @@ typedef struct {
 enum { ST_NOTE, ST_TIE, ST_REST };
 #define SF_ACCENT 1u
 #define SF_SLIDE 2u
+/* (5 Dec 2026, Ben: "Record as played") a step recorded live keeps the length its notes were held for, not the steps and
+ * their GATE: SF_PLAYED, and the length in 1/64 of a step (13 bits: up to 127 63/64 steps) in its lvl byte (the low 8 bits)
+ * and the flags' top 5 bits. Its notes start at the step's nudge (micro[]: where they were played), each plays for that
+ * length from its start whatever the steps after it hold (seq.c seq_step: a held note goes on under the notes played over
+ * it, as the keys played it), and they go through the voice as the keys do (MONO / LEGATO: the same note stack). Such a
+ * step has no per-note levels (its notes play at its VEL) and no ratchet. A step without the flag (every step of a project
+ * from before) plays as ever */
+#define SF_PLAYED 4u
+#define SP_LEN_MAX 8191u
 /* the dynamics of a note or a drum hit (2 bits each in the steps): played without velocity
  * (OCT- / OCT+ held on the drum track, the step page) or from a MIDI velocity */
 enum { LV_NORM, LV_GHOST, LV_SOFT, LV_HARD };
@@ -239,6 +248,14 @@ typedef struct {                 /* a step of the drum track until PHEBUS wave 2
     uint8_t rat[4];              /* 2 bits per lane: ratchet */
 } dstep_t;
 _Static_assert(sizeof(step_t) == 10 && sizeof(dstep_t) == 10, "a step is 10 bytes on every track");
+static inline uint32_t st_played(const step_t *s) { return (s->flags & SF_PLAYED) != 0u; }
+static inline uint32_t st_len64(const step_t *s) { return (uint32_t)s->lvl | (uint32_t)(s->flags >> 3) << 8; }
+static inline void st_len64_set(step_t *s, uint32_t l)
+{
+    l = l > SP_LEN_MAX ? SP_LEN_MAX : l ? l : 1u;
+    s->lvl = (uint8_t)(l & 255u);
+    s->flags = (uint8_t)((s->flags & 7u) | (l >> 8) << 3);
+}
 /* SLOOP 2.4: per-step nudge (micro timing) and parameter locks (seq.c seq_tick / lock_step) */
 #define MICRO_MIN (-32)          /* a step's nudge in 1/64 of its length: half a step early .. */
 #define MICRO_MAX 31             /* .. just under half a step late (0 = on the grid) */

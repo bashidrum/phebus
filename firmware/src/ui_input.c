@@ -937,7 +937,9 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
 }
 
 /* the REC screen while armed (ui_studio.c rec_screen_draw): KNOB 3 START note / count (a setting of the FM-1: panel.c
- * lights_word, saved once stopped). (Wave 8: its KNOB 2 STEPS was the pattern's length a second time, hold SEQ's: gone) */
+ * lights_word, saved once stopped). (Wave 8: its KNOB 2 STEPS was the pattern's length a second time, hold SEQ's: gone)
+ * (5 Dec 2026) KNOB 4 QUANT: how far a note played live is pulled onto its step, 0 % (as played, the default) .. 100 %, 5 % a
+ * click (seq.c rec_quant; a setting of the FM-1 too: project.c persist) */
 static void rec_knobs(void)
 {
     int32_t s;
@@ -948,7 +950,11 @@ static void rec_knobs(void)
         settings_later = 1;
         ui.hot_col = 2, ui.hot_t = 40;
     }
-    panel_enc(EN_K4);
+    if ((s = panel_enc(EN_K4)) != 0) {
+        rec_quant = (uint8_t)clamp((int32_t)rec_quant + 5 * s, 0, 100);
+        settings_later = 1;
+        ui.hot_col = 3, ui.hot_t = 40;
+    }
 }
 
 /* REC: acts on the press (no lag), and (wave 10, Ben: "I don't like the record button taking things away") only records:

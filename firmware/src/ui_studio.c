@@ -512,8 +512,9 @@ static void rec_rows(uint32_t rt, uint32_t y0, uint32_t *cache)
 }
 
 /* REC armed (stopped: waiting for the first note, or PLAY) or its count-in (seq.c). Armed, the dials say how it
- * records: KNOB 2 LENGTH (1, 2 or 4 bars), KNOB 3 START note / count (ui_input.c rec_knobs). The four tracks stay in
- * view; the REC LED blinks while armed */
+ * records: KNOB 2 LENGTH (1, 2 or 4 bars), KNOB 3 START note / count, KNOB 4 QUANT 0 .. 100 % on a synth voice (5 Dec
+ * 2026: how far a played note is pulled onto its step; ui_input.c rec_knobs). The four tracks stay in view; the REC LED
+ * blinks while armed */
 static void rec_screen_draw(void)
 {
     static uint32_t head, body, rows, dials, bar;
@@ -553,10 +554,13 @@ static void rec_screen_draw(void)
     }
     rec_rows(rt, 22u + 56u, &rows);
     {   /* the dials: how it records */
-        static char v[3][10];
-        static const char *const LAB_N[4] = {"", "", "start", ""};   /* (wave 8: the length is hold SEQ's STEPS only) */
+        static char v[4][10];
+        static const char *const LAB_N[4] = {"", "", "start", "quant"};   /* (wave 8: the length is hold SEQ's STEPS only;
+                                                         * 5 Dec 2026: KNOB 4 QUANT, how far a played note is pulled onto
+                                                         * its step) */
+        static const char *const LAB_L[4] = {"", "", "start", ""};   /* (the lane's take records pads: no QUANT) */
         static const char *const LAB_0[4] = {"", "", "", ""};
-        const char *val[4] = {v[0], v[1], v[2], ""};
+        const char *val[4] = {v[0], v[1], v[2], v[3]};
         int32_t ratio[4] = {0, 0, 0, 0};
         uint32_t len = (uint32_t)clamp(TSEL->p[P_SLEN], 1, 64);
         v[0][0] = 0;
@@ -569,8 +573,11 @@ static void rec_screen_draw(void)
         str_cpy(v[2], rec_count ? "count" : "note", sizeof v[2]);
         ratio[1] = (int32_t)(len - 1u) * 1000 / 63;
         ratio[2] = rec_count ? 1000 : 0;
+        fmt_int(v[3], (int32_t)rec_quant);
+        str_cpy(v[3] + str_len(v[3]), "%", 2);
+        ratio[3] = (int32_t)rec_quant * 10;
         {
-            const char *const *lab = count ? LAB_0 : LAB_N;
+            const char *const *lab = count ? LAB_0 : rec_lane || rt == TRK_DRUM ? LAB_L : LAB_N;
             uint32_t k;
             for (k = 0; k < 4u; k++)
                 if (!lab[k][0])
@@ -582,7 +589,8 @@ static void rec_screen_draw(void)
                 lab2[k] = lu[k];
                 val[k] = vu[k];
             }
-            op_dials(lab2, val, ratio, 0, 0, rec_lane ? TE_G4 : TE_COL[song.sel & 3u], rt * 7u + count * 3u, &dials);
+            op_dials(lab2, val, ratio, 0, 0, rec_lane ? TE_G4 : TE_COL[song.sel & 3u], rt * 7u + count * 3u + rec_quant * 11u,
+                     &dials);
         }
     }
     op_trackbar(&bar);

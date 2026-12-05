@@ -42,6 +42,8 @@ static void section_keep_ui(uint32_t now, uint32_t input_ms)
 static void arrangement_apply(uint32_t scene)
 {
     uint32_t k;
+    apr_end_tracks();                               /* (5 Dec 2026: a played note held while recording ends in the steps it
+                                                     * went into, before they change) */
     for (k = 0; k < NTRK; k++) {
         track_t *t = &trk[k];
         seq_release(t);
@@ -131,6 +133,7 @@ static void chain_go(uint32_t s)                       /* (ISR, or IRQ off) from
 {
     const proj_core_t *p = PSLOT(s & 3u);
     uint32_t k;
+    apr_end_tracks();                               /* (5 Dec 2026: as arrangement_apply) */
     if (live_sec >= 0 && live_sec <= 3 && chain_stored((uint32_t)live_sec)) {
         chain_keep(PSLOT(live_sec));                   /* the one left keeps its steps as they are now (its sum: the main
                                                          * loop) */

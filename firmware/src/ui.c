@@ -271,6 +271,29 @@ static uint32_t note_len(const track_t *t, uint32_t i)
         n++;
     return n;
 }
+/* (5 Dec 2026) a step's LEN as the GRID shows it: its steps (TIEs), a played step's (core.h SF_PLAYED) to a tenth of a step;
+ * and as a 0..1000 bar of the pattern's length */
+static void note_len_txt(char *b, const track_t *t, uint32_t i)
+{
+    const step_t *st = &t->step[i % NSTEP];
+    uint32_t d;
+    if (!st_played(st)) {
+        fmt_int(b, (int32_t)note_len(t, i));
+        return;
+    }
+    d = (st_len64(st) * 10u + 32u) / 64u;
+    fmt_fix(b + (d < 10u), (int32_t)d, 1);             /* ("0.3", "2.4", "16.0") */
+    if (d < 10u)
+        b[0] = '0';
+}
+static int32_t note_len_ratio(const track_t *t, uint32_t i)
+{
+    const step_t *st = &t->step[i % NSTEP];
+    int32_t len = clamp(t->p[P_SLEN], 1, NSTEP);
+    if (!st_played(st))
+        return (int32_t)note_len(t, i) * 1000 / len;
+    return clamp((int32_t)st_len64(st) * 1000 / (64 * len), 0, 1000);
+}
 static uint32_t note_set_len(track_t *t, uint32_t i, uint32_t want)
 {
     uint32_t len = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP), n = note_len(t, i);

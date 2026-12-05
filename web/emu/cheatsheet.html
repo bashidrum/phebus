@@ -237,7 +237,7 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
   <h2>The steps <small>tap SEQ, any voice</small></h2>
   <div class="roles">
     <div class="ca"><b>PLACE</b><span>Tap an empty step: set with the pen (last note or chord played, or K1), velocity 100. Tap a set step: cleared when the key comes up (a quick tap; held 0.4 s or more, or with a knob turned, it stays).</span></div>
-    <div class="ca"><b>HOLD A STEP</b><span>Turn any knob: it locks what that knob shows on the step (shown inverted). On TRIG: K1 NOTE, K2 LEN (ties), K3 VEL, K4 COND; TRIG 2/2: FLAG, RETRIG, NUDGE. Several steps edit together.</span></div>
+    <div class="ca"><b>HOLD A STEP</b><span>Turn any knob: it locks what that knob shows on the step (shown inverted). On TRIG: K1 NOTE, K2 LEN (ties; a note recorded live: a step a click, to a tenth, no ties), K3 VEL, K4 COND; TRIG 2/2: FLAG, RETRIG, NUDGE. Several steps edit together.</span></div>
     <div class="ca"><b>PAGES</b><span>Black keys F#3 G#3 A#3 C#4: the page tiles, bar 1 to 4 (drawn: BAR 1-4; on the drum screen and the STUTTER lane 1-4). OCT- / OCT+ tapped: the page before / after (OCT+ on the last adds one, a copy). Max 64. A bar you pick stays put; not picked, the view follows the playhead. Follow again: pick the playhead's bar, or leave and come back.</span></div>
   </div>
   <table>
@@ -368,7 +368,8 @@ footer { color: var(--dim); font-family: var(--f-mono); font-size: 12px; border-
   <table>
     <tr><td>tap REC</td><td>Playing: records now (PERFORM pads go into the lane). Stopped: arms (on a synth GRID: STEP REC). On FX's STUT: the lane alone, no voice. Again: stop / cancel</td></tr>
     <tr><td>hold REC</td><td>Nothing more: REC only records (clear a voice: EDIT + OCT-, at once; OCT- twice: reset it)</td></tr>
-    <tr><td>REC screen</td><td>K3 START (NOTE or COUNT); the length: SEQ's PATTERN K4</td></tr>
+    <tr><td>REC screen</td><td>K3 START (NOTE or COUNT); K4 QUANT 0 to 100 % (0 % to start, kept with the settings); the length: SEQ's PATTERN K4</td></tr>
+    <tr><td>as played</td><td>A synth voice keeps each note where you played it in its step (NUDGE) and as long as you held it (LEN, to a tenth); no ties written. A note held under a line stays held, the line glides over it and falls back to it, as played. QUANT pulls the starts onto the steps (100 %: on the step); the lengths stay. Drums, arp, rolls, STEP REC: as before</td></tr>
     <tr><td>SAVE + OCT-</td><td>Undo: brings a cleared or reset voice back (its sound too)</td></tr>
   </table>
 </section>
