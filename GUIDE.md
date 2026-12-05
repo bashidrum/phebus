@@ -89,7 +89,7 @@ Ben's rule (23 Nov 2026): every control has one idea, and nothing sits on a butt
 Ben's rule for the whole instrument (23 Nov 2026). Everything you reach, you reach the first way; the others are extras.
 
 1. **Press a labelled button.** Its features show, and KNOB 1 to 4 set them. Pressing the **same button again** goes to its **next category** (EDIT: OSC, then FILT, then OSC again). A button never walks pages and never jumps to another button's things.
-2. **SEL is the PAGE button.** A tap of **SEL** goes to the **next page** inside the category shown (OSC: OSC 2, OSC 3, OSC 4, then OSC again). A category with one page: SEL does nothing.
+2. **SEL is the PAGE button.** A tap of **SEL** goes to the **next page** inside the category shown (OSC: OSC 2, OSC 3, OSC 4, then OSC again). A category with one page: SEL does nothing. **SEL's light shows it**: SEL glows whenever a tap of it would turn a page (the tab row's "2/4", the drum screen's halves, GRID's TRIG 1/2, the screensaver's scenes) and is dark where it would do nothing (a category of one page, HOME's tab, the screensaver that came by itself).
 3. **The SELECT knob is knob 5: the TYPE.** On a synth page it turns that page's type (the oscillator Type, the filter's TYPE, an insert's TYPE, the LFO's WAVE, the SLICER's mode). On the drum screen it picks the sound (one of the 16); on the STUTTER lane, the PERFORM pad. It never walks pages and never sets the tempo. What it turns is written in the header, in a dark chip with a little dial: no chip, SELECT does nothing there.
 4. **Long presses are shortcuts or performance layers**, never the only way to something: hold FX for PERFORM, SEQ for the rhythm (rolls, playing a pattern, the fill), ARP to transpose the pattern, GLO for the mixer, SAVE to store, undo and redo. **Button combos are the last resort**, kept only where one button is always the same and the link is obvious: a held button with OCT- / OCT+ (its minus and plus), a held button with PRESETS (its broad parameter).
 
@@ -954,7 +954,7 @@ USB takes effect at the next start (the row says RESTART until then). CALIB, ABO
 
 Every button and key has an LED with three levels: **lit**, a **glow** (about a twenty-fourth as bright) and a **backlight** (fainter still; GLO > DEVICE > LIGHTS sets it). The knobs have none.
 
-**While you hold something** (a button, OCT- or OCT+, a step, a key, a pad), every button and key that does something together with it is lit and everything else is dark, the backlight too; the button you hold stays lit. A dark button does nothing with what you hold (pressed, it is ignored). A question waiting (HOLD SAVE TO ...) lights SAVE alone, pulsing. Black keys light only where the screen's strip draws them (and as notes where the keys play notes); a black key with no job stays dark even pressed.
+**While you hold something** (a button, OCT- or OCT+, a step, a key, a pad), every button and key that does something together with it is lit and everything else is dark, the backlight too; the button you hold stays lit. A dark button does nothing with what you hold (pressed, it is ignored). A question waiting (HOLD SAVE TO ...) lights SAVE alone, pulsing. **With nothing held, SEL glows when a tap of it has a page to turn** (the category shown has two pages or more: the tab row's "2/4", the drum screen's halves, GRID's TRIG 1/2, HOME's screensaver scenes); where it would do nothing (a category of one page, a screensaver that came by itself, which a press only wakes) it is dark. Held, a mixer's SEL (the pans) or a mapping's SEL (the other LFO or envelope) is lit with the hold's other hints. Black keys light only where the screen's strip draws them (and as notes where the keys play notes); a black key with no job stays dark even pressed.
 
 | Hold | Lit |
 | --- | --- |
@@ -975,6 +975,7 @@ Every button and key has an LED with three levels: **lit**, a **glow** (about a 
 | --- | --- | --- | --- |
 | the page's button, the held button, REC recording, the octave | glow | lit | lit |
 | the hints of a hold (above) | backlight | lit | lit (they win over the show) |
+| SEL with nothing held, when it has a page to turn | backlight | glow | glow |
 | the confirm's SAVE | glow, still | pulses | pulses |
 | a layer kept open (LOCK) | glow, still | blinks | blinks |
 | PERFORM: pads held / latched | glow, still | lit / blinking | lit / blinking |

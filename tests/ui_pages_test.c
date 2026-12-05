@@ -5859,6 +5859,55 @@ int main(int argc, char **argv)
         check(!lt_bad, "w11, w14: the lights under every hold (36 holds x 40 controls, 13 on FX's STUT; the drums' ARP is no hold): each lit control does something with it, each dark one nothing");
         go_home(); frames(4);
     }
+    {   /* ---- (5 Dec 2026, Ben: "select button illuminated when there were pages available for it to walk through") SEL, nothing
+         * held: lit <=> a press of it does something (it turns a page: the tab strip's "2/4", the drum screen's halves, GRID
+         * TRIG 1/2, the screensaver's scenes); every page of the voice and of the drums, then the screens that are not pages */
+        uint32_t pgn, vv, bad = 0, nlit = 0, ndark = 0, ok;
+        #define SELFP() (ui.page | (uint32_t)syn_pg << 8 | (uint32_t)syn_tab << 12 | (uint32_t)syn_half[0] << 16 | (uint32_t)drum_pg << 20 | \
+                         (uint32_t)dpg_half() << 24 | (uint32_t)vis_style << 28 | (uint32_t)ui.menu << 31)
+        #define SELCHK(what) do { uint32_t lit_, fp_ = SELFP(), mv_; frames(3); fp_ = SELFP(); lit_ = led_lv[B_SCL] != LL_OFF; \
+                tap(B_SCL); frames(3); mv_ = SELFP() != fp_; \
+                if (lit_ != mv_) { printf("  SEL light %u, moved %u: %s\n", lit_, mv_, what); bad++; } else if (lit_) nlit++; else ndark++; } while (0)
+        for (vv = 0; vv < 2u; vv++)
+            for (pgn = 0; pgn < NPAGES; pgn++) {
+                song.sel = vv ? TRK_DRUM : 0; ly_lock = LY_PLAY; go_home(); frames(2);
+                if (!page_shown(&PAGES[pgn])) continue;
+                page_go(pgn); frames(2); ui.force = 1; frame();
+                SELCHK(PAGES[pgn].title);
+            }
+        song.sel = 0; ly_lock = LY_PLAY; go_home(); frames(2); SELCHK("HOME");
+        su_grid(); SELCHK("GRID TRIG 1/2"); SELCHK("GRID TRIG 2/2");
+        su_dscreen(); SELCHK("drum screen TRIG");
+        for (pgn = 1; pgn <= 5u; pgn++) { su_dscreen(); dpg_go(pgn, 0); SELCHK("drum screen page"); }
+        {   /* the screensaver: HOME's (a press turns the scene) lit; the one that came by itself (a press only wakes it) dark */
+            su_home(); vis_open(); vis_on = VIS_OVER; frames(3);
+            ok = led_lv[B_SCL] != LL_OFF;
+            vis_on = 0; su_home(); vis_open(); vis_on = VIS_OVER | VIS_AUTO; frames(3);
+            ok &= led_lv[B_SCL] == LL_OFF;
+            check(ok, "SEL's light: HOME's screensaver lit, the one that woke by itself dark");
+            vis_on = 0; su_home(); frames(3);
+        }
+        {   /* the mixer held (pans), the mapping (the other source): SEL is a hold's control, lit with the hold's hints */
+            su_filt(); press(B_GLO); frames(F_SHOW);
+            ok = led_lv[B_SCL] == LL_LIT; let_go(B_GLO); frames(3);
+            su_filt(); press(B_ENV); frames(F_SHOW);
+            ok &= led_lv[B_SCL] == LL_LIT; let_go(B_ENV); frames(3);
+            su_home_drum(); press(B_ENV); frames(F_SHOW);
+            ok &= led_lv[B_SCL] == LL_OFF; let_go(B_ENV); frames(3);
+            check(ok, "SEL's light: the mixer held and the mapping held light it, the drums' mapping (one LFO) does not");
+        }
+        {   /* QUIET: the light is still there (the backlight's pulse), never a blink */
+            su_filt(); chain_goto(FAM_FLT, "FILT"); disco = DISCO_QUIET; frames(4);
+            ok = nav_page_moves() ? led_lv[B_SCL] != LL_OFF : led_lv[B_SCL] == LL_OFF;
+            disco = DISCO_NORMAL; frames(2);
+            check(ok, "SEL's light: QUIET keeps it (a hint at the backlight's pulse)");
+        }
+        #undef SELCHK
+        #undef SELFP
+        check(!bad && nlit >= 20u && ndark >= 5u, "SEL's light: lit <=> a press of it does something, on every page of a synth voice and of the drums, the GRID, the drum screen");
+        printf("  SEL light: %u lit, %u dark, %u wrong\n", nlit, ndark, bad);
+        go_home(); frames(4);
+    }
     {   /* ---- wave 12 (Ben, 23 Nov 2026, 11:02 and 11:10): sounds on the drum screen, kits on HOME, SAVE > KITS */
         dslot_t s606;
         uint32_t ok, px, k;

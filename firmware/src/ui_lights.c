@@ -197,6 +197,16 @@ static int combo_live(uint32_t h, uint32_t c)
         return 0;
     }
 }
+/* (5 Dec 2026) a press of SEL does something now, no hold: the next page of the category shown (the tab strip's "2/4": the
+ * pages, the drum screens' halves, GRID TRIG 1/2, HOME's screensaver scenes). The screensaver that came by itself only wakes:
+ * no button works under it, SEL's light is dark. (Under a hold combo_live says; the mixer's pans and the mapping's other source
+ * are holds.) */
+static int sel_live(void)
+{
+    if (vis_shown() && (vis_on & VIS_AUTO))
+        return 0;
+    return nav_page_moves();
+}
 /* the button held of hold h (its own light), NB none */
 static uint32_t hold_btn(uint32_t h)
 {
@@ -310,6 +320,10 @@ static void ui_leds(void)
         uint32_t dead = keys_dead();
         ll_set(ui.layer != LY_PLAY ? LAYER_BTN[ui.layer] : cur_btn(), lk || ((fm1_ms / 300u) & 1u) ? LL_LIT : LL_OFF,
                lk ? LK_STATE : LK_MOTION);              /* (kept open: blinks) */
+        if (sel_live())                                 /* (5 Dec 2026, Ben: "select button illuminated when there were pages
+                                                         * available for it to walk through") SEL has a page to turn: the
+                                                         * glow of a hint with nothing held (a hold lights it by combo_live) */
+            ll_set(B_SCL, LL_GLOW, LK_HINT);
         if (play_led() || (ci_on && ci_u % BEAT_U < BEAT_U / 4u))
             ll_set(B_PLAY, LL_LIT, LK_MOTION);          /* the beat, the count-in's beats */
         if (song.playing)
