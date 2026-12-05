@@ -78,8 +78,9 @@ static const char *const PL_PRATE[5] = {"1/4", "1/2", "1/1", "2/1", "4/1"};
 static const char *const PL_VRATE[5] = {"OFF", "1/4", "1/2", "1/1", "2/1"};
 static const char *const PL_SLOPE[2] = {"12DB", "24DB"};
 /* the isolator's crossovers (Ben: "Daft punk values of 220hz bass 1.1khz mids, high 1.1khz +": the starts) */
-static const char *const PL_X1[12] = {"80", "100", "120", "150", "180", "200", "220", "250", "300", "350", "400", "500"};
-static const char *const PL_X2[12] = {"600", "700", "800", "900", "1K", "1.1K", "1.2K", "1.5K", "2K", "2.5K", "3K", "4K"};
+static const char *const PL_X1[12] = {"80 HZ", "100 HZ", "120 HZ", "150 HZ", "180 HZ", "200 HZ", "220 HZ", "250 HZ", "300 HZ",
+                                      "350 HZ", "400 HZ", "500 HZ"};   /* (5 Dec 2026: in Hz, said so) */
+static const char *const PL_X2[12] = {"600 HZ", "700 HZ", "800 HZ", "900 HZ", "1K", "1.1K", "1.2K", "1.5K", "2K", "2.5K", "3K", "4K"};
 static const uint16_t PL_X1HZ[12] = {80, 100, 120, 150, 180, 200, 220, 250, 300, 350, 400, 500};
 static const uint16_t PL_X2HZ[12] = {600, 700, 800, 900, 1000, 1100, 1200, 1500, 2000, 2500, 3000, 4000};
 static const uint8_t PL_LEN16[4] = {1, 2, 4, 8}, PL_TIME16[4] = {2, 4, 8, 16}, PL_FRATE16[4] = {8, 16, 32, 64},

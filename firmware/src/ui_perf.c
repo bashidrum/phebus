@@ -16,18 +16,16 @@
  *   dials     its four knobs, the drum and synth pages' dials (ui_drum.c op_dials; KNOB 4 is AMOUNT wherever a pad has
  *             one), white-grey
  * The effects act on the whole mix: white and grey (the colour rule); a mute acts on one voice: its colour. */
-#define PF_Y 40                                         /* (wave 7: the frame every screen has) the chips and pads, 114 rows */
-#define PF_CAP_Y 22                                     /* the caption, under the header */
-/* (PERFORM in columns) the band under the caption (PF_Y, 114 rows): the black keys' row, the column headings, the pads */
-#define PF_BK_Y 1                                       /* the black keys' row: chips 14 high */
-#define PF_BK_H 14
-#define PF_HEAD_Y 18                                    /* the column headings (the text's top; its letters 20..29) */
-#define PF_PAD_W 56                                     /* the pads: 56 x 18, four columns 4 px apart, 2 px clear of the
-                                                         * screen's edges (review V5), rows 1 px apart */
-#define PF_PAD_H 18
+/* (the screen's cues) the geometry, on the screen: the black keys' cells rows 1 .. 32 (pf_cell), the pads 56 x 31 from y 38, 34
+ * apart (pf_padbox); PF_Y the pads' band */
+#define PF_Y 36
+#define PF_BK_Y (-35)                                   /* (the black keys' row: above the pads' band, rows 1 .. 32) */
+#define PF_BK_H 32
+#define PF_PAD_W 56
+#define PF_PAD_H 31
 #define PF_COL_X(c) (2 + (int32_t)(c) * 60)
 #define PF_PAD_X(i) PF_COL_X((i) / 4u)                  /* white key i+1: column i / 4, row i % 4 (top to bottom) */
-#define PF_PAD_Y(i) (33 + (int32_t)((i) % 4u) * 19)
+#define PF_PAD_Y(i) (2 + (int32_t)((i) % 4u) * 34)
 static const char *const PF_HEAD[4] = {"REPEAT", "TIME", "FILTER", "COLOUR"};
 static const char *const PF_BK_LAB[11] = {"1", "2", "3", "KIK", "TOP", "S+C", "H+S", "REV", "STP", "DN", "UP"};
 static const char *const VOW_NAME[5] = {"U", "O", "A", "E", "I"};
@@ -67,18 +65,9 @@ static void pf_knob_fmt(uint32_t p, uint32_t k, int32_t x, char *v, int32_t *rat
         }
         break;
     }
-    case KK_CUT: {                                      /* the filters' cutoff, in Hz */
-        uint32_t hz = CUTOFF_HZ[clamp(x, 0, 127)];
-        if (hz >= 1000u) {
-            fmt_int(v, (int32_t)(hz / 1000u));
-            str_cpy(v + str_len(v), ".", 2);
-            fmt_int(v + str_len(v), (int32_t)(hz % 1000u / 100u));
-            str_cpy(v + str_len(v), "K", 2);
-        } else {
-            fmt_int(v, (int32_t)hz);
-        }
+    case KK_CUT:                                        /* the filters' cutoff, in Hz (params.c fmt_hz: 850 HZ, 1.2K) */
+        fmt_hz(v, CUTOFF_HZ[clamp(x, 0, 127)]);
         break;
-    }
     case KK_X:                                          /* crush's RATE: 1 = every sample (OFF) */
         if (x <= 1)
             str_cpy(v, "OFF", 4);
@@ -168,80 +157,143 @@ static void pf_pad(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t p, int c
 /* (PERFORM in columns) the black keys' chips: one row, key order (F#3 .. F#5), the letters' width and a pixel each side; 2 px
  * apart (their lines 4; the voices' 3, their figures narrow), 5 between the voices, the drums and the extras; x 0..238 (a frame
  * round one: to 239) */
-static void pf_chip_box(uint32_t i, int32_t *x, int32_t *y, int32_t *w)
+static void pf_cell(uint32_t i, int32_t *x, int32_t *w);
+static void pf_chip_box(uint32_t i, int32_t *x, int32_t *y, int32_t *w)   /* (a black key's cell: x, y from PF_Y, its width) */
 {
-    static const uint8_t X[11] = {0, 12, 24, 38, 65, 92, 119, 149, 176, 203, 222}, W[11] = {9, 9, 9, 25, 25, 25, 25, 25, 25, 17, 17};
-    *x = X[i % 11u], *y = PF_BK_Y, *w = W[i % 11u];
+    pf_cell(i, x, w);
+    *y = PF_BK_Y;
+}
+/* (the screen's cues, Ben 5 Dec 2026, mock 05 "PERFORM simplifications") PERFORM full screen while FX is held: the 11 black keys as
+ * one row of pictures (the voices' mutes their mascots' heads, the drums' K T SC HS, arrows for reverse, tape stop and the
+ * sweeps; muted yellow, held white), the 16 pads in four columns of four in the tall face (LOW MID HIGH for the isolator; held
+ * white, latched light grey, played by the lane grey with a white bar, the knobs' pad outlined), the four knobs under them in the
+ * whole mix's grey. No column headings, no caption, no track strip; a message replaces the black keys' row */
+static const char *const PF_PIC_LAB[4] = {"K", "T", "SC", "HS"};
+static void pf_cell(uint32_t i, int32_t *x, int32_t *w)   /* black key i's cell on the screen: x .. x + w - 1, rows 1 .. 32 */
+{
+    *x = 2 + (int32_t)i * 21 + (i >= 3u ? 3 : 0) + (i >= 7u ? 3 : 0), *w = 19;
+}
+static void pf_padbox(uint32_t i, int32_t *x, int32_t *y)   /* pad i's 56 x 31 on the screen */
+{
+    *x = (int32_t)(i / 4u) * 60 + 2, *y = 38 + (int32_t)(i % 4u) * 34;
+}
+static void pf_arrow(int32_t cx, int32_t cy, uint32_t kind, uint16_t c)   /* 0 reverse, 1 tape stop, 2 sweep down, 3 sweep up */
+{
+    int32_t i;
+    for (i = 0; i < 8; i++) {
+        if (kind == 0u) {                               /* two triangles pointing left */
+            cv_rect(cx - 2 + i, cy - i, 1, 2 * i + 1, c);
+            cv_rect(cx - 9 + i, cy - i, 1, 2 * i + 1, c);
+        } else if (kind == 1u) {                        /* a ramp falling to a bar */
+            cv_rect(cx - 8 + i, cy - 6 + i * 3 / 2, 1, 13 - i * 3 / 2, c);
+        } else if (kind == 2u) {                        /* an arrow down */
+            cv_rect(cx - 8 + i, cy - 1, 1, i + 1 > 9 ? 9 : i + 1, c);
+            cv_rect(cx + 8 - i, cy - 1, 1, i + 1 > 9 ? 9 : i + 1, c);
+        } else {                                        /* an arrow up */
+            cv_rect(cx - 8 + i, cy + 1 - i, 1, i + 1, c);
+            cv_rect(cx + 8 - i, cy + 1 - i, 1, i + 1, c);
+        }
+    }
+    if (kind == 1u)
+        cv_rect(cx + 2, cy - 7, 3, 14, c);
+    else if (kind == 2u)
+        cv_rect(cx - 2, cy - 9, 5, 9, c);
+    else if (kind == 3u)
+        cv_rect(cx - 2, cy + 1, 5, 9, c);
+}
+static void pf_word(uint32_t p, char *b)                /* a pad's word for the tall face: the isolator's bands LOW MID HIGH */
+{
+    const char *n = PFD[p % PF_NPAD].pad;
+    if (n[0] == 'I' && n[1] == 'S' && n[2] == 'O' && n[3] == ' ')
+        str_cpy(b, n[4] == 'L' ? "LOW" : n[4] == 'M' ? "MID" : "HIGH", 8);
+    else
+        str_cpy(b, n, 8);
+}
+static void pf_black_row(void)
+{
+    uint32_t i;
+    for (i = 0; i < 11u; i++) {
+        uint32_t p = PF_MV1 + i, b = PFB(p), held = (perf.held & b) != 0u, lat = (perf.lat & b) != 0u;
+        int32_t x = 1 + (int32_t)i * 21 + (i >= 3u ? 3 : 0) + (i >= 7u ? 3 : 0), cx = x + 10, mute = i < 7u && lat;
+        uint16_t bg = held ? C_WHITE : mute ? TE_MUTE : lat ? TE_G4 : TE_G1;
+        cv_rect(x + 1, 1, 19, 32, bg);
+        if (p == perf.last && !held && !lat)            /* the knobs' key: outlined */
+            op_box(x + 1, 1, 19, 32, G_4);
+        if (i < 3u) {
+            op_dim = 0;
+            op_sprite_wh(OP_SPR_HM[i], OP_HM_W, OP_HM_H, cx - 9, 9, TE_COL[i]);
+        } else if (i < 7u) {
+            const char *l = PF_PIC_LAB[i - 3u];
+            cv_text_tall(cx - (int32_t)str_len(l) * 4, 1, l, held || mute ? C_BLACK : TE_DRUM);
+        } else {
+            pf_arrow(cx, 17, i - 7u, held || lat ? C_BLACK : G_5);
+        }
+    }
 }
 static void perf_screen_draw(void)
 {
-    static uint32_t head, body, cap, foot, bar;
+    static uint32_t head, body, foot;
     static char v[4][10];
     const char *lab[4], *val[4] = {v[0], v[1], v[2], v[3]};
     int32_t ratio[4];
-    uint32_t i, p = perf.last % PF_NPAD, locked = ly_lock == LY_FX, sig;
-    {   /* (wave 10) MASTER's chip: FX MIX */
-        mpair_t mp;
-        if (master_pair(LY_FX, &mp))
-            hdr_mchip = mp.chip, hdr_mcol = mp.col, hdr_mratio = (mp.v - mp.lo) * 1000 / (mp.hi - mp.lo);
-        op_header("FX", C_WHITE, "PERFORM", &head);
-        hdr_mchip = 0;
-    }
-    /* the chips (black keys) and the pads (white keys) */
+    uint32_t i, p = perf.last % PF_NPAD, sig;
+    hdr_mchip = 0;
     bk_drawn = 0x7FFu, bk_drawn_f = ui.frame;           /* (wave 11: the strip's live keys, for the lights; wave 13: all 11) */
-    sig = perf_shown_sig();
-    if (ui.force || sig != body) {
-        body = sig;
-        cv_begin(240, SG_KNOB_Y - PF_Y, C_BLACK);
-        for (i = 0; i < 11u; i++) {
-            int32_t x, y, w;
-            pf_chip_box(i, &x, &y, &w);
-            pf_pad(x, y, w, PF_BK_H, PF_MV1 + i, 1);
+    sig = studio_hash(perf_shown_sig() * 3u + (uint32_t)perf.cap * 7u, ui.msg_t ? ui.msg : "");
+    if (ui.force || sig != head) {                      /* the black keys (or a message in their place) */
+        head = sig;
+        cv_begin(240, 36, C_BLACK);
+        if (ui.msg_t) {
+            cv_rect(0, 1, 240, 32, msg_rec() ? TE_RED : C_WHITE);
+            if (text_w(&FONT_L, ui.msg) <= 236)
+                cv_text(120 - text_w(&FONT_L, ui.msg) / 2, 1, &FONT_L, ui.msg, C_BLACK);
+            else
+                cv_text_tall(120 - (int32_t)str_len(ui.msg) * 4, 1, ui.msg, C_BLACK);
+        } else {
+            pf_black_row();
         }
-        for (i = 0; i < 4u; i++)                        /* the columns' headings */
-            pf_text(PF_COL_X(i), PF_PAD_W, PF_HEAD_Y, PF_HEAD[i], TE_G3);
-        for (i = 0; i < 16u; i++)
-            pf_pad(PF_PAD_X(i), PF_PAD_Y(i), PF_PAD_W, PF_PAD_H, i, 0);
-        cv_blit(0, PF_Y);
+        cv_blit(0, 0);
     }
-    /* the caption: the knobs' pad and what it is doing; LOCK while it stays open; a message in a white bar */
-    {
-        uint32_t c = perf.cap % PF_NPAD, b = PFB(c);
-        const char *st = perf.held & b ? "HELD" : perf.lat & b ? "LATCHED" : perf.lane & b ? "FROM LANE" : "LAST PAD";
-        sig = studio_hash(c * 31u + (perf.held & b ? 1u : 0u) + (perf.lat & b ? 2u : 0u) + (perf.lane & b ? 4u : 0u) + locked * 8u, st);
-        if (ui.msg_t)
-            sig = studio_hash(sig * 3u + 1u, ui.msg);
-        if (ui.force || sig != cap) {
-            int32_t x = 234;                            /* (review of 1.0.15: 4 px clear of the edge) */
-            cap = sig;
-            cv_begin(240, PF_Y - PF_CAP_Y, C_BLACK);
-            if (ui.msg_t) {
-                cv_rect(0, 0, 240, 17, C_WHITE);
-                te_text_c(120, 0, ui.msg, C_BLACK);
-            } else {
-                if (locked) {                           /* it stays open: FX again (or any page button) leaves */
-                    int32_t w = (int32_t)text_w(&FONT_S, "LOCK") + 6;
-                    cv_rect(x - w, 0, w, 16, C_WHITE);
-                    cv_text(x - w + 3, 0, &FONT_S, "LOCK", C_BLACK);
-                    x -= w + 6;
-                }
-                x = pm_draw(x, 0, "OFF", "LATCH") - 8;   /* (wave 10) -/+: every latch off (the held pads' only), latch */
-                cv_text(4, 0, &FONT_S, PFD[c].name, pf_col(c) == C_WHITE ? TE_G4 : pf_col(c));
-                if (x - text_w(&FONT_S, st) > 8 + text_w(&FONT_S, PFD[c].name))
-                    cv_text(x - text_w(&FONT_S, st), 0, &FONT_S, st, TE_G3);
-            }
-            cv_blit(0, PF_CAP_Y);
+    sig = perf_shown_sig();
+    if (ui.force || sig != body) {                      /* the pads: two bands of two rows (the canvas holds 124 rows) */
+        uint32_t half;
+        body = sig;
+        for (half = 0; half < 2u; half++) {
+        cv_begin(240, 68, C_BLACK);
+        cv_oy = -(int32_t)half * 68;
+        for (i = 0; i < 16u; i++) {
+            uint32_t b = PFB(i), held = (perf.held & b) != 0u, lat = (perf.lat & b) != 0u, lane = (perf.lane & b) != 0u;
+            int32_t x = (int32_t)(i / 4u) * 60 + 2, y = 2 + (int32_t)(i % 4u) * 34;
+            char w[8];
+            uint16_t fg = G_5;
+            pf_word(i, w);
+            if (held)
+                cv_rect(x, y, 56, 31, C_WHITE), fg = C_BLACK;
+            else if (lat)
+                cv_rect(x, y, 56, 31, G_4), fg = C_BLACK;
+            else
+                cv_rect(x, y, 56, 31, lane ? G_2 : G_1);
+            if (lane && !held && !lat)
+                cv_rect(x + 4, y + 27, 48, 2, C_WHITE);
+            if (i == p && !held && !lat)
+                op_box(x, y, 56, 31, G_4);
+            cv_text_tall(x + 28 - (int32_t)str_len(w) * 4, y - 1, w, fg);
+        }
+        cv_oy = 0;
+        cv_blit(0, 36 + half * 68u);
         }
     }
     for (i = 0; i < 4u; i++) {
         lab[i] = PFD[p].k[i].lab;
         pf_knob_str(p, i, v[i], &ratio[i]);
     }
-    {   /* the synth and drum pages' dials (a ring, the value in the tall face), white-grey: the whole mix's */
-        uint8_t m = ui.msg_t;                           /* (a message shows in the caption: the dials stay) */
+    {   /* the knobs: names and values, the whole mix's grey (no bars: the track strip's rows are the pads' here) */
+        uint8_t m = ui.msg_t;
+        uint32_t dy = dials_y;
         ui.msg_t = 0;
+        dials_y = 172;
         op_dials(lab, val, ratio, 0, 0, TE_G4, 0x50E7u + p * 977u, &foot);
+        dials_y = dy;
         ui.msg_t = m;
     }
-    op_trackbar(&bar);
 }

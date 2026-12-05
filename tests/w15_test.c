@@ -728,8 +728,9 @@ static void t_pages(void)
         frames(3); ui.force = 1; frame();
         ppm(drum ? "w15-6-drum-ph-in-view" : "w15-6-grid-ph-in-view");
         snprintf(b, sizeof b, "%s: the playhead shows as it passes through the bar in view", nm);
-        check(sg_page() == 2u && (drum ? px_count(150 + 2 * 22, 76 + 14, 20, 2, C_WHITE) == 40u
-                                       : px_count(4 + 2 * 58, SG_BODY_Y + 75, 54, 2, C_WHITE) == 108u), b);
+        check(sg_page() == 2u && cue_head_n == 4u && px_count(0, 25, 240, 3, C_BLACK) == 39u &&   /* (the screen's cues: the band's
+                                                         * third dot, the bar that plays, underlined) */
+              (drum || px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, C_WHITE) > 0u), b);
         while (ph_page(t) == 2u) frame();
         frames(2);
         snprintf(b, sizeof b, "%s: ... and the view stays on bar 3 after the playhead has left it", nm);
@@ -903,7 +904,8 @@ static void t_chain(void)
 /* ---- 8. the STUTTER lane with the page tiles (one rule everywhere: black keys 1 to 4 pick the page, it stays put), 64 steps
  * by default; HOME's PERFORM strip with a 64-step lane; CHAIN bringing in the next pattern's lane under a held step; the REC
  * screen's words on the lane ---- */
-static uint32_t lane_tile_px(uint32_t j, uint16_t c) { return px_count(158 + j * 20, SG_BODY_Y + 19, 18, 12, c); }   /* (1.0.15 review: 5 px lower) */
+static uint32_t lane_dot_px(uint32_t j) { return px_count(236 - 16 - 2 - 16 * (4u - j), 9, 16, 15, C_BLACK); }   /* (the screen's cues:
+                                                         * the band's page dots: + then four dots, right to left) */
 static void t_lane(void)
 {
     uint32_t j, ok, sel, saw_other;
@@ -913,9 +915,9 @@ static void t_lane(void)
     go_home(); frames(2); nav_go(CT_STUT, 0); frames(3);
     ok = stl_shown() && kb_grid && page_keys() == (1u << 1 | 1u << 3 | 1u << 5 | 1u << 8) && !(keys_dead() & page_keys());
     ui.force = 1; frame();
-    check(ok && lane_tile_px(0, TE_G4) > 100u && lane_tile_px(3, TE_G1) > 100u && led_lv[14u + PUNCH_BLACK[0]] >= LL_LIT &&
+    check(ok && cue_head_n == 4u && cue_head_k == 0u && lane_dot_px(0) > lane_dot_px(3) && led_lv[14u + PUNCH_BLACK[0]] >= LL_LIT &&
           led_lv[14u + PUNCH_BLACK[3]] == LL_GLOW && led_lv[14u + PUNCH_BLACK[4]] == LL_OFF,
-          "lane, 64 steps: four page tiles drawn (1 to 4, bar 1 light), black keys 1 to 4 live and lit, the rest dark");
+          "lane, 64 steps: four page dots in the band (bar 1 filled), black keys 1 to 4 live and lit, the rest dark");
     ppm("w15-8-lane-tiles");
     bkey(3); frames(2);
     sel = stl_sel();
@@ -931,15 +933,14 @@ static void t_lane(void)
     while (stl_pos / 16u != 1u) frame();
     frames(2); ui.force = 1; frame();
     j = stl_pos / 16u;
-    check(stl_pg == 3u && !saw_other && j != 3u && px_count(158 + j * 20, SG_BODY_Y + 31, 18, 2, C_WHITE) == 36u,
-          "lane, playing: bar 4 picked stays in view; the playhead's bar marked under its tile");
+    check(stl_pg == 3u && !saw_other && j != 3u && cue_head_k == 3u && px_count(0, 25, 240, 3, C_BLACK) == 39u,
+          "lane, playing: bar 4 picked stays in view; the bar that plays underlined under its dot");
     while (stl_pos / 16u != 3u) frame();
     go_home(); frames(3); ui.force = 1; frame();
     {
-        uint32_t y = OP_BODY_Y + HZ_DECK + 2u * HZ_H;
-        ok = px_count(4, y + 19, 12, 13, TE_G4) > 100u;
         ppm("w15-8-home-lane-bar4");
-        check(ok, "HOME, a 64-step lane playing its bar 4: PERFORM's strip shows that bar (steps 49, 50 lit)");
+        check(str_eq(cue_head_name, "HOME") && stl_pos / 16u == 3u,
+              "HOME, a 64-step lane playing its bar 4: (the screen's cues) HOME has no PERFORM strip; the lane plays on");
     }
     tap(B_PLAY); frames(10);
     nav_go(CT_STUT, 0); frames(3);

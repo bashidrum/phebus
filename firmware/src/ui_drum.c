@@ -396,28 +396,12 @@ static uint32_t drum_trig_sig(uint32_t l, uint32_t bank)
 #define DIAL_VX 1                                       /* the value's start in its column */
 #define DIAL_VW DIAL_CW                                 /* its room */
 static uint32_t dial_over;                              /* values drawn past their column (0, always) */
-static uint32_t dials_y = SG_KNOB_Y;                    /* where the dials go (PHEBUS wave 6: PERFORM's lower) */
+static uint32_t dials_y = CUE_KNOB_Y;                    /* where the dials go (PHEBUS wave 6: PERFORM's lower) */
 static const uint16_t *dial_tint;                       /* (wave 7) a colour a knob (HOME, the mixer); 0: col for all four */
 static uint8_t dial_mark;                               /* (wave 11) a bit a knob: something is mapped onto it (ui_map.c) */
 static int dial_big(const char *s) { return str_len(s) * 16u - 2u <= (uint32_t)DIAL_CW; }   /* the large face fits */
 static int32_t dial_w(const char *s) { return dial_big(s) ? (int32_t)str_len(s) * 16 - 2 : (int32_t)str_len(s) * 8 - 1; }
 static int dial_wide(const char *s) { return DIAL_VX + dial_w(s) > DIAL_CW + 1; }
-static int32_t cv_text_tall_n(int32_t x, int32_t y, const char *s, uint16_t c, int32_t adv)   /* FONT_S x2 tall, adv a letter */
-{
-    const felucca_font_t *f = &FONT_S;
-    for (; *s; s++) {
-        uint32_t gi = glyph(f, (uint8_t)*s), gx, gy, w = f->bw[gi];
-        const uint8_t *gd = f->data + f->off[gi];
-        for (gy = 0; gy < f->h * 2u; gy++)
-            for (gx = 0; gx < w; gx++) {
-                uint32_t i = (gy >> 1) * w + gx;
-                if ((gd[i >> 3] >> (7u - (i & 7u))) & 1u)
-                    cv_pset(x - f->pad + (int32_t)gx, y + (int32_t)gy, c);
-            }
-        x += adv;
-    }
-    return x;
-}
 static void dial_value(int32_t x, int32_t y, const char *s, uint16_t c)   /* the large face where it fits, else the tall one */
 {
     if (dial_big(s))
@@ -505,13 +489,20 @@ static void piano_draw(int32_t y0, int32_t wh, int32_t bh, uint32_t on, uint32_t
                 te_disc(x + 5, y0 + bh - 5, 2, o ? C_BLACK : col);
         }
 }
+/* (the screen's cues, 5 Dec 2026) the four knob cues, y 136..211 (ui_cue.c cue_knob_col); the knob being turned passes its name
+ * and value to the stage, which shows it big (stage_touch). dim bits 0..3: a knob that does nothing now (grey); bits 4..7: a
+ * shared value on a voice's page (white-grey). A message goes to the stage (ui_cue.c stage_message) */
 static void op_dials(const char *const lab[4], const char *const val[4], const int32_t ratio[4], uint32_t locked,
                      uint32_t dim, uint16_t col, uint32_t sig, uint32_t *cache)
 {
     uint32_t k;
     if (dial_tint)
         col = (uint16_t)(dial_tint[0] ^ dial_tint[1] * 3u ^ dial_tint[2] * 5u ^ dial_tint[3] * 7u);
-    sig = studio_hash(sig + locked * 97u + dim * 7u + col * 131u + dial_mark * 40503u, ui.msg_t ? ui.msg : "");
+    if (ui.hot_t && ui.hot_col < 4u && lab[ui.hot_col][0]) {   /* the knob turned: its detail in the stage */
+        k = ui.hot_col;
+        stage_touch(lab[k], val[k], ratio[k], (dim >> (4u + k)) & 1u ? G_4 : dial_tint ? dial_tint[k] : col, ui.hot_t == 40u);
+    }
+    sig = studio_hash(sig + locked * 97u + dim * 7u + col * 131u + dial_mark * 40503u, "");
     for (k = 0; k < 4u; k++) {
         sig = studio_hash(sig * 7u + (uint32_t)ratio[k] + (ui.hot_t && ui.hot_col == k) * 5003u, lab[k]);
         sig = studio_hash(sig, val[k]);
@@ -519,22 +510,14 @@ static void op_dials(const char *const lab[4], const char *const val[4], const i
     if (!ui.force && sig == *cache)
         return;
     *cache = sig;
-    cv_begin(240, 58, C_BLACK);
-    cv_rect(0, 1, 240, 1, TE_G1);
-    if (ui.msg_t) {                                     /* a message: a white bar */
-        cv_rect(0, 14, 240, 32, msg_rec() ? TE_RED : C_WHITE);   /* (review of 1.0.15: red while recording) */
-        cv_text((240 - text_w(&FONT_S, ui.msg)) / 2, 22, &FONT_S, ui.msg, C_BLACK);
-        cv_blit(0, dials_y);
-        return;
-    }
+    cv_begin(240, dials_y + CUE_KNOB_H > 240u ? 240u - dials_y : CUE_KNOB_H, C_BLACK);   /* (PERFORM's lower: no bars) */
     for (k = 0; k < 4u; k++) {
-        int32_t x0 = 2 + 60 * (int32_t)k;
-        uint32_t hot = ui.hot_t && ui.hot_col == k, lk = (locked >> k) & 1u;
-        uint16_t c = (dim >> k) & 1u ? TE_G3 : (dim >> (4u + k)) & 1u ? TE_G4 : dial_tint ? dial_tint[k] : col;   /* (wave 5: dim bits 4..7, a shared
-                                                         * value on a voice's page: white-grey, not the voice's colour) */
+        uint32_t hot = ui.hot_t && ui.hot_col == k;
+        uint16_t c = (dim >> (4u + k)) & 1u ? TE_G4 : dial_tint ? dial_tint[k] : col;
         if (!lab[k][0])
             continue;
-        dial_col(x0, lab[k], c, hot, ratio[k] < 0 ? 0u : 1u, ratio[k], c, val[k], c, lk, (dial_mark >> k) & 1u);
+        cue_knob_col(60 * (int32_t)k, lab[k], val[k], ratio[k], cue_fill(c) == G_4 ? G_4 : c, hot, (locked >> k) & 1u,
+                     (dim >> k) & 1u, (dial_mark >> k) & 1u);
     }
     cv_blit(0, dials_y);
 }
@@ -583,11 +566,10 @@ static uint32_t snd_span_ms(const dslot_t *sl)          /* the picture's span: t
         ;
     return SP_SPAN[i];
 }
-static void snd_picture(const dslot_t *sl, int32_t x0, int32_t y0, int32_t h)
+static void snd_picture(const dslot_t *sl, int32_t x0, int32_t y0, int32_t h, int32_t pw)   /* (pw: its width, SP_W at most) */
 {
     int32_t c, amp[SP_W / 2], nz[SP_W / 2], pit[SP_W / 2];
-    uint32_t n = SP_W / 2u, i, span = snd_span_ms(sl);
-    char lb[8];
+    uint32_t n = (uint32_t)pw / 2u, i, span = snd_span_ms(sl);
     if (sl->mach & 1u) {                               /* CLASSIC: hold, then DECAY_K a sample (ds_k32 a block); the noise
                                                         * its own; the pitch BEND semitones falling at BTIME */
         const dsnd_t *d = (const dsnd_t *)sl->snd;
@@ -621,9 +603,10 @@ static void snd_picture(const dslot_t *sl, int32_t x0, int32_t y0, int32_t h)
             pit[i] = d->model <= HM_CLAP && semis ? semis * 64 / (64 + t * 64 / ms_p) : 0;
         }
     }
-    op_box(x0 - 1, y0 - 1, SP_W + 2, h + 2, TE_G1);
-    for (c = 1; c < 4; c++)                            /* a quarter of the span a mark */
-        cv_rect(x0 + c * SP_W / 4, y0, 1, h, TE_G1);
+    op_box(x0 - 1, y0 - 1, pw + 2, h + 2, TE_G1);
+    for (c = 1; c < 4; c++)                            /* a quarter of the span a mark (the span itself: its word is gone, the
+                                                        * screen's cues) */
+        cv_rect(x0 + c * pw / 4, y0, 1, h, TE_G1);
     for (i = 0; i < n; i++) {
         int32_t ha = amp[i] * h / 32767, hn = nz[i] * h / 32767, x = x0 + (int32_t)i * 2;
         if (hn > 0)
@@ -635,14 +618,6 @@ static void snd_picture(const dslot_t *sl, int32_t x0, int32_t y0, int32_t h)
             cv_rect(x, py, 2, 1, C_WHITE);
         }
     }
-    if (span < 1000u) {                                /* the span, at the top right (UK: MS, S; one format: 250MS, 1.0S) */
-        fmt_int(lb, (int32_t)span);
-        str_cpy(lb + str_len(lb), "MS", 3);
-    } else {
-        fmt_int(lb, (int32_t)(span / 1000u));
-        str_cpy(lb + str_len(lb), ".0S", 4);
-    }
-    cv_text(x0 + SP_W - 3 - text_w(&FONT_S, lb), y0, &FONT_S, lb, TE_G3);
 }
 static uint32_t snd_pic_sig(const dslot_t *sl)
 {
@@ -679,6 +654,47 @@ static void drum_page_tiles(void)                      /* (band 2, its first lin
             cv_rect(x, 14, 20, 2, C_WHITE);
     }
 }
+/* (the screen's cues) the drum stage's pieces: the 4 x 4 large (a hit white, a sound with trigs teal, the rest dark; the selected
+ * one framed white; muted a yellow bar, soloed ice-blue), the held step big */
+static void drum_map_big(int32_t x0, int32_t y0)
+{
+    uint32_t i, len = trk_len(TDRUM);
+    for (i = 0; i < DRUM_LANES; i++) {
+        uint32_t l = DRUM_GRID[i], j, has = 0;
+        int32_t x = x0 + (int32_t)(i % 4u) * 24, y = y0 + (int32_t)(i / 4u) * 24;
+        for (j = 0; j < len && !has; j++)
+            has = dt_has(j, l);
+        if (pad_lit[l])
+            cv_rect(x, y, 20, 20, C_WHITE);
+        else if (has)
+            cv_rect(x, y, 20, 20, TE_DRUM);
+        else
+            cv_rect(x, y, 20, 20, TE_G1), op_box(x, y, 20, 20, TE_G2);
+        if ((drum_mute >> l) & 1u)
+            cv_rect(x + 2, y + 15, 16, 3, TE_MUTE);
+        else if ((drum_solo >> l) & 1u)
+            cv_rect(x + 2, y + 15, 16, 3, TE_SOLO);
+        if (l == drum_lane && !drum_map_nosel)
+            op_box(x - 3, y - 3, 26, 26, C_WHITE), op_box(x - 2, y - 2, 24, 24, C_WHITE);
+    }
+}
+static uint8_t dhv_lane, dhv_step, dhv_bank;            /* (the held view's step, kept for its last 1.2 s) */
+static void dpic_filter_in(uint32_t l);                 /* (ui_synth.c) */
+static void dpic_lfo_in(uint32_t l);
+static void dpic_kit_filter(void);
+static void drum_held_view(void)
+{
+    uint32_t j, on = 0, len = trk_len(TDRUM);
+    char n[4];
+    for (j = 0; j < 16u; j++)
+        if (dhv_bank * 16u + j < len && dt_has(dhv_bank * 16u + j, dhv_lane))
+            on |= 1u << j;
+    cv_text(8, 4, &FONT_L, LANE_NAME[dhv_lane & 15u], TE_DRUM);
+    cv_text(8, 36, &FONT_L, "STEP", G_5);
+    fmt_int(n, dhv_step + 1);
+    cv_text(234 - text_w(&FONT_XL, n), 4, &FONT_XL, n, C_WHITE);
+    cue_step_row(78, on, (int32_t)(dhv_step % 16u), TE_DRUM);
+}
 /* the drum screen (the GRID, chromatic mode): header, name, map, the sound (wave 12: no step row), tabs, dials, strip */
 static void drum_main_draw(void)
 {
@@ -687,241 +703,93 @@ static void drum_main_draw(void)
     int32_t first = sg_held ? sg_first() : -1;
     int chrom = drum_keys == DK_CHROM;
     char sub[28], info[32];
-    if (map_lyr && map_vis) {                           /* (wave 12) HOLD LFO: the header says LFO with MASTER's chip */
+    (void)sub, (void)info, (void)model, (void)i, (void)sa;
+    if (map_lyr && map_vis) {                           /* (wave 12) HOLD LFO: MAP LFO in the band (OCT-: off) */
         map_chip(map_lyr);
-        op_header("LFO", TE_DRUM, "", &head);
         hdr_mchip = 0;
+        cue_band("MAP LFO", TE_DRUM, 0, 0, cue_pm(), 0, &head);
+    } else if (sg_pages_live()) {                       /* (the screen's cues) the page tiles: the dots are the pages of
+                                                         * steps the black keys pick, -/+ step them */
+        uint32_t k, n, c = nav_cat(&k, &n);
+        cue_chip_state();
+        cue_dot_play = (int8_t)(song.playing ? (int32_t)(TDRUM->seq_idx % len / 16u) : -1);
+        cue_band(c < CT_N && CUE_NAME[c] ? CUE_NAME[c] : "", TE_DRUM, sg_npages(TDRUM), sg_page(), cue_pm(), 0, &head);
+        cue_chip = 0, cue_dot_play = -1;
     } else {
-        op_header("DRUM", TE_DRUM, dpg_kit() ? "KIT" : "", &head);   /* (the title place is SELECT's chip: the slot; the
-                                                         * kit's pages: KIT, no chip, SELECT does nothing) */
+        cue_page_band(TE_DRUM, dpg_kit() ? "KIT" : 0, &head);
     }
+    cue_strip(TE_DRUM, &sc);
     sg_pages_mark();
-    /* the name, what is held, the map */
+    /* (the screen's cues) the stage: a step held, it big (its sound, STEP 5, the page's 16); A-D the four tiles; CHROMATIC the
+     * keys; else the 16 sounds as the Rytm's 4 x 4 at the right (the selected one framed white, a hit white) and at the left the
+     * art, or the page's picture where it says something (AMP the sound's level over time, FLTR its filter, LFO its wave, the
+     * kit's filter), the sound's name in a black chip under it */
     if (first >= 0) {
-        uint32_t n = 0, w;
-        for (w = 0; w < 16u; w++)
-            n += (sg_held >> w) & 1u;
-        str_cpy(sub, "STEP ", 6);                       /* (wave 7: a key is a step, as the synth GRID and the lane say) */
-        fmt_int(sub + 5, first + 1);
-        str_cpy(sub + str_len(sub), n > 1u ? " +" : " HELD", 6);
-        if (n > 1u) {
-            fmt_int(sub + str_len(sub), (int32_t)n - 1);
-            str_cpy(sub + str_len(sub), " HELD", 6);
-        }
-    } else if (chrom) {
-        str_cpy(sub, "CHROMATIC  OCT ", sizeof sub);
-        fmt_int(sub + str_len(sub), drum_chr_oct);
-    } else if (dpg_kit()) {                             /* (the drum effects under FX) a kit page: the kit, not a sound */
-        drum_kit_name(sub, 11);
-    } else {                                            /* (wave 12) the kit (CUSTOM once a slot differs) and the slot's trigs */
-        uint32_t n = 0;
-        drum_kit_name(sub, 11);
-        str_cpy(sub + str_len(sub), "  ", 3);
-        for (i = 0; i < len; i++)
-            n += (uint32_t)dt_has(i, l);
-        fmt_int(sub + str_len(sub), (int32_t)n);
-        str_cpy(sub + str_len(sub), n == 1u ? " TRIG" : " TRIGS", 8);
+        dhv_lane = (uint8_t)l, dhv_step = (uint8_t)first, dhv_bank = (uint8_t)bank;
+        stage_hold(drum_held_view, (uint32_t)first * 977u + l * 31u + drum_trig_sig(l, bank) + bank);
     }
-    sig = studio_hash(drum_map_sig() * 31u + l, sub) + ((drum_mute >> l) & 1u) * 7u + ((drum_solo >> l) & 1u) * 11u +
-          (uint32_t)dpg_kit() * 977u;
-    if (ui.force || sig != sa) {
-        sa = sig;
-        cv_begin(240, 54, C_BLACK);
-        {
-            char nm[10];
-            str_cpy(nm, dpg_kit() ? "KIT" : LANE_NAME[l], 9);   /* (a kit page: KIT, no sound's name) */
-            while (text_w(&FONT_L, nm) > 146)
-                nm[str_len(nm) - 1u] = 0;
-            cv_text(4, 2, &FONT_L, nm, TE_DRUM);
-        }
-        i = (uint32_t)cv_text(4, 36, &FONT_S, sub, C_WHITE);
-        if (dpg_kit())
-            ;                                           /* (a kit page: no sound's mute or solo badge) */
-        else if ((drum_mute >> l) & 1u)
-            op_badge((int32_t)i + 6, 37, 'M', TE_MUTE);
-        else if ((drum_solo >> l) & 1u)
-            op_badge((int32_t)i + 6, 37, 'S', TE_SOLO);
-        drum_map_nosel = (uint8_t)dpg_kit();            /* (a kit page: no sound framed: the page is all 16's) */
-        drum_map(155, 4, 18, 9, 21, 12);
-        drum_map_nosel = 0;
-        cv_blit(0, SG_BODY_Y);
-    }
-    /* (wave 12) the sound (chromatic: the keys as a keyboard). The keys are the steps and their lights show the pattern: the
-     * screen no longer repeats them (Ben, 23 Nov 13:35). A sound page: SOUND 606 SNARE (what PRESETS browses), its place in
-     * the list, its picture; a step held, which and its locks on that line. TRIG, PATTERN, A-D: the held step's values, the
-     * page of steps the keys are on, the pattern's length */
-    info[0] = 0;
-    if (first >= 0) {
-        int xi = dt_x((uint32_t)first, l);
-        uint32_t k, n = 0, w, nh = 0;
-        for (w = 0; w < 16u; w++)
-            nh += (sg_held >> w) & 1u;
-        (void)nh;                                       /* (which step: the line above says it, STEP 5 HELD) */
-        if (drum_pg) {
-            for (k = 0; k < DT_NLK; k++)
-                if (dpat.lk[k].step == (uint32_t)first && dpat.lk[k].lane == l) {
-                    const param_desc_t *d = dsp_desc(model, lane_snd(l), dpat.lk[k].param);
-                    if (!d)
-                        continue;
-                    if (!n++)
-                        str_cpy(info + str_len(info), "LOCK ", 6);
-                    if (n <= 2u) {
-                        str_cpy(info + str_len(info), d->label, 7);
-                        str_cpy(info + str_len(info), " ", 2);
+    {
+        uint32_t pic = 0, half = dpg_half(), tiles = !drum_pg && half == TH_AD && first < 0;
+        if (chrom || tiles)
+            pic = 2;
+        else if (!dpg_bus() && !dpg_sends() && !dpg_kit() && drum_pg >= 2u && drum_pg <= 4u)
+            pic = 1;                                    /* FLTR, AMP, LFO */
+        else if (dpg_bus() && half >= 3u)
+            pic = 1;                                    /* the kit's FILTER */
+        sig = drum_map_sig() * 7u + l * 131u + (uint32_t)dpg_kit() * 977u + ((drum_mute >> l) & 1u) * 3u + ((drum_solo >> l) & 1u) * 5u;
+        if (pic == 1u)
+            sig += snd_pic_sig(&pkit.s[l]) + dpic_sig(l) + (uint32_t)TDRUM->p[P_TFLT] * 31u + drum_pg * 7919u;
+        else if (pic == 2u)
+            sig += chrom ? fm1_in.notes * 7u + 3u + drum_chr_oct * 11u : patt_tiles_sig() * 40503u;
+        sig += drum_pg * 104729u + half * 7u;
+        if (stage_open(pic ? STG_PIC : STG_ART, sig)) {
+            if (chrom) {
+                piano_draw(4, 56, 34, fm1_in.notes, 1u << CHR_KEY0, TE_DRUM, TE_G3);
+                cv_text(8, 66, &FONT_L, LANE_NAME[l], TE_DRUM);
+            } else if (tiles) {
+                patt_tiles(TE_DRUM);
+            } else {
+                if (pic == 1u) {                        /* the picture instead of the art, at the left */
+                    cv_rect(0, 0, 128, CUE_STAGE_H, C_BLACK);
+                    sp_l = 6, sp_r = 122, sp_t = 6, sp_b = 60;
+                    if (drum_pg == 3u)
+                        snd_picture(&pkit.s[l], 4, 6, 56, 120);
+                    else if (drum_pg == 2u)
+                        dpic_filter_in(l);
+                    else if (drum_pg == 4u)
+                        dpic_lfo_in(l);
+                    else
+                        dpic_kit_filter();
+                    sp_l = 8, sp_r = 232, sp_t = 40, sp_b = 114;
+                }
+                cv_rect(128, 0, 112, CUE_STAGE_H, C_BLACK);
+                drum_map_nosel = (uint8_t)dpg_kit();
+                drum_map_big(142, 5);
+                drum_map_nosel = 0;
+                {   /* the name: the 4x face where it fits in four letters, else the 2x; yellow muted, ice-blue soloed */
+                    const char *nm = dpg_kit() ? "KIT" : LANE_NAME[l];
+                    uint16_t nc = dpg_kit() ? TE_DRUM : (drum_mute >> l) & 1u ? TE_MUTE : (drum_solo >> l) & 1u ? TE_SOLO : TE_DRUM;
+                    if (str_len(nm) <= 3u) {
+                        cv_rect(0, 30, text_w(&FONT_XL, nm) + 10, 70, C_BLACK);
+                        cv_text(4, 34, &FONT_XL, nm, nc);
+                    } else {
+                        char b[9];
+                        str_cpy(b, nm, sizeof b);
+                        while (text_w(&FONT_L, b) > 116)
+                            b[str_len(b) - 1u] = 0;
+                        cv_rect(0, CUE_STAGE_H - 36, text_w(&FONT_L, b) + 12, 36, C_BLACK);
+                        cv_text(6, CUE_STAGE_H - 34, &FONT_L, b, nc);
                     }
                 }
-            if (n > 2u) {
-                str_cpy(info + str_len(info), "+", 2);
-                fmt_int(info + str_len(info), (int32_t)n - 2);
             }
-            if (!n)
-                str_cpy(info + str_len(info), "NO LOCK", 8);
-            if (text_w(&FONT_S, info) > 232) {
-                char *lp = info;
-                while (*lp && memcmp(lp, "LOCK ", 5))
-                    lp++;
-                str_cpy(lp, "LOCKS ", 7);
-                fmt_int(lp + 6, (int32_t)n);
-            }
+            stage_close();
         }
-        (void)xi;
-    } else if (chrom) {
-        str_cpy(info, "KEYS PLAY ", sizeof info);
-        str_cpy(info + str_len(info), LANE_SHORT[l], 8);
     }
-    sig = studio_hash(chrom ? fm1_in.notes * 7u + 3u : snd_pic_sig(&pkit.s[l]) + drum_pg * 7u + bank * 131u + len * 977u +
-                      (first >= 0 ? drum_trig_sig(l, bank) : 0u), info) + (uint32_t)chrom * 99991u + pkit_gen * 3u + l +
-          dpg_half() * 7919u + pkit.s[l].send * 131u + pkit.s[l].rsv * 337u + kfx_count() * 17u + dpic_sig(l) +
-          (!drum_pg ? patt_tiles_sig() * 40503u : 0u) +
-          (sg_pages_live() ? 7u + (song.playing ? TDRUM->seq_idx % len / 16u + 1u : 0u) * 65599u : 0u);   /* (the page tiles) */
-    if (ui.force || sig != sb) {
-        sb = sig;
-        cv_begin(240, 55, C_BLACK);
-        if (chrom) {                                    /* the 27 keys: white 15 px, black over them; the sound's own pitch
-                                                         * dotted; a key down lit */
-            piano_draw(0, 28, 17, fm1_in.notes, 1u << CHR_KEY0, TE_DRUM, TE_G3);
-            cv_text(4, 36, &FONT_S, info, TE_G3);
-        } else if (dpg_bus()) {                         /* the FX tab: the kit's own pages, their pictures (review 26 Nov,
-                                                         * U3: the INSERT's tile and curve, the SLICER's pattern, the kit
-                                                         * FILTER's curve; no giant word) */
-            char a[28];
-            if (first >= 0) {                           /* (a step held: one line, what a knob does now) */
-                str_cpy(a, "LOCK ON THE STEP", sizeof a);
-            } else if (dpg_half() == 0u && !TDRUM->p[P_ITYPE]) {   /* (U2) the empty INSERT: as a synth's empty slot */
-                str_cpy(a, "EMPTY: SELECT PICKS A TYPE", sizeof a);
-            } else {                                    /* (how many sounds go through: KIT FX ON) */
-                str_cpy(a, "THE KIT: ", sizeof a);
-                fmt_int(a + str_len(a), (int32_t)kfx_count());
-                str_cpy(a + str_len(a), " OF 16 SOUNDS", 14);
-            }
-            cv_text(4, 0, &FONT_S, a, first >= 0 ? TE_DRUM : TE_G4);
-            dpic_kit(dpg_half());
-        } else if (!drum_pg && dpg_half() == TH_AD && first < 0) {   /* (review 26 Nov, U4) SEQ > A-D: the four patterns */
-            patt_tiles(0);
-        } else if (!drum_pg) {                          /* TRIG, PATTERN, A-D: the step held (its values), the keys' page */
-            char a[32], b2[32];
-            int xi = first >= 0 ? dt_x((uint32_t)first, l) : -1;
-            fmt_int(a, (int32_t)bank * 16 + 1);
-            str_cpy(a + str_len(a), "-", 2);
-            fmt_int(a + str_len(a), (int32_t)(bank * 16u + 16u < len ? bank * 16u + 16u : len));
-            str_cpy(a + str_len(a), " OF ", 5);
-            fmt_int(a + str_len(a), (int32_t)len);
-            if (!sg_pages_live())                       /* (28 Nov 2026: the page tiles take the line's right end) */
-                str_cpy(a + str_len(a), " STEPS", 7);
-            cv_text(4, 2, &FONT_S, "KEYS", TE_G3);
-            cv_text(48, 2, &FONT_S, a, C_WHITE);
-            if (first >= 0) {
-                dtx_t c;
-                uint32_t nl = dt_lk_n((uint32_t)first, l);
-                int nk = dt_lk((uint32_t)first, l, DSP_NOTE);
-                memset(&c, 0, sizeof c);
-                c.prob = DT_PROB_DEF;
-                if (xi >= 0)
-                    c = dpat.x[xi];
-                (void)b2;
-                str_cpy(a, "VEL ", 5);                  /* line 2: the hit; line 3: when it plays, its pitch, its locks */
-                fmt_int(a + 4, (int32_t)dt_vel((uint32_t)first, l));
-                if (c.rrate)
-                    str_cpy(a + str_len(a), "  RETRIG ", 10), str_cpy(a + str_len(a), SG_RATE[c.rrate % 18u], 6);
-                cv_text(4, 20, &FONT_S, a, TE_DRUM);
-                a[0] = 0;
-                if (c.micro) {
-                    str_cpy(a, "NUDGE ", 7);
-                    if (c.micro > 0)
-                        str_cpy(a + str_len(a), "+", 2);
-                    fmt_int(a + str_len(a), c.micro);
-                    str_cpy(a + str_len(a), "  ", 3);
-                }
-                if (c.cond) {
-                    str_cpy(a + str_len(a), SG_COND[c.cond & 3u], 6);
-                    if (c.cond == FC_CHANCE)
-                        str_cpy(a + str_len(a), " ", 2), fmt_int(a + str_len(a), c.prob), str_cpy(a + str_len(a), "%", 2);
-                    str_cpy(a + str_len(a), "  ", 3);
-                }
-                if (nk >= 0) {
-                    int32_t nv = lk_val(DSP_NOTE, dpat.lk[nk].val);
-                    str_cpy(a + str_len(a), "NOTE ", 6);
-                    if (nv > 0)
-                        str_cpy(a + str_len(a), "+", 2);
-                    fmt_int(a + str_len(a), nv);
-                    str_cpy(a + str_len(a), "  ", 3);
-                }
-                if (text_w(&FONT_S, a) + text_w(&FONT_S, "9 LOCKS") > 232)
-                    a[0] = 0;                           /* (no room: the dials show them) */
-                fmt_int(a + str_len(a), (int32_t)nl);
-                str_cpy(a + str_len(a), nl == 1u ? " LOCK" : " LOCKS", 7);
-                cv_text(4, 38, &FONT_S, a, TE_G4);
-            } else {
-                str_cpy(a, "NEW HITS AT VELOCITY ", sizeof a);
-                fmt_int(a + str_len(a), drum_newvel);
-                cv_text(4, 20, &FONT_S, a, TE_G4);
-                cv_text(4, 38, &FONT_S, "HOLD A STEP FOR ITS VALUES", TE_G3);
-            }
-        } else {                                        /* a sound page: (review V4, "say each once": the title names the
-                                                         * sound) where it comes from and its place, "606 \xB7 8/41", its picture */
-            char a[28], g[12];
-            int32_t p = snd_pos_of(l, 1);
-            if (first >= 0) {                           /* (a step held: its locks; the line above says which step) */
-                cv_text(4, 0, &FONT_S, info, TE_DRUM);
-            } else {
-                const dslot_t *sd = &pkit.s[l];
-                if (sd->src == DSRC_INIT)
-                    str_cpy(a, "INIT", sizeof a);
-                else
-                    kit_name_of(sd->src, a, 13);
-                if (p >= 0) {
-                    uint32_t i2, sz;
-                    snd_group(l, (uint32_t)p, g, sizeof g, &i2, &sz);
-                    str_cpy(a + str_len(a), " \xB7 ", 4);
-                    fmt_int(a + str_len(a), (int32_t)i2);
-                    str_cpy(a + str_len(a), "/", 2);
-                    fmt_int(a + str_len(a), (int32_t)sz);
-                }
-                cv_text(4, 0, &FONT_S, a, TE_DRUM);
-            }
-            if (dpg_sends())                            /* (review 26 Nov, U3, "Each page its own picture") */
-                dpic_sends(l);
-            else if (drum_pg == 2u)
-                dpic_filter(l);
-            else if (drum_pg == 4u)
-                dpic_lfo(l);
-            else                                        /* SRC, AMP: the level over time, scaled to the sound */
-                snd_picture(&pkit.s[l], 4, 20, 32);
-        }
-        if (sg_pages_live())
-            drum_page_tiles();
-        cv_blit(0, 76);
-    }
-    /* (wave 9) the tabs: the categories of the button's group, the one shown filled, the page in it (ui_nav.c) */
-    if (map_lyr && map_vis) {                           /* (wave 12) MAP LFO, outlined (wave 11's look); one LFO: no SEL */
-        nav_map_hint = "";
-        nav_tabs(TE_DRUM, "MAP LFO", &sc);
-        nav_map_hint = 0;
+    if (map_lyr && map_vis) {
         dmap_dials(&foot);
         op_trackbar(&bar);
         return;
     }
-    nav_tabs(TE_DRUM, 0, &sc);
     /* the dials */
     {
         static char v[4][12];
@@ -1031,51 +899,42 @@ static void drum_main_draw(void)
 
 /* MUTE mode (the mock "drum mute"): the 16 sounds as tiles, a muted one dark with a yellow M (a soloed one an ice-blue S),
  * the keys' jobs, the selected sound's trigs */
-static void drum_mute_draw(void)
+static void drum_mute_draw(void)                        /* (the screen's cues) the band: MUTE; the stage: the 16 sounds in the drum
+                                                         * grid, their names in the tall face (muted yellow, soloed ice blue, the
+                                                         * selected one teal, a hit mid teal); the knob zone: the selected sound
+                                                         * large and its 16 steps */
 {
-    static uint32_t head, sa, sb, bar;
+    static uint32_t head, strip, sb, bar;
     uint32_t p, sig = drum_map_sig() * 7u + drum_trig_sig(drum_lane & 15u, sg_page());
-    op_header("DRUM", TE_DRUM, "MUTE", &head);
-    if (ui.force || sig != sa) {
-        sa = sig;
-        cv_begin(240, 124, C_BLACK);
-        for (p = 0; p < DRUM_LANES; p++) {             /* (the drum grid: place p, the sound l there) */
+    cue_band("MUTE", TE_DRUM, 0, 0, 0, 0, &head);
+    cue_strip(TE_DRUM, &strip);
+    if (stage_open(STG_PIC, sig)) {
+        for (p = 0; p < DRUM_LANES; p++) {
             uint32_t l = DRUM_GRID[p];
-            int32_t x = 2 + (int32_t)(p % 4u) * 60, y = 3 + (int32_t)(p / 4u) * 25;
-            uint32_t m = (drum_mute >> l) & 1u, so = (drum_solo >> l) & 1u, sel = l == drum_lane, i, j;
+            int32_t x = 2 + (int32_t)(p % 4u) * 60, y = (int32_t)(p / 4u) * 25;
+            uint32_t m = (drum_mute >> l) & 1u, so = (drum_solo >> l) & 1u, sel = l == drum_lane, lit = pad_lit[l] != 0;
             char nm[8];
-            for (i = j = 0; LANE_SHORT[l][i] && j < 7u; i++)    /* (the name without its space when a badge needs the room) */
-                if (LANE_SHORT[l][i] != ' ' || !(m || so))
-                    nm[j++] = LANE_SHORT[l][i];
-            nm[j] = 0;
-            if (m) {                                    /* muted: dark, the name grey, a yellow M */
-                cv_rect(x, y, 56, 22, TE_G1);
-                cv_text(x + 1, y + 3, &FONT_S, nm, TE_G3);
-            } else {
-                if (sel || pad_lit[l])
-                    cv_rect(x, y, 56, 22, sel ? TE_DRUM : TE_MID[3]);
-                else
-                    op_box(x, y, 56, 22, TE_DRUM);
-                if (so)
-                    cv_text(x + 1, y + 3, &FONT_S, nm, sel || pad_lit[l] ? C_BLACK : TE_DRUM);
-                else
-                    te_text_c(x + 28, y + 3, nm, sel || pad_lit[l] ? C_BLACK : TE_DRUM);
-            }
-            if (m || so)                                /* the badge at the tile's right edge (as the strip's) */
-                op_badge(x + 45, y + 4, m ? 'M' : 'S', m ? TE_MUTE : TE_SOLO);
+            te_upper(nm, LANE_SHORT[l], sizeof nm);
+            if (m || so)
+                cv_rect(x, y, 56, 24, m ? TE_MUTE : TE_SOLO);
+            else if (sel || lit)
+                cv_rect(x, y, 56, 24, sel ? TE_DRUM : TE_MID[3]);
+            else
+                op_box(x, y, 56, 24, TE_DRUM);
+            cv_text_tall(x + 28 - (int32_t)str_len(nm) * 4, y - 5, nm, m || so || sel || lit ? C_BLACK : TE_DRUM);
         }
-        cv_text(4, 104, &FONT_S, "TAP A KEY: MUTE", TE_G3);
-        cv_text(236 - text_w(&FONT_S, "HOLD GLO: SOLO"), 104, &FONT_S, "HOLD GLO: SOLO", TE_G3);   /* (wave 14: it said
-                                                         * SEL+KEY, gone in wave 9; solos are the mixer's, OCT+ with a key) */
-        cv_blit(0, SG_BODY_Y);
+        stage_close();
     }
     if (ui.force || sig != sb) {
+        uint32_t j, on = 0, l = drum_lane & 15u, len = trk_len(TDRUM), bank = sg_page();
         sb = sig;
-        cv_begin(240, 66, C_BLACK);
-        cv_rect(0, 0, 240, 1, TE_G1);
-        drum_trig_row(drum_lane & 15u, sg_page(), 1, 7, 13, 26, 15, 0);
-        cv_text(4, 45, &FONT_S, LANE_NAME[drum_lane & 15u], TE_DRUM);
-        cv_blit(0, 146);
+        for (j = 0; j < 16u; j++)
+            if (bank * 16u + j < len && dt_has(bank * 16u + j, l))
+                on |= 1u << j;
+        cv_begin(240, CUE_KNOB_H, C_BLACK);
+        cv_text(8, 0, &FONT_L, LANE_NAME[l], (drum_mute >> l) & 1u ? TE_MUTE : TE_DRUM);
+        cue_step_row(44, on, -1, TE_DRUM);
+        cv_blit(0, CUE_KNOB_Y);
     }
     op_trackbar(&bar);
 }

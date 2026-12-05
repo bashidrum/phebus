@@ -320,7 +320,121 @@ static void lst_draw(uint32_t kind, int32_t cy, uint32_t rows, uint32_t top)
     lst_foot(&L, at, nv, b);
     big_text(214, 1u, b, 28u, TE_G3);
 }
-static void lst_paint(void) { lst_draw(lst_k & 7u, 106, 2u, 3u); }
+/* (the screen's cues, 5 Dec 2026, mock 07) the list in the screen's grid: the header band names the list and the chosen one's place
+ * (12: the "9 / 41" foot gone), the stage its three lines (the one before, the chosen one large on a bar of its colour, the one
+ * after), the knob zone the chosen one's group large; the track strip stays */
+static void lst_next(const lst_s *L, int32_t d, char *b)   /* the next name SELECT or PRESETS would reach in direction d */
+{
+    uint32_t j = L->cur, k = 0;
+    b[0] = 0;
+    do {
+        if (!L->ring && (d < 0 ? j == 0u : j + 1u >= L->n))
+            return;
+        j = (j + L->n + (uint32_t)d) % L->n;
+    } while (!lst_name(L, j, b) && ++k < L->n);
+    if (k >= L->n || j == L->cur)
+        b[0] = 0;
+}
+static void lst_stage3(lst_s *L)
+{
+    char a[24], b[24], c[24];
+    lst_next(L, -1, a);
+    lst_name(L, L->cur, b);
+    lst_next(L, 1, c);
+    cue_list3(a, b, c, L->col, C_WHITE);
+}
+static void lst_stage(uint32_t kind)                    /* (SAVE > PRESETS: the page's stage) */
+{
+    lst_s L;
+    lst_open(&L, kind);
+    if (L.n)
+        lst_stage3(&L);
+}
+static const char *lst_word(const lst_s *L)
+{
+    if (L->kind == LK_PRESET)
+        return "PRESET";
+    if (L->kind == LK_BRW)
+        return brw.kind == 1u ? "SOUND" : "KIT";
+    if (L->kind == LK_USER)
+        return "USER";
+    if (L->kind == LK_GLO)
+        return L->d ? L->d->label : "";
+    if (L->sk == SK_PAD)
+        return "PAD";
+    if (L->sk == SK_SOUND)
+        return "SOUND";
+    if (!L->d)
+        return "TYPE";
+    return L->d->label;
+}
+static void lst_paint(void)
+{
+    static uint32_t head, strip, bar;
+    lst_s L;
+    char b[24];
+    uint32_t i, at = 0;
+    lst_open(&L, lst_k & 7u);
+    for (i = 0; i < L.n && i < L.cur; i++)
+        at += (uint32_t)lst_name(&L, i, b);
+    fmt_int(b, (int32_t)at + 1);
+    head = 0;                                           /* (the band: always, the list is drawn only when it changed) */
+    cue_band(lst_word(&L), L.col, 0, 0, 0, b, &head);
+    ui.force = 1;
+    cue_strip(L.col, &strip);
+    cv_begin(240, CUE_STAGE_H, C_BLACK);
+    if (L.n)
+        lst_stage3(&L);
+    cv_blit(0, CUE_STAGE_Y);
+    cv_begin(240, CUE_KNOB_H, C_BLACK);
+    if (L.n && lst_cat(&L, L.cur, b))
+        cue_text_c(4, b, cue_fill(L.col) == G_4 ? G_4 : L.col, 1);
+    cv_blit(0, CUE_KNOB_Y);
+    op_trackbar(&bar);
+    ui.force = 0;
+}
+/* the overlay in the stage (the screen's cues: header and knobs stay): its words in the 4x face where they fit on one line,
+ * else the 2x on up to two lines, else the tall face; the way back under them in the tall face, light grey */
+static uint32_t ov_stage_sig(void)
+{
+    return ui.ov_t ? studio_hash(ui.ov_k * 7u + (ui.ov_on & 0x3Fu) + 1u, ui.msg) : 0u;
+}
+static void ov_stage(void)
+{
+    const char *m = ui.msg;
+    uint32_t n = 0, k = ui.ov_k, i, cut = 0, sc;
+    uint16_t c = ov_col(k);
+    char a[30], b[30];
+    while (m[n] && m[n] != '.' && n < 29u)
+        n++;
+    str_cpy(a, m, n + 1u);
+    b[0] = 0;
+    cv_rect(0, 0, 240, CUE_STAGE_H, C_BLACK);
+    if (n * 32u <= 236u) {
+        cv_text(120 - (int32_t)n * 16, 0, &FONT_XL, a, c);
+    } else {
+        sc = n * 16u <= 236u ? 1u : 0u;
+        if (!sc) {                                      /* two lines at 2x: the most even cut at a space */
+            uint32_t best = 99u;
+            for (i = 1; i < n; i++)
+                if (m[i] == ' ' && i * 16u <= 236u && (n - i - 1u) * 16u <= 236u && (i > n - i ? i : n - i) < best)
+                    best = i > n - i ? i : n - i, cut = i;
+        }
+        if (sc) {
+            cv_text(120 - (int32_t)n * 8, 16, &FONT_L, a, c);
+        } else if (cut) {
+            str_cpy(b, m + cut + 1u, n - cut);
+            a[cut] = 0;
+            cv_text(120 - (int32_t)cut * 8, 0, &FONT_L, a, c);
+            cv_text(120 - (int32_t)str_len(b) * 8, 32, &FONT_L, b, c);
+        } else {
+            cv_text_tall(120 - (int32_t)n * 4, 16, a, c);
+        }
+    }
+    if (k & (OV_UNDO | OV_REDO))
+        cue_text_c(66, k & OV_REDO ? "SAVE + OCT+ REDO" : "SAVE + OCT- UNDO", TE_G4, 0);
+}
+
 static void preset_turn(int32_t s)                      /* a synth voice's sound s on in the PRESETS list, round; the list */
 {
     uint32_t total, cur = preset_pos(&total);
@@ -340,6 +454,7 @@ static int lst_glo(uint32_t k)
 
 /* each frame (ui_draw), first: 1 the big screen is up (drawn now if it changed). Never over the screensaver or a hold's ring.
  * ov_on: bit 7 the overlay is on the screen, bit 6 a new one to draw (work_say) */
+static uint8_t ov_full;                                 /* (the overlay drawn full screen: a screen with no stage under it) */
 static int big_draw(void)
 {
     if (lst_t && ((uint16_t)(fm1_ms - (lst_t & ~1u)) >= LST_MS || vis_shown() || ui.hold_kind || ui.menu))
@@ -347,7 +462,7 @@ static int big_draw(void)
     if (lst_t) {                                        /* (the list wins: what it loads, it shows) */
         ui.ov_t = 0;
         if (ui.force || (lst_k & 0xC0u) != 0x80u)
-            big_paint(lst_paint);
+            lst_paint();
         lst_k = (uint8_t)((lst_k & 0x3Fu) | 0x80u);
         return 1;
     }
@@ -359,12 +474,22 @@ static int big_draw(void)
         ui.ov_t = 0;
     if (!ui.ov_t) {
         if (ui.ov_on & 0x80u) {                      /* gone: the screen under it, whole */
+            if (ov_full)
+                lcd_fill(0, 0, 240, 240, C_BLACK);
+            ov_full = 0;
             ui.ov_on = 0;
-            lcd_fill(0, 0, 240, 240, C_BLACK);
             ui.force = 1;
         }
         return 0;
     }
+    if (stg_frame + 2u >= ui.frame) {                   /* (the screen's cues) a screen with a stage: the overlay is in it,
+                                                         * header and knobs stay (ui_cue.c stage_open) */
+        ui.ov_on = (uint8_t)((ui.ov_on & 0x3Fu) | 0x80u);
+        if (ov_full)
+            ov_full = 0, lcd_fill(0, 0, 240, 240, C_BLACK), ui.force = 1;
+        return 0;
+    }
+    ov_full = 1;
     if (ui.force || (ui.ov_on & 0xC0u) != 0x80u)
         big_paint(ov_paint);
     ui.ov_on = (uint8_t)((ui.ov_on & 0x3Fu) | 0x80u);

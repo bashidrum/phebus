@@ -254,6 +254,7 @@ static void op_trackbar(uint32_t *cache)
     if (!ui.force && sig == *cache)
         return;
     *cache = sig;
+    CV_SMALL_OK(1);                                     /* (the strip as ever: its numbers small, the heads carry it) */
     cv_begin(240, OP_BAR_H, C_BLACK);
     cv_rect(0, 0, 240, 1, TE_G1);
     if (op_bar_home) {                                  /* HOME's ALGORITHM past DR: FX, the whole mix's (white-grey, no head):
@@ -282,6 +283,7 @@ static void op_trackbar(uint32_t *cache)
         if (sel)
             cv_rect(x, 24, op_bar_home && i == TRK_DRUM ? 42 : uw, 3, TE_COL[i]);   /* (HOME: DR's clear of FX) */
     }
+    CV_SMALL_OK(0);
     cv_blit(0, OP_BAR_Y);
 }
 
@@ -605,17 +607,20 @@ static void op_arp_scene(const track_t *t, int pg2)
  * sound's name at the top left (the character small at the top right is cut).
  * MiniFreak's rule: the picture shows the consequence the instant a knob moves, not the number. One 2 px line
  * helper (gp_to) draws every curve in the plot SP_L..SP_R x SP_T..SP_B (graph canvas rows) */
-#define SP_L 8
-#define SP_R 232
-static int32_t sp_t = 40, sp_b = 114;                   /* (wave 4: the plot's rows, set by who draws: ui_synth.c) */
+/* (wave 4) the plot's rows, set by who draws: ui_synth.c; (the screen's cues) its columns too, the drum stage's half: ui_cue.c */
+#define SP_L sp_l
+#define SP_R sp_r                   /* (wave 4: the plot's rows, set by who draws: ui_synth.c) */
 #define SP_T sp_t
 #define SP_B sp_b
 #define SP_M ((SP_T + SP_B) / 2)
 static int32_t gp_x, gp_y;
 static uint8_t gp_go;                                   /* 0: the next point starts a line */
+static uint16_t gp_fill;                                /* (the screen's cues) a colour under the curve, 0: none */
 static void gp_to(int32_t x, int32_t y, uint16_t c)
 {
     y = clamp(y, SP_T, SP_B);
+    if (gp_fill && y < SP_B)
+        cv_rect(x - 1, y + 1, 2, SP_B - y, gp_fill);
     if (gp_go) {
         cv_line(gp_x, gp_y, x, y, c);
         cv_line(gp_x, gp_y - 1, x, y - 1, c);
@@ -787,93 +792,45 @@ static void op_mix_draw(const char *const val[4], const int32_t ratio[4], uint32
      *            hats at the top, KICK bottom left, SNARE bottom right; keys 1 .. 4 the left column top to bottom), each named (KICK, SNARE, OP HAT ...) in teal (the drum voice's); muted: yellow with a black M; soloed: ice
      *            blue with a black S; silenced by a solo: dark grey
      *   dials    the four levels (SEL: the pans), each in its voice's colour, LEVEL or PAN over it */
+    /* (the screen's cues) the band: MIXER (PANS), -/+ CLEAR and SOLO, LOCK while it stays open; the stage: the 16 drum sounds in
+     * the drum grid, their names in the tall face (muted yellow, soloed ice blue, silenced dark); the knob cues: the four voices
+     * (their black keys F#3 .. C#4 mute them: a muted voice's name on yellow, a soloed one's on ice blue) */
     static const char *const VN[4] = {"V1", "V2", "V3", "DRUM"};
-    static uint32_t head, line, vo, dr, knobs, bar;
-    const uint8_t *mx = op_mx;
-    uint32_t i, sig = 7u, lk = ly_lock != LY_PLAY;
-    op_header("GLO", C_WHITE, flags & 16u ? "PANS" : "MIXER", &head);   /* (review V5: a message in the line under, whole) */
+    static uint32_t head, strip, knobs, bar;
+    uint32_t i, sig, lk = ly_lock != LY_PLAY;
+    cue_chip = lk ? "LOCK" : 0;
+    cue_band(flags & 16u ? "PANS" : "MIXER", G_4, 0, 0, 3u, 0, &head);
+    cue_chip = 0;
+    cue_strip(G_4, &strip);
     op_band_tick();
-    sig = studio_hash(lk * 3u + 5u, ui.msg_t ? ui.msg : "");
-    if (ui.force || sig != line) {                      /* the line: what a key does; -/+; LOCK while it stays open */
-        int32_t x = 234;                                /* (review of 1.0.15: 4 px clear of the edge) */
-        line = sig;
-        cv_begin(240, BK_Y - OP_HEAD_H, C_BLACK);
-        if (ui.msg_t) {                                 /* (a message: a white bar, as every layer's) */
-            cv_rect(0, 0, 240, 17, C_WHITE);
-            te_text_c(120, 0, ui.msg, C_BLACK);
-            cv_blit(0, OP_HEAD_H);
-        } else {
-        if (lk) {
-            int32_t w = (int32_t)text_w(&FONT_S, "LOCK") + 6;
-            cv_rect(x - w, 0, w, 16, C_WHITE);
-            cv_text(x - w + 3, 0, &FONT_S, "LOCK", C_BLACK);
-            x -= w + 6;
-        }
-        x = pm_draw(x, 0, "CLEAR", "SOLO") - 8;
-        cv_text(4, 0, &FONT_S, x >= 4 + (int32_t)text_w(&FONT_S, "TAP A KEY: MUTE") ? "TAP A KEY: MUTE" : "TAP: MUTE", C_WHITE);
-        cv_blit(0, OP_HEAD_H);
-        }
-    }
-    sig = 11u + (flags & 16u);
-    for (i = 0; i < NTRK; i++)
-        sig = sig * 131u + mx[i] / 4u + (uint32_t)ratio[i] * 7u + (uint32_t)trk_silent(&trk[i]) * 3u + (trk[i].p[P_MUTE] != 0) * 5u;
-    sig = sig * 31u + song.solo + drum_solo * 3u;
-    if (ui.force || sig != vo) {                        /* the four voices, in the strip's place (y 40 .. 71) */
-        vo = sig;
-        cv_begin(240, 32, C_BLACK);
-        for (i = 0; i < NTRK; i++) {
-            int32_t x = 2 + 60 * (int32_t)i, w = 56, lv = ratio[i] < 0 ? 0 : ratio[i], m = (int32_t)mx[i];
-            uint32_t mute = trk[i].p[P_MUTE] != 0, solo = (song.solo >> i) & 1u, quiet = trk_silent(&trk[i]) && !mute;
-            uint16_t c = TE_COL[i], bg = mute ? TE_MUTE : solo ? TE_SOLO : TE_G1, fg = mute || solo ? C_BLACK : quiet ? TE_G3 : c;
-            if (flags & 16u)                            /* (the pans' page: the bar is the level still) */
-                lv = (int32_t)(i == TRK_DRUM ? song.g[G_DRLVL] : trk[i].p[P_LEVEL]) * 1000 / 127;
-            cv_rect(x, 0, w, 31, bg);
-            if (!mute && !solo)
-                op_box(x, 0, w, 31, quiet ? TE_G2 : TE_MID[i]);
-            cv_text(x + 4, 0, &FONT_S, VN[i], fg);
-            if (mute || solo)                           /* (the cell yellow or ice blue: its letter black at the right) */
-                cv_text(x + w - 12, 0, &FONT_S, mute ? "M" : "S", C_BLACK);
-            cv_rect(x + 4, 20, w - 8, 7, mute || solo ? C_BLACK : TE_G1);   /* the level, the meter in it */
-            cv_rect(x + 4, 20, (w - 8) * lv / 1000, 7, mute || solo ? TE_G2 : quiet ? TE_G2 : TE_DIM[i]);
-            if (!mute && !quiet)
-                cv_rect(x + 4, 22, (w - 8) * lv / 1000 * (m > 82 ? 82 : m) / 82, 3, solo ? C_BLACK : c);
-        }
-        cv_blit(0, BK_Y);
-    }
     bk_drawn = 0xFu, bk_drawn_f = ui.frame;            /* (the lights: F#3 .. C#4 live, the rest dark) */
     sig = 13u + drum_mute * 7u + (uint32_t)drum_solo * 131071u + (uint32_t)trk_silent(TDRUM) * 5u;
-    if (ui.force || sig != dr) {                        /* the 16 drum sounds, 4 x 4 (y 74 .. 152) */
-        dr = sig;
-        cv_begin(240, 80, C_BLACK);
+    if (stage_open(STG_PIC, sig)) {
         for (i = 0; i < 16u; i++) {                     /* (i: the grid's place; l: the sound there) */
-            int32_t x = 2 + (int32_t)(i % 4u) * 60, y = (int32_t)(i / 4u) * 20;   /* (review V5: 56 px tiles, 2 px clear
-                                                         * of the screen's edges, 4 apart) */
+            int32_t x = 2 + (int32_t)(i % 4u) * 60, y = (int32_t)(i / 4u) * 25;
             uint32_t l = DRUM_GRID[i], m = (drum_mute >> l) & 1u, so = (drum_solo >> l) & 1u,
                      quiet = !m && (trk_silent(TDRUM) || drum_silenced(l));
             char nm[8];
             te_upper(nm, LANE_SHORT[l], sizeof nm);
-            if (m || so) {                              /* (the tile yellow / ice blue, the name black, set narrow so it keeps
-                                                         * clear of the tab; at its right end the letter, M or S, in a black
-                                                         * tab 1 px inside the tile's edge: review V5) */
-                int32_t nw = cv_text_narrow(0, 0, nm, 0, 0);
-                cv_rect(x, y, 56, 18, m ? TE_MUTE : TE_SOLO);
-                cv_text_narrow(x + (44 - nw) / 2, y + 1, nm, C_BLACK, 1);
-                cv_rect(x + 45, y + 2, 10, 14, C_BLACK);
-                cv_text(x + 46, y + 1, &FONT_S, m ? "M" : "S", m ? TE_MUTE : TE_SOLO);
-            } else {
-                cv_rect(x, y, 56, 18, TE_G1);
-                te_text_c(x + 28, y + 1, nm, quiet ? TE_G3 : TE_COL[TRK_DRUM]);
-            }
+            cv_rect(x, y, 56, 24, m ? TE_MUTE : so ? TE_SOLO : TE_G1);
+            cv_text_tall(x + 28 - (int32_t)str_len(nm) * 4, y - 5, nm, m || so ? C_BLACK : quiet ? TE_G3 : TE_COL[TRK_DRUM]);
         }
-        cv_blit(0, BK_Y + 34);
+        stage_close();
     }
     {
         uint8_t m = ui.msg_t;
-        static const char *const LV[4] = {"LEVEL", "LEVEL", "LEVEL", "LEVEL"}, *const PN[4] = {"PAN", "PAN", "PAN", "PAN"};
+        uint32_t dim = 0;
+        for (i = 0; i < NTRK; i++) {
+            cue_lab_bg[i] = trk[i].p[P_MUTE] ? TE_MUTE : (song.solo >> i) & 1u ? TE_SOLO : 0u;
+            dim |= (uint32_t)(trk_silent(&trk[i]) && !trk[i].p[P_MUTE]) << i;   /* (silenced by another's solo: grey) */
+        }
         ui.msg_t = 0;
         dial_tint = TE_COL;                             /* the mixer: one knob per voice, in its colour */
-        op_dials(flags & 16u ? PN : LV, val, ratio, 0, 0, C_WHITE, 4242u + (flags & 16u), &knobs);
+        op_dials(VN, val, ratio, 0, dim, C_WHITE, 4242u + (flags & 16u) + cue_lab_bg[0] * 3u + cue_lab_bg[1] * 5u +
+                 cue_lab_bg[2] * 7u + cue_lab_bg[3] * 11u, &knobs);
         dial_tint = 0;
+        for (i = 0; i < NTRK; i++)
+            cue_lab_bg[i] = 0;
         ui.msg_t = m;
     }
     op_trackbar(&bar);
@@ -931,195 +888,18 @@ static void home_kit_name(char *nm)                     /* (wave 12) the kit's n
 {
     drum_kit_name(nm, 11);
 }
-static void op_home_body(void)
+static void op_home_body(void)                          /* (the screen's cues, mock 01-home-A) the stage: the FLOW band, the
+                                                         * four voices' levels moving it, a few frames a second as the art
+                                                         * (still when nothing moves, and in QUIET) */
 {
-    static uint32_t top_sig, zsig[3];
-    track_t *ts = TSEL;
-    uint32_t i, j, playing = song.playing, slen = trk_len(ts), spos = ts->seq_idx % slen, sig, moving;
-    uint32_t ready = arrangement_ready();
+    uint32_t moving;
     op_band_tick();
-    moving = disco == DISCO_QUIET ? 0u : home_band_tick();   /* (the voices' levels into the strip; 1: it flows. Wave 11: QUIET,
-                                                         * it stands still) */
+    moving = disco == DISCO_QUIET ? 0u : home_band_tick();
     home_inv_zone = (uint8_t)(home_fx ? 4u : song.sel & 3u);
-    sig = playing * 3u + (playing ? spos / 16u * 31u : 0u) + ready * 5u + (uint32_t)(live_sec + 1) * 77u + slen * 13u +
-          (uint32_t)(live_req + 1) * 7u + (moving ? ui.frame / 2u * 7919u + 1u : 0u);
-    if (ui.force || sig != top_sig) {                   /* the deck */
-        char b[8] = "BAR ";
-        uint32_t bar = playing ? spos / 16u + 1u : 1u;
-        top_sig = sig;
-        cv_begin(240, HZ_DECK, C_BLACK);
-        cv_text(4, 1, &FONT_S, "BAR", TE_G3);
-        b[0] = (char)('0' + bar / 10u % 10u), b[1] = (char)('0' + bar % 10u), b[2] = 0;
-        cv_text(4 + text_w(&FONT_S, "BAR") + 4, 1, &FONT_S, b, playing ? C_WHITE : TE_G3);
-        home_band(HB_X, HB_Y, HB_W, HB_H);
-        cv_text(HB_X + (int32_t)HB_W + 2, 1, &FONT_S, ">", TE_G3);   /* (SELECT right: this band full screen) */
-        for (i = 0; i < 4u; i++) {                      /* the patterns */
-            char ch[2] = {(char)('A' + i), 0};
-            int32_t x = 188 + (int32_t)i * 12;
-            int on = live_sec == (int8_t)i, used = (ready >> i) & 1u, next = live_req == (int8_t)i && !on;
-            if (on)
-                cv_rect(x, 1, 11, 16, C_WHITE);
-            else
-                op_box(x, 1, 11, 16, next ? C_WHITE : used ? TE_G3 : TE_G1);
-            cv_text(x + 2, 1, &FONT_S, ch, on ? C_BLACK : used || next ? TE_G4 : TE_G3);
-        }
-        cv_blit(0, OP_BODY_Y);
-    }
-    /* SYNTH: the three voices */
-    sig = song.sel * 7u + playing * 3u;
-    for (i = 0; i < NPART; i++) {
-        const track_t *t = &trk[i];
-        uint32_t len = trk_len(t), pos = t->seq_idx % len;
-        char b[16];
-        trk_short_name(i, b);
-        sig = studio_hash(sig * 31u + (t->p[P_MUTE] != 0) * 3u + ((song.solo >> i) & 1u) * 5u + ((song.rec >> i) & 1u) * 11u +
-                          len * 13u + (playing ? pos + 1u : 0u) * 977u, b);
-        for (j = 0; j < len; j++)
-            sig = sig * 3u + (step_on(&t->step[j]) ? 1u : t->step[j].time == ST_TIE ? 2u : 0u);
-    }
-    home_zone_sig[0] = sig;
-    if (ui.force || sig != zsig[0]) {
-        zsig[0] = sig;
-        cv_begin(240, HZ_H, C_BLACK);
-        cv_rect(0, 0, 240, 1, TE_G1);
-        cv_text(4, 0, &FONT_S, "SYNTH", TE_G3);       /* (review of 1.0.15: the names 18 px under it) */
-        for (i = 0; i < NPART; i++) {
-            const track_t *t = &trk[i];
-            uint32_t len = trk_len(t), pos = t->seq_idx % len, bank = playing ? pos / 16u : 0u, muted = t->p[P_MUTE] != 0;
-            uint32_t sel = song.sel == i, solo = (song.solo >> i) & 1u, rec = (song.rec >> i) & 1u, n;
-            int32_t x0 = 4 + (int32_t)i * 79, room = 70;
-            uint16_t col = muted ? TE_G3 : TE_COL[i];
-            char b[16];
-            trk_short_name(i, b);
-            if (b[0] == 'I' && b[1] == 'N' && b[2] == 'I' && b[3] == 'T' && b[4] == ' ' && b[5]) {   /* (Ben, 26 Nov 2026: "Show just
-                                                         * the engine for an INIT": INIT JUNO reads JUNO here, whole) */
-                for (n = 0; (b[n] = b[n + 5u]) != 0; n++)
-                    ;
-            } else if (b[0] == 'T' && b[1] == 'B' && b[2] == ' ' && b[3]) {   /* (review of 1.0.15: the ACID sounds without
-                                                         * their "TB ": TB SQUARE reads SQUARE, whole) */
-                for (n = 0; (b[n] = b[n + 3u]) != 0; n++)
-                    ;
-            }
-            if (muted || solo || rec)
-                room -= 12;
-            for (n = str_len(b); n && text_w(&FONT_S, b) > room; n--)   /* (cut to its room: never into the next voice) */
-                b[n - 1u] = 0;
-            hz_label(x0, 18, b, col, (int)sel);
-            hz_badge(x0 + 2 + text_w(&FONT_S, b), 17, muted, solo, rec);
-            for (j = 0; j < 16u; j++) {                 /* its steps in view: 4 px a step, a 4 px bar (review O1, Ben: "Give
-                                                         * synths a 4 px step bar") */
-                uint32_t p = bank * 16u + j;
-                int32_t x = x0 + (int32_t)j * 4 + (int32_t)(j / 4u);
-                uint16_t c;
-                if (p >= len)
-                    continue;
-                c = playing && p == pos ? C_WHITE : step_on(&t->step[p]) ? col
-                  : t->step[p].time == ST_TIE ? (muted ? TE_G3 : TE_DIM[i]) : TE_G2;   /* (O1: the empty ones too, a bar) */
-                cv_rect(x, 34, 3, 4, c);
-            }
-        }
-        cv_blit(0, OP_BODY_Y + HZ_DECK);
-    }
-    /* DRUM */
-    {
-        uint32_t len = trk_len(TDRUM), pos = TDRUM->seq_idx % len, bank = playing ? pos / 16u : 0u, l = drum_lane & 15u;
-        uint32_t muted = TDRUM->p[P_MUTE] != 0, solo = (song.solo >> TRK_DRUM) & 1u, rec = (song.rec >> TRK_DRUM) & 1u;
-        uint32_t dm = drum_mute, ds = drum_solo;
-        char nm[12];
-        home_kit_name(nm);
-        sig = studio_hash(l * 7u + muted * 3u + solo * 5u + rec * 11u + dm * 13u + ds * 17u + len * 19u + (song.sel == TRK_DRUM) * 23u +
-                          home_fx * 29u +
-                          (playing ? pos + 1u : 0u) * 977u + bank, nm);
-        for (j = 0; j < 16u; j++)
-            sig = sig * 31u + (bank * 16u + j < len ? dt_mask(bank * 16u + j) : 0u);
-        home_zone_sig[1] = sig;
-        if (ui.force || sig != zsig[1]) {
-            int32_t x;
-            uint32_t audible = 0xFFFFu & ~dm;
-            zsig[1] = sig;
-            if (ds)
-                audible = ds;
-            cv_begin(240, HZ_H, C_BLACK);
-            cv_rect(0, 0, 240, 1, TE_G1);
-            hz_label(4, 1, "DRUM", muted ? TE_G3 : TE_DRUM, song.sel == TRK_DRUM && !home_fx);
-            x = hz_badge(4 + text_w(&FONT_S, "DRUM") + 3, 0, muted, solo, rec);
-            x = cv_text(x + 4, 1, &FONT_S, nm, TE_G3) + 4;
-            if (dm || ds) {                             /* the sounds muted or soloed in MUTE mode, how many */
-                uint32_t m = ds ? ds : dm, n = 0;
-                char c[4];
-                for (; m; m &= m - 1u)
-                    n++;
-                op_badge(x, 2, ds ? 'S' : 'M', ds ? TE_SOLO : TE_MUTE);
-                fmt_int(c, (int32_t)n);
-                cv_text(x + 12, 1, &FONT_S, c, ds ? TE_SOLO : TE_MUTE);
-            }
-            cv_text(236 - text_w(&FONT_S, LANE_SHORT[l]), 1, &FONT_S, LANE_SHORT[l], muted || !((audible >> l) & 1u) ? TE_G3 : TE_DRUM);
-            for (j = 0; j < 16u; j++) {                 /* the trigs in view */
-                uint32_t p = bank * 16u + j, m;
-                int32_t xx = 4 + (int32_t)j * 14 + (int32_t)(j / 4u) * 2;
-                if (p >= len)
-                    continue;
-                m = dt_mask(p);
-                if (m) {
-                    uint16_t c = muted || !(m & audible) ? TE_G3 : (m >> l) & 1u ? TE_DRUM : TE_DIM[3];
-                    cv_rect(xx, 19, 12, 13, c);
-                } else {
-                    op_box(xx, 19, 12, 13, j % 4u ? TE_G1 : TE_G2);
-                }
-                if (playing && p == pos)
-                    cv_rect(xx, 34, 12, 2, C_WHITE);
-            }
-            cv_blit(0, OP_BODY_Y + HZ_DECK + HZ_H);
-        }
-    }
-    /* PERFORM: the STUTTER lane and the latched pads */
-    {
-        uint32_t L = stl.len ? stl.len : 16u, pg = playing ? stl_pos / 16u : 0u, lat = perf.lat;
-        sig = stl.act * 3u + lat * 7u + L * 13u + (playing ? stl_pos + 1u : 0u) * 977u + pg + home_fx * 7919u;
-        for (j = 0; j < sizeof stl; j++)                /* (the lit steps and the moves) */
-            sig = sig * 31u + ((const uint8_t *)&stl)[j];
-        home_zone_sig[2] = sig;
-        if (ui.force || sig != zsig[2]) {
-            char t[32];
-            int32_t x;
-            zsig[2] = sig;
-            cv_begin(240, HZ_H, C_BLACK);
-            cv_rect(0, 0, 240, 1, TE_G1);
-            hz_label(4, 1, "PERFORM", home_fx ? C_WHITE : TE_G3, home_fx);   /* (HOME's FX position: this zone selected) */
-            x = 4 + text_w(&FONT_S, "PERFORM") + 6;
-            cv_text(x, 1, &FONT_S, stl.act ? "LANE ON" : "LANE OFF", stl.act ? TE_G4 : TE_G3);
-            str_cpy(t, "FX>STUT", sizeof t);             /* (wave 14) where the lane lives, while no pad is latched */
-            if (lat) {                                  /* the latched pads by name, else how many */
-                uint32_t p;
-                t[0] = 0;
-                for (p = 0; p < PF_NPAD; p++)
-                    if ((lat >> p) & 1u && str_len(t) + str_len(PFD[p].pad) + 1u < sizeof t) {
-                        if (t[0])
-                            str_cpy(t + str_len(t), " ", 2);
-                        str_cpy(t + str_len(t), PFD[p].pad, 8);
-                    }
-                if (236 - text_w(&FONT_S, t) < 150) {
-                    fmt_int(t, (int32_t)pf_count(lat));
-                    str_cpy(t + str_len(t), " LATCHED", 10);
-                }
-            }
-            cv_text(236 - text_w(&FONT_S, t), 1, &FONT_S, t, lat ? C_WHITE : TE_G3);
-            for (j = 0; j < 16u; j++) {                 /* the lane's steps in view: a run of lit steps of one length, one span */
-                uint32_t s = pg * 16u + j;
-                int32_t xx = 4 + (int32_t)j * 14 + (int32_t)(j / 4u) * 2;
-                if (s >= L)
-                    continue;
-                if (stl_any_at(s)) {                    /* (a move of any pad: ui_stut.c) */
-                    int join = j < 15u && s + 1u < L && stl_any_at(s + 1u) == stl_any_at(s);
-                    cv_rect(xx, 19, join ? (j % 4u == 3u ? 16 : 14) : 12, 13, stl.act ? TE_G4 : TE_G2);
-                } else {
-                    op_box(xx, 19, 12, 13, j % 4u ? TE_G1 : TE_G2);
-                }
-                if (playing && s == stl_pos)
-                    cv_rect(xx, 34, 12, 2, C_WHITE);
-            }
-            cv_blit(0, OP_BODY_Y + HZ_DECK + 2 * HZ_H);
-        }
+    home_zone_sig[0] = moving;
+    if (stage_open(STG_ART | STG_OWN | (moving ? 0u : STG_STILL), 0x40E5u)) {
+        home_band(0, 0, 240, CUE_STAGE_H);
+        stage_close();
     }
 }
 

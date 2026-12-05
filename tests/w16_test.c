@@ -268,7 +268,7 @@ static void t_lists(void)
         char nm[24];
         e = preset_at(preset_pos(&j), &pk);
         str_cpy(nm, e == NENGINES ? "" : ENGINES[e]->presets[pk].name, sizeof nm);
-        ok = lst_up(LK_PRESET) && lst_is(LK_PRESET, nm) && screen_px(C_BLACK) > 40000u;
+        ok = lst_up(LK_PRESET) && lst_is(LK_PRESET, nm) && screen_px(C_BLACK) > 25000u;   /* (the screen's cues: the band, the bar) */
     }
     check(ok, "list: PRESETS on HOME, the first click: the big list, the sound loaded large in the middle");
     for (j = 0, ok = 1; j < 3u; j++) {                  /* a click a second: it stays */

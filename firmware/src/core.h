@@ -37,7 +37,8 @@ enum {
     F_SWING,                    /* 0..100: MPC swing, 50 % (straight) .. 75 % */
     F_FILT,                     /* -64..63: the DJ filter, LP <- OFF -> HP */
     F_SIGN,                     /* (wave 4) a signed whole number shown with its + (OCT, TUNE) */
-    F_EQDB                      /* (wave 5) 0..127, 64 flat: an EQ band's gain, -12 .. +12 dB */
+    F_EQDB,                     /* (wave 5) 0..127, 64 flat: an EQ band's gain, -12 .. +12 dB */
+    F_VCUT                      /* (5 Dec 2026) the voice filter's CUTOFF, in Hz as the selected voice's engine makes it */
 };
 
 typedef struct {

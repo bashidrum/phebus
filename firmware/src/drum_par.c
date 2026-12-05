@@ -187,11 +187,30 @@ static void dsp_put(uint32_t model, uint8_t *snd, dlfo_t *lf, uint32_t id, int32
 /* the value as the dials show it: v of id (desc d) into val, unit (the sends as a share of their range, as the KIT page
  * showed them). (28 Nov 2026) a sound's LEVEL reads 0 to 100 on both machines (HEX 0..127, CLASSIC -32..31 dB stored): the
  * readout only; the value, its range and its locks are as they were */
+/* HEX's filter cutoff at v (lxr_dsp.c lx_svf_set: f = FILTER_SHAPER(v / 127, -0.9) x 0.45 of the sample rate) */
+static uint32_t hex_cut_hz(int32_t v)
+{
+    float x = (float)clamp(v, 0, 127) * (1.0f / 127.0f), k = 2.0f * -0.9f / (1.0001f + 0.9f);
+    return (uint32_t)(((1.0f + k) * x / (1.0f + k * x)) * (0.5f * 0.90f) * (float)FS + 0.5f);
+}
 static void dsp_format(uint32_t id, const param_desc_t *d, int32_t v, char *val, const char **unit)
 {
     if (id == DSP_REV || id == DSP_DEL) {
         fmt_int(val, v * 100 / d->max);
         *unit = "%";
+        return;
+    }
+    if (id == DSP_CUT) {                                /* (5 Dec 2026) the cutoff in Hz: HEX's (lxr_dsp.c FILTER_SHAPER) */
+        fmt_hz(val, hex_cut_hz(v));
+        *unit = "";
+        return;
+    }
+    if (id == DSP_S0 + DS_FREQ || id == DSP_S0 + DS_HPF) {   /* CLASSIC's: CUTOFF_HZ indices (drum_synth.c; HPF 0: off) */
+        if (id == DSP_S0 + DS_HPF && !v)
+            str_cpy(val, "OFF", 4);
+        else
+            fmt_hz(val, CUTOFF_HZ[v & 127]);
+        *unit = "";
         return;
     }
     if (id == DSP_LEVEL || id == DSP_S0 + DS_LEVEL) {

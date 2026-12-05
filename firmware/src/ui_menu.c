@@ -140,9 +140,11 @@ static void draw_about(void)
         return;
     ui.menu_sig = 2u + about_pg * 16u;
     lcd_fill(0, 0, 240, 240, C_BLACK);
-    op_header("GLO", TE_G4, about_pg ? "ABOUT 2/2" : "ABOUT 1/2", &ui.head_sig);
-    for (pass = 0; pass < 2u; pass++) {                /* the canvas holds 124 rows: two bands, 22 .. 237 */
-        cv_begin(240, pass ? 92u : 124u, C_BLACK);
+    ui.head_sig = 0;
+    cue_band("ABOUT", G_4, 2, about_pg, 0, 0, &ui.head_sig);   /* (the screen's cues: the band; the page itself small text, read
+                                                         * up close) */
+    for (pass = 0; pass < 2u; pass++) {                /* the canvas holds 124 rows: two bands, 34 .. 239 */
+        cv_begin(240, pass ? 82u : 124u, C_BLACK);
         cv_oy = pass ? -124 : 0;
         cv_text(4, 2, &FONT_L, "PHEBUS", C_WHITE);     /* (Ben's build: PHEBUS, based on KARMA; review 21) */
         {                                               /* the four voices' colours after the name (the splash's bars) */
@@ -165,14 +167,14 @@ static void draw_about(void)
             if (L[i].pg == about_pg)
                 cv_text(4, 54 + L[i].y, &FONT_S, L[i].s, L[i].c == 1u ? C_AMB : L[i].c ? C_GRAY : C_HI);
         if (!about_pg) {
-            cv_text(236 - text_w(&FONT_S, "HUGELTON.COM"), 54 + 54, &FONT_S, "HUGELTON.COM", C_AMB);
-            cv_text(236 - text_w(&FONT_S, "KNOB 2: MORE"), 54 + 148, &FONT_S, "KNOB 2: MORE", C_GRAY);
+            cv_text(236 - text_w(&FONT_S, "HUGELTON.COM"), 54 + 54, &FONT_S, "HUGELTON.COM", C_AMB);   /* (KNOB 2: MORE: the band's
+                                                         * dots say it) */
         } else {
             cv_text(4, 54 + 58, &FONT_S, "BUILT", C_GRAY);
             cv_text(236 - text_w(&FONT_S, __DATE__), 54 + 58, &FONT_S, __DATE__, C_GRAY);   /* build date */
         }
         cv_oy = 0;
-        cv_blit(0, 22 + pass * 124u);
+        cv_blit(0, 34 + pass * 124u);
     }
 }
 
@@ -280,11 +282,11 @@ static void draw_load(void)
         return;
     t_last = (uint16_t)fm1_ms;
     if (ui.menu_sig != 3u || ui.force)
-        lcd_fill(0, 0, 240, 240, C_BLACK);
+        lcd_fill(0, 0, 240, 240, C_BLACK), ui.head_sig = 0;
     ui.menu_sig = 3u;
-    op_header("GLO", TE_G4, "LOAD", &ui.head_sig);
-    for (pass = 0; pass < 2u; pass++) {                /* the canvas holds 124 rows: two bands, 22 .. 239 */
-        cv_begin(240, pass ? 94u : 124u, C_BLACK);
+    cue_band("LOAD", G_4, 0, 0, 1u, 0, &ui.head_sig);   /* (OCT-: back to TOOLS) */
+    for (pass = 0; pass < 2u; pass++) {                /* the canvas holds 124 rows: two bands, 34 .. 239 */
+        cv_begin(240, pass ? 82u : 124u, C_BLACK);
         cv_oy = pass ? -124 : 0;
         cv_text(4, 0, &FONT_S, "LAST 3 SECONDS", C_GRAY);
         ld_core(18, "CPU0", 1, gld.wsum0, gld.wmax0, wn);
@@ -308,11 +310,11 @@ static void draw_load(void)
             if (gld.sv_n)
                 ld_saver(y), y += 18;
             for (i = 0; i < 6u; i++)
-                if (cnt[i] && y <= 200)
+                if (cnt[i] && y <= 188)
                     ld_count(y, NM[i], cnt[i], 0, 0), y += 18;
         }
         cv_oy = 0;
-        cv_blit(0, 22 + pass * 124u);
+        cv_blit(0, 34 + pass * 124u);
     }
 }
 

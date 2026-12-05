@@ -173,30 +173,18 @@ static void map_dials(const page_t *pg, uint32_t s, uint16_t col, uint32_t *cach
             str_cpy(v[k], st[k] == 2u ? "0" : st[k] ? "--" : "", 4);
         sig = studio_hash(sig * 31u + st[k] * 7u + (uint32_t)(amt[k] + 64) * 131u + (ui.hot_t && ui.hot_col == k) * 5003u, lab[k]);
     }
-    sig = studio_hash(sig, ui.msg_t ? ui.msg : "");
-    if (!ui.force && sig == *cache)
-        return;
-    *cache = sig;
-    cv_begin(240, 58, C_BLACK);
-    cv_rect(0, 1, 240, 1, TE_G1);
-    if (ui.msg_t) {                                     /* a message: a white bar */
-        cv_rect(0, 14, 240, 32, msg_rec() ? TE_RED : C_WHITE);   /* (review of 1.0.15: red while recording) */
-        cv_text((240 - text_w(&FONT_S, ui.msg)) / 2, 22, &FONT_S, ui.msg, C_BLACK);
-        cv_blit(0, dials_y);
-        return;
+    {   /* (the screen's cues) the knob cues: an amount set framed in the colour (a lock is inverted on the pages), 0 plain, a knob
+         * that cannot be mapped grey; its bar from the middle */
+        const char *val[4] = {v[0], v[1], v[2], v[3]};
+        int32_t ratio[4];
+        uint32_t lk = 0, dim = 0;
+        for (k = 0; k < 4u; k++) {
+            ratio[k] = st[k] == 2u ? (amt[k] + 64) * 1000 / 128 : -1;
+            lk |= (uint32_t)(st[k] == 2u && amt[k]) << k;
+            dim |= (uint32_t)(st[k] != 2u) << k;
+        }
+        op_dials(lab, val, ratio, lk, dim, col, sig, cache);
     }
-    for (k = 0; k < 4u; k++) {
-        int32_t x0 = 2 + 60 * (int32_t)k;
-        uint32_t hot = ui.hot_t && ui.hot_col == k;
-        uint16_t lc = st[k] == 2u ? col : TE_G3, vc = TE_G3;
-        if (st[k] == 2u && amt[k])
-            vc = col;
-        if (!st[k])
-            continue;
-        dial_col(x0, lab[k], lc, hot && st[k] == 2u, st[k] == 2u ? 2u : 0u, amt[k], col, v[k], vc,
-                 st[k] == 2u && amt[k] ? 2u : 0u, 0u);   /* (an amount set: boxed; a lock is inverted) */
-    }
-    cv_blit(0, dials_y);
 }
 /* knobs of page pg with something mapped onto them, from any source (the matrix's fixed cells too: the FILT page's ENV is
  * FENV > CUTOFF): a bit a knob, the mark outside the hold */

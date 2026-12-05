@@ -303,21 +303,23 @@ static void ukit_turn(uint32_t k, int32_t s)            /* SAVE > KITS: KNOB 1 t
     ask_set(ASK_UKIT, (k - 1u) | n << 2 | (stop ? UK_ASK_STOP : 0u), q);   /* (SAVE or ERASE while playing: it writes to
                                                          * flash with the audio held) */
 }
-static void graph_ukit(void)                            /* the six user kits, what each holds, the one KNOB 1 picks white */
+static void ukit_line(uint32_t n, char *b)
 {
-    uint32_t n;
-    for (n = 0; n < UKIT_N; n++) {
-        int32_t y = 4 + (int32_t)n * 17;
-        char tag[3] = {(char)('1' + n), 0, 0}, nm[12];
-        int sel = n == ukit_sel, used = ukit_has(n);
-        ukit_label(n, nm, sizeof nm);
-        if (sel)
-            cv_rect(4, y + 6, 3, 3, C_WHITE);
-        cv_text(14, y, &FONT_S, tag, sel ? C_WHITE : C_GRAY);
-        cv_text(40, y, &FONT_S, nm, used ? (sel ? TE_DRUM : TE_TXT[3]) : C_GRAY);
-        if (used && ukit_state(n) == UK_NONE)
-            cv_text(150, y, &FONT_S, "OLD", TE_G3);
-    }
+    b[0] = (char)('1' + n), b[1] = ' ';
+    ukit_label(n, b + 2, 12);
+    if (ukit_has(n) && ukit_state(n) == UK_NONE)
+        str_cpy(b + str_len(b), " OLD", 5);
+}
+static void graph_ukit(void)                            /* the user kits as the choosers' list: the one KNOB 1 picks large */
+{
+    char a[24], b[24], c[24];
+    a[0] = c[0] = 0;
+    if (ukit_sel)
+        ukit_line(ukit_sel - 1u, a);
+    ukit_line(ukit_sel, b);
+    if (ukit_sel + 1u < UKIT_N)
+        ukit_line(ukit_sel + 1u, c);
+    cue_list3(a, b, c, TE_DRUM, ukit_has(ukit_sel) ? C_WHITE : G_3);
 }
 
 /* ---- each frame (ui_input): the readout's time; what a project's load had to say */
@@ -428,28 +430,16 @@ static void dmap_dials(uint32_t *cache)                  /* the four dials while
             str_cpy(v[k], st[k] == 2u ? "0" : st[k] ? "--" : "", 4);
         sig = studio_hash(sig * 31u + st[k] * 7u + (uint32_t)(amt[k] + 64) * 131u + (ui.hot_t && ui.hot_col == k) * 5003u, lab[k]);
     }
-    sig = studio_hash(sig, ui.msg_t ? ui.msg : "");
-    if (!ui.force && sig == *cache)
-        return;
-    *cache = sig;
-    cv_begin(240, 58, C_BLACK);
-    cv_rect(0, 1, 240, 1, TE_G1);
-    if (ui.msg_t) {
-        cv_rect(0, 14, 240, 32, msg_rec() ? TE_RED : C_WHITE);   /* (review of 1.0.15: red while recording) */
-        cv_text((240 - text_w(&FONT_S, ui.msg)) / 2, 22, &FONT_S, ui.msg, C_BLACK);
-        cv_blit(0, dials_y);
-        return;
+    {   /* (the screen's cues) the knob cues: an amount set framed in the colour (a lock is inverted on the pages), 0 plain, a knob
+         * that cannot be mapped grey; its bar from the middle */
+        const char *val[4] = {v[0], v[1], v[2], v[3]};
+        int32_t ratio[4];
+        uint32_t lk = 0, dim = 0;
+        for (k = 0; k < 4u; k++) {
+            ratio[k] = st[k] == 2u ? (amt[k] + 64) * 1000 / 128 : -1;
+            lk |= (uint32_t)(st[k] == 2u && amt[k]) << k;
+            dim |= (uint32_t)(st[k] != 2u) << k;
+        }
+        op_dials(lab, val, ratio, lk, dim, col, sig, cache);
     }
-    for (k = 0; k < 4u; k++) {
-        int32_t x0 = 2 + 60 * (int32_t)k;
-        uint32_t hot = ui.hot_t && ui.hot_col == k;
-        uint16_t lc = st[k] == 2u ? col : TE_G3, vc = TE_G3;
-        if (st[k] == 2u && amt[k])
-            vc = col;
-        if (!st[k])
-            continue;
-        dial_col(x0, lab[k], lc, hot && st[k] == 2u, st[k] == 2u ? 2u : 0u, amt[k], col, v[k], vc,
-                 st[k] == 2u && amt[k] ? 2u : 0u, 0u);   /* (an amount set: boxed; a lock is inverted) */
-    }
-    cv_blit(0, dials_y);
 }

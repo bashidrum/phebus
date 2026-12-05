@@ -128,6 +128,7 @@ static void te_text_c(int32_t cx, int32_t y, const char *s, uint16_t c)   /* cen
 {
     cv_text(cx - text_w(&FONT_S, s) / 2, y, &FONT_S, s, c);
 }
+#include "ui_cue.c"                /* (5 Dec 2026) the screen's cues: header band, stage, knob cues */
 
 
 static void studio_open(uint32_t scope)
@@ -308,12 +309,15 @@ static int home_dial(uint32_t k, const char **lab, char *v, int32_t *ratio)
 }
 static void studio_tracks_draw(void)
 {
-    static uint32_t head, footer, bar;
+    static uint32_t head, footer, bar, strip;
     {   /* (PHEBUS wave 2: the header's title was empty since the song cut) the pattern playing, A..D, as the Rytm names
          * its pattern; none stored or picked yet: the instrument's name */
-        char ti[12] = "PATTERN A";
-        ti[8] = (char)('A' + (live_sec & 3));
-        op_header("HOME", TE_G3, live_sec >= 0 && live_sec <= 3 ? ti : "PHEBUS", &head);
+        char ti[2] = {(char)('A' + (live_sec & 3)), 0};
+        cue_chip_state();
+        cue_band("HOME", G_4, 0, 0, 0, live_sec >= 0 && live_sec <= 3 ? ti : 0, &head);   /* (the screen's cues: the pattern's
+                                                         * letter at the right, HOME only) */
+        cue_chip = 0;
+        cue_strip(home_fx ? G_4 : TE_COL[song.sel & 3u], &strip);
     }
     op_home_body();                                    /* the deck, the selected track, the four lanes (ui_op.c) */
     {   /* the four knobs as home_dial has them. (wave 7) the pages' dials: one tall face in fixed 40 px columns, no units (as
@@ -527,32 +531,37 @@ static void rec_screen_draw(void)
         ui.force = 1;
     }
     rec_shown = 1;
-    op_header("REC", TE_RED, count ? "COUNT-IN" : "READY", &head);   /* (wave 7: the header every screen has) */
-    /* armed / counting in: what happens next */
+    /* (the screen's cues) the band: REC, red; the stage: the count-in's 4 3 2 1 in the 4x face, or the blinking disc and what
+     * starts the take, large, then how to go or cancel */
+    cue_band(count ? "COUNT-IN" : "REC", TE_RED, 0, 0, 0, 0, &head);
+    {
+        static uint32_t strip;
+        cue_strip(TE_RED, &strip);
+    }
+    (void)rows;
     sig = 2000003u + rec_count * 13u + count * 17u + ci_beat * 19u + blink * 31u + rec_lane * 37u;
     if (ui.force || sig != body) {
-        static const char *const L1[3] = {"play a note", "press play", "press play"};
-        static const char *const L2[3] = {"it starts the loop", "4 clicks, then rec", "hold FX, play the pads"};
-        static const char *const L3[3] = {"play: go, rec: cancel", "rec: cancel", "play: go, rec: cancel"};   /* (review V5: clear
-                                                         * of the screen's edge, as the count-in's "rec: cancel") */
+        static const char *const L1[3] = {"PLAY A NOTE", "PRESS PLAY", "HOLD FX: PADS"};
+        static const char *const L3[3] = {"PLAY: GO  REC: CANCEL", "REC: CANCEL", "PLAY: GO  REC: CANCEL"};
         uint32_t m = rec_count ? 1u : rec_lane ? 2u : 0u;   /* (wave 14: the lane's take, NOTE: no note starts it) */
         body = sig;
-        cv_begin(240, 56, C_BLACK);
+        cv_begin(240, CUE_STAGE_H, C_BLACK);
         if (count) {                                    /* the count-in: 4, 3, 2, 1 */
-            te_digit(96, 3, 26, 48, 6, 4u - (ci_beat > 3u ? 3u : ci_beat), C_WHITE);
-            te_disc(60, 27, 12, TE_RED);
-            cv_text(144, 10, &FONT_S, "count-in", TE_G4);
-            cv_text(144, 30, &FONT_S, "rec: cancel", TE_G3);
+            char d[2] = {(char)('0' + 4u - (ci_beat > 3u ? 3u : ci_beat)), 0};
+            te_disc(60, 40, 16, TE_RED);
+            cv_text(120, 6, &FONT_XL, d, C_WHITE);
+            cue_text_c(66, "REC: CANCEL", TE_G3, 0);
         } else {
-            te_disc(28, 27, 18, blink ? TE_RED : TE_G2);
-            te_disc(28, 27, 7, C_BLACK);
-            cv_text(60, 2, &FONT_S, L1[m], C_WHITE);
-            cv_text(60, 20, &FONT_S, L2[m], TE_G4);
-            cv_text(60, 38, &FONT_S, L3[m], TE_G3);
+            te_disc(30, 30, 24, blink ? TE_RED : TE_G2);
+            te_disc(30, 30, 9, C_BLACK);
+            if (text_w(&FONT_L, L1[m]) <= 176)
+                cv_text(62, 14, &FONT_L, L1[m], C_WHITE);
+            else
+                cv_text_tall(62, 14, L1[m], C_WHITE);
+            cue_text_c(66, L3[m], TE_G4, 0);
         }
-        cv_blit(0, 22);                                 /* (under the header: OP_BODY_Y, ui_op.c) */
+        cv_blit(0, CUE_STAGE_Y);
     }
-    rec_rows(rt, 22u + 56u, &rows);
     {   /* the dials: how it records */
         static char v[4][10];
         static const char *const LAB_N[4] = {"", "", "start", "quant"};   /* (wave 8: the length is hold SEQ's STEPS only;

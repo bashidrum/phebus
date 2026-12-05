@@ -181,12 +181,13 @@ static void mixer_screen(void)
     key(PUNCH_BLACK[2]);                              /* voice 3 muted */
     ui.force = 1; frame(); ppm("w13-mixer");
     /* (the drum grid: OP HAT top row, second column; KICK bottom left; SNARE bottom right) */
-    check(px_count(1 + 60, BK_Y + 34, 58, 18, TE_MUTE) > 400u, "mixer screen: OP HAT's tile yellow (muted), its M in a black tab");
-    check(px_count(1, BK_Y + 34 + 60, 58, 18, TE_SOLO) > 400u, "mixer screen: KICK's tile ice blue (soloed)");
-    check(px_count(1 + 180, BK_Y + 34 + 60, 58, 18, TE_COL[TRK_DRUM]) == 0u && px_count(1 + 180, BK_Y + 34 + 60, 58, 18, TE_G3) > 20u,   /* (1.0.15 review: the label grey, never the dark one, for text) */
+    /* (the screen's cues: the 16 in the stage, 56 x 24 tiles 25 apart from y 36; the voices are the knob cues) */
+    check(px_count(2 + 60, CUE_STAGE_Y, 56, 24, TE_MUTE) > 400u, "mixer screen: OP HAT's tile yellow (muted)");
+    check(px_count(2, CUE_STAGE_Y + 75, 56, 24, TE_SOLO) > 400u, "mixer screen: KICK's tile ice blue (soloed)");
+    check(px_count(2 + 180, CUE_STAGE_Y + 75, 56, 24, TE_COL[TRK_DRUM]) == 0u && px_count(2 + 180, CUE_STAGE_Y + 75, 56, 24, TE_G3) > 20u,   /* (1.0.15 review: the label grey, never the dark one, for text) */
           "mixer screen: SNARE silenced by the solo: the label grey, no teal");
-    check(px_count(121, BK_Y, 58, 31, TE_MUTE) > 600u && px_count(1, BK_Y, 58, 31, TE_COL[0]) == 0u,
-          "mixer screen: voice 3's cell yellow (muted); voice 1 dark (silenced by the kick's solo)");
+    check(px_count(120, CUE_KNOB_Y, 60, 34, TE_MUTE) > 100u && px_count(0, CUE_KNOB_Y, 60, 74, TE_COL[0]) == 0u,
+          "mixer screen: voice 3's knob name on yellow (muted); voice 1's grey (silenced by the kick's solo)");
     for (c = 0, ok = 1; c < 11u; c++)                  /* F#3 .. C#4 lit (live), the rest dark */
         ok &= (led_lv[14u + PUNCH_BLACK[c]] != LL_OFF) == (c < 4u);
     check(ok && bk_drawn == 0xFu, "mixer: the four voice keys drawn and lit, the other seven black keys neither");

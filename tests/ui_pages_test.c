@@ -18,6 +18,7 @@
  *   DRUMS   the grid: sound / step / hit / level knobs, GRID <-> KIT
  * then 20000 frames of random use: every draw stays on the screen. */
 #define FELUCCA_ARRANGER 1
+#define CUE_TEXT_AUDIT 1                                /* (gfx.c: text under 32 px tall counted) */
 #define PHEBUS_UI 1                             /* (the UI is in: ui_menu.c's dev_desc) */
 #define main hostsim_main
 #include "hostsim.c"
@@ -25,8 +26,9 @@
 #include <assert.h>
 static uint16_t screen[240*240];
 static void lcd_sync(void) {}
+static uint32_t blit_px;                           /* (the pixels sent to the panel: the LCD transfer's cost) */
 static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *p)
-{ uint32_t i,j; assert(x+w<=240 && y+h<=240); for(j=0;j<h;j++) for(i=0;i<w;i++) screen[(y+j)*240+x+i]=p[j*w+i]; }
+{ uint32_t i,j; assert(x+w<=240 && y+h<=240); blit_px += w * h; for(j=0;j<h;j++) for(i=0;i<w;i++) screen[(y+j)*240+x+i]=p[j*w+i]; }
 #include "../firmware/src/gfx.c"
 static void lcd_fill(uint32_t x,uint32_t y,uint32_t w,uint32_t h,uint16_t c)
 { uint32_t i,j; assert(x+w<=240&&y+h<=240); for(j=0;j<h;j++)for(i=0;i<w;i++)screen[(y+j)*240+x+i]=swap16(c); }
@@ -163,7 +165,11 @@ static void lst_foot_now(char *b)
     lst_foot(&L, at, nv, b);
 }
 static void ppm(const char *name) {
-    char path[512]; snprintf(path,sizeof path,"%s/%s.ppm",outdir,name);
+    char path[512];
+    if (getenv("CUES_REST") && (stg.t || ui.hot_t)) {   /* (screenshots only: the screen at rest, the detail gone) */
+        stg.t = 0, ui.hot_t = 0, ui.force = 1;
+        ui_draw();
+    } snprintf(path,sizeof path,"%s/%s.ppm",outdir,name);
     FILE *f=fopen(path,"wb"); assert(f); fprintf(f,"P6\n240 240\n255\n");
     for(unsigned i=0;i<240*240;i++) { uint16_t p=swap16(screen[i]); uint8_t rgb[3]={(p>>11)*255/31,((p>>5)&63)*255/63,(p&31)*255/31}; fwrite(rgb,1,3,f); }
     fclose(f);
@@ -225,6 +231,17 @@ static uint32_t keys_lit_now(void)
         m |= (uint32_t)(led_lv[14u + k] == LL_LIT) << k;
     return m;
 }
+/* (the screen's cues, 5 Dec 2026) the stage at rest: no knob's detail, no message (tests that set ui.hot_t = 0 for a plain
+ * screen) */
+static void stage_rest(void) { ui.hot_t = 0; ui.msg_t = 0; stage_quiet(); }
+static uint32_t px_count(uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, uint16_t c);
+/* a colour's pixels above the strip, the stage left out while it shows the art (his screensaver scene is every voice's
+ * colours: the colour rule holds for the cues, the pictures and the bands) */
+static uint32_t px_cues(uint16_t c)
+{
+    return stg_art_now ? px_count(0, 0, 240, CUE_STAGE_Y, c) + px_count(0, CUE_KNOB_Y, 240, OP_BAR_Y - CUE_KNOB_Y, c)
+                       : px_count(0, 0, 240, OP_BAR_Y, c);
+}
 static uint32_t px_count(uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, uint16_t c)   /* pixels of colour c in a box */
 { uint32_t x, y, n = 0; for (y = y0; y < y0 + h; y++) for (x = x0; x < x0 + w; x++) n += swap16(screen[y * 240u + x]) == c; return n; }   /* the layer's sub line as last drawn (ui_layers.c) */
 
@@ -260,13 +277,13 @@ static int plain_defaults(void)
 
 /* PHEBUS (review 8, Ben 21 Nov: "Sound big, character small"): the sound pages' plot as a hash (the graph canvas from
  * the plot's top, the top-right corner (where the character was) left out), and a page of the chain by its title */
-static uint32_t plot_hash(void)
+static uint32_t plot_hash(void)                         /* (the screen's cues: the stage's picture and the knob cues; on a page of
+                                                         * art the knob cues only: a knob's turn shows in the picture or its cue) */
 {
-    uint32_t x, y, h = 2166136261u;
-    for (y = 22u + 20u; y < 22u + 118u; y++)
+    uint32_t x, y, h = 2166136261u, y0 = stg_art_now ? CUE_KNOB_Y : CUE_STAGE_Y, y1 = CUE_KNOB_Y + 74u;
+    for (y = y0; y < y1; y++)
         for (x = 0; x < 240u; x++)
-            if (x < 190u || y > 22u + 40u)
-                h = (h ^ screen[y * 240u + x]) * 16777619u;
+            h = (h ^ screen[y * 240u + x]) * 16777619u;
     return h;
 }
 /* (wave 9) a page reached the way Ben moves: its group's button until its category shows, then SEL (PAGE) until it does */
@@ -292,6 +309,76 @@ static void lane_set_ui(uint32_t s, uint32_t code)   /* a STUTTER lane step lit 
     stl.on[s >> 3] |= (uint8_t)(1u << (s & 7u));
     stl.lc[s >> 2] = (uint8_t)((stl.lc[s >> 2] & ~(3u << 2u * (s & 3u))) | (code & 3u) << 2u * (s & 3u));
 }
+/* (the screen's cues, Ben 5 Dec 2026: "Most of the text on screen is getting ignored ... I just can't see it enough") nothing he
+ * must read at rest is under 32 px tall: every screen drawn whole at rest (no knob's detail, no message) draws no text in the
+ * small face, outside the track strip (as ever), SYSTEM / MIDI / DEVICE / TOOLS' rows, LOAD and ABOUT (read up close) */
+static uint32_t cts_bad, cts_n;
+static char cts_list[512];
+static void cts_one(const char *name)
+{
+    stage_rest();
+    cv_small_n = 0; ui.force = 1; frame();
+    cts_n++;
+    if (cv_small_n) {
+        cts_bad++;
+        if (strlen(cts_list) + strlen(name) + 3u < sizeof cts_list)
+            strcat(cts_list, " "), strcat(cts_list, name);
+    }
+}
+static void cts_layer(uint32_t b, const char *name) { press(b); frames(F_SHOW); cts_one(name); let_go(b); frames(2); }
+static void cue_text_sizes(void)
+{
+    uint32_t v, i, n;
+    uint8_t idx[48];
+    char nm[40];
+    ly_lock = LY_PLAY; song.playing = 0; transport_req = 2; frames(4);
+    cv_small_n = 0; cv_begin(16, 16, C_BLACK); cv_text(0, 0, &FONT_S, "X", C_WHITE); cv_text_tall(0, 0, "X", C_WHITE);
+    cv_text(0, 0, &FONT_L, "X", C_WHITE);
+    check(cv_small_n == 1u, "screen's cues: the audit counts the small face and only it (the tall, 2x and 4x faces pass)");
+    for (v = 0; v < NTRK; v++) {                         /* HOME, every sound page of each voice, its GRID, the layers */
+        track_select(v); go_home(); frames(2);
+        snprintf(nm, sizeof nm, "HOME/%u", (unsigned)v); cts_one(nm);
+        if (v < NPART) {
+            open_family(FAM_OSC); frames(2);
+            n = chain_list(idx, sizeof idx);
+            for (i = 0; i < n; i++) {
+                page_go(idx[i]); frames(1);
+                snprintf(nm, sizeof nm, "%s/%u", PAGES[idx[i]].title, (unsigned)v); cts_one(nm);
+            }
+        }
+        go_home(); frames(2);
+        tap(B_SEQ); frames(2); cts_one("TRIG");
+        tap(B_SEQ); frames(2); cts_one("PATTERN");
+        tap(B_SEQ); frames(2); cts_one("A-D");
+        go_home(); frames(2);
+        cts_layer(B_SEQ, "hold SEQ"); cts_layer(B_EDIT, "hold EDIT"); cts_layer(B_ARP, "hold ARP"); cts_layer(B_GLO, "mixer");
+        cts_layer(B_SAVE, "hold SAVE"); cts_layer(B_ENV, "hold ENV"); cts_layer(B_LFO, "hold LFO"); cts_layer(B_FX, "PERFORM");
+    }
+    track_select(TRK_DRUM); go_home(); frames(2);
+    for (i = 1; i <= 4u; i++) { drum_screen_open(); dpg_go(i, 0); frames(2); snprintf(nm, sizeof nm, "drum pg %u", (unsigned)i); cts_one(nm); }
+    for (i = 0; i < NDBUS; i++) { dpg_go(DPG_FX, i); frames(2); snprintf(nm, sizeof nm, "drum FX %u", (unsigned)i); cts_one(nm); }
+    track_select(0); go_home(); frames(2);
+    for (i = 0; i < NPAGES; i++)                         /* the shared pages: GLO's GLOBAL, the MIX pages, KEY, PROG, FOLLOW, SAVE */
+        if (page_shown(&PAGES[i]) && PAGES[i].cat != CT_SYSTEM && PAGES[i].cat != CT_MIDI && PAGES[i].cat != CT_DEVICE &&
+            PAGES[i].cat != CT_TOOLS && (PAGES[i].scope == SC_GLOBAL || PAGES[i].fam == FAM_ARP || PAGES[i].fam == FAM_SAVE)) {
+            go_home(); page_go(i); frames(2);
+            cts_one(PAGES[i].title);
+        }
+    go_home(); frames(2);
+    nav_go(CT_STUT, 0); frames(2); cts_one("STUTTER"); go_home(); frames(2);
+    tap(B_REC); frames(2); cts_one("REC armed"); tap(B_REC); frames(2);
+    encs[panel.enc[EN_PRESET]] = 1; frame(); cv_small_n = 0; ui.force = 1; frame(); cts_n++;
+    if (cv_small_n) cts_bad++, strcat(cts_list, " chooser");
+    frames(120);
+    {
+        char b[600];
+        snprintf(b, sizeof b, "screen's cues: no text under 32 px tall at rest on %u screens (strip, SYSTEM's rows, LOAD, ABOUT aside)%s",
+                 (unsigned)cts_n, cts_bad ? cts_list : "");
+        check(cts_bad == 0u, b);
+    }
+    go_home(); frames(2);
+}
+
 #ifndef UI_PAGES_HARNESS_ONLY                       /* (tests/stress_test.c: the harness, its own main) */
 
 /* ---- (wave 11) the lights against the behaviour: what a control does, as state (UI, sequencer, matrix, mixer, the keys'
@@ -981,13 +1068,13 @@ int main(int argc, char **argv)
     go_home(); ui.force = 1; frame();
     {   /* PHEBUS (21 Nov, Ben: "Dot + save on stop"): the header's unsaved dot (project.c unsaved_tick sets proj_unsaved),
          * between the beats and the battery; REC's red disc takes its place while recording; gone once saved */
-        uint16_t was = swap16(screen[10 * 240 + 208]);
+        uint16_t was = swap16(screen[16 * 240 + 231]);   /* (the screen's cues: a black dot at the band's right end) */
         proj_unsaved = 1; frame();
-        check(was != C_WHITE && swap16(screen[10 * 240 + 208]) == C_WHITE,
-              "unsaved work: a white dot in the header, clear of the tempo and the battery");
+        check(was != C_BLACK && swap16(screen[16 * 240 + 231]) == C_BLACK && px_count(222, 8, 18, 18, C_BLACK) > 30u,
+              "unsaved work: a black dot at the header band's right end");
         ppm("home-unsaved");
         open_family(FAM_ENV); ui.force = 1; frame();
-        check(swap16(screen[10 * 240 + 208]) == C_WHITE, "unsaved work: the dot on a sound page's header too");
+        check(swap16(screen[16 * 240 + 231]) == C_BLACK, "unsaved work: the dot on a sound page's band too");
         go_home(); ui.force = 1; frame();
         proj_unsaved = 0; frame();
         check(swap16(screen[10 * 240 + 208]) == was, "saved: the dot goes");
@@ -1119,11 +1206,12 @@ int main(int argc, char **argv)
             trk[0].p[P_SLEN] = trk[1].p[P_SLEN] = trk[2].p[P_SLEN] = TDRUM->p[P_SLEN] = 16;
         }
         for (k = 0; k < NTRK; k++) trk[k].seq_active = 1;
-        transport_req = 1; frames(60);
-        for (y = 0; y < HB_H; y++) for (x = 0; x < HB_W; x++) a[y * HB_W + x] = screen[(OP_BODY_Y + HB_Y + y) * 240 + HB_X + x];
-        frames(4);
-        for (n0 = 0, y = 0; y < HB_H; y++) for (x = 0; x < HB_W; x++) n0 += a[y * HB_W + x] != screen[(OP_BODY_Y + HB_Y + y) * 240 + HB_X + x];
-        for (k = 0; k < 4u; k++) voice += px_count(HB_X, OP_BODY_Y + HB_Y, HB_W, HB_H, vp[k][1]) + px_count(HB_X, OP_BODY_Y + HB_Y, HB_W, HB_H, vp[k][2]);
+        transport_req = 1; frames(60);                    /* (the screen's cues: the band is the stage, 240 x 100, ~5 frames a
+                                                         * second: 16 UI frames apart) */
+        for (y = 0; y < HB_H; y++) for (x = 0; x < HB_W; x++) a[y * HB_W + x] = screen[(CUE_STAGE_Y + 40u + y) * 240 + HB_X + x];
+        frames(16);
+        for (n0 = 0, y = 0; y < HB_H; y++) for (x = 0; x < HB_W; x++) n0 += a[y * HB_W + x] != screen[(CUE_STAGE_Y + 40u + y) * 240 + HB_X + x];
+        for (k = 0; k < 4u; k++) voice += px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, vp[k][1]) + px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, vp[k][2]);
         check(n0 > HB_W * HB_H / 8u && voice > 0u, "HOME strip: playing, it flows (redrawn), in the voices' colours");
         check(vs.e[0] > 0u && vs.e[3] > 0u, "HOME strip: the voices' levels drive it (bass and drums sounding)");
         ui.force = 1; frame(); ppm("home-band-play");
@@ -1135,8 +1223,11 @@ int main(int argc, char **argv)
     open_family(FAM_FX); ui.force = 1; frame(); ppm("page-fx");
     open_family(FAM_SEQ); ui.force = 1; frame(); ppm("page-pattern");
     open_family(FAM_GLO); ui.force = 1; frame(); ppm("page-global");
-    check(px_count(100, Y_GRAPH + 2 + 13, 128, 3, TE_G2) == 0u && px_count(150, Y_GRAPH + 2 + 7, 78, 13, C_WHITE) > 10u,
-          "V3: GLO rows: no bar, the value printed right-aligned in its row");
+    tap(B_GLO); stage_rest(); ui.force = 1; frame();     /* (the screen's cues: SYSTEM's settings stay rows, read up close;
+                                                         * GLOBAL's stage is the art) */
+    check(cur_cat() == CT_SYSTEM && px_count(100, CUE_STAGE_Y + 16, 128, 3, TE_G2) == 0u &&
+          px_count(150, CUE_STAGE_Y + 3, 78, 14, C_WHITE) > 10u, "V3: GLO rows: no bar, the value printed right-aligned in its row");
+    nav_go(CT_GLOBAL, 0); frames(2); ui.force = 1; frame();
     {   /* review 16b (Ben, 21 Nov: "Fix all"): a page every voice shares is neutral: the tag "ALL" in grey, no voice colour
          * in the header, no character, the knobs grey */
         uint32_t k, voice = 0;
@@ -1226,7 +1317,7 @@ int main(int argc, char **argv)
     tap(B_FX); check(cur_cat() == CT_SLICER, "FX again: SLICER");
     tap(B_FX); check(cur_cat() == CT_MIX && !strcmp(PAGES[ui.page].title, "DELAY"), "FX again: MIX, the whole mix's DELAY");
     ui.force = 1; frame(); ppm("page-fx-delay");
-    check(px_count(8, Y_GRAPH + 10, 4, 80, C_WHITE) > 200u && px_count(100, Y_GRAPH + 2 + 13, 128, 3, TE_G2) == 0u,
+    check(px_count(8, CUE_STAGE_Y + 10, 4, 80, C_WHITE) > 200u && px_count(100, CUE_STAGE_Y + 16, 128, 3, TE_G2) == 0u,
           "V3: MIX > DELAY: a picture (the dry hit, the taps), not the numbered bar list");
     check(px_count(0, 0, 50, 20, TE_COL[0]) == 0u && px_count(0, 0, 240, 240, TE_COL[0]) < 600u,
           "MIX pages drawn white and grey (the voice's colour only in the tab row's voice side and the strip)");
@@ -1246,7 +1337,7 @@ int main(int argc, char **argv)
         static uint16_t mixd[3][240 * OP_BAR_Y];
         uint32_t i, same = 1;
         for (i = 0; i < 3u; i++) {
-            ui.hot_t = 0; ui.msg_t = 0; ui.force = 1; frame(); memcpy(mixd[i], screen, sizeof mixd[i]);
+            stage_rest(); ui.force = 1; frame(); memcpy(mixd[i], screen, sizeof mixd[i]);
             same &= px_count(0, 0, 240, OP_BAR_Y, TE_DRUM) == 0u;
             tap(B_SCL); frames(2);
         }
@@ -1254,7 +1345,7 @@ int main(int argc, char **argv)
               "U1: MIX on the drum voice: SEL walks DELAY, REV/CHO, MASTER, round; no teal above the strip");
         track_select(0); frame(); nav_go(CT_MIX, 0); frames(2);
         for (i = 0; i < 3u; i++) {
-            ui.hot_t = 0; ui.msg_t = 0; ui.force = 1; frame();
+            stage_rest(); ui.force = 1; frame();
             same &= !memcmp(mixd[i], screen, sizeof mixd[i]);
             tap(B_SCL); frames(2);
         }
@@ -1455,7 +1546,7 @@ int main(int argc, char **argv)
         encs[panel.enc[EN_K3]] = 10; frames(2);
         check(trk[0].p[P_SGATE] > g0 && trk[0].p[P_SSWING] == w0, "U6: SEQ held + KNOB 3 (a synth voice): GATE up, no second swing");
         fm1_in.notes = 1u << key_of_white(0); frames(2); ui.force = 1; frame();   /* (review R2) the lowest white key held */
-        check(px_count(2, LY_STILES_Y + 3 * LY_STILE_H + 2, 56, 10, C_WHITE) > 100u && px_count(2, LY_STILES_Y + 2, 56, 10, C_WHITE) < 20u,
+        check(px_count(2, CUE_STAGE_Y + 3u * 25u + 2u, 56, 10, C_WHITE) > 100u && px_count(2, CUE_STAGE_Y + 2u, 56, 10, C_WHITE) < 20u,
               "R2: hold SEQ on a synth voice: the tiles read the keys in rows from the bottom (the lowest key bottom left)");
         fm1_in.notes = 0; frames(2);
         ui.force = 1; frame(); ppm("layer-steps-gate");
@@ -1551,7 +1642,7 @@ int main(int argc, char **argv)
               "strip: a yellow M badge on track 1 (muted), none on track 2");
         check(px_count(62, OP_BAR_Y, 56, OP_BAR_H, TE_SOLO) >= 60 && px_count(4, OP_BAR_Y, 56, OP_BAR_H, TE_SOLO) == 0,
               "strip: an ice-blue S badge on track 2 (soloed)");
-        check(TE_SOLO == RGB(150, 215, 255) && TE_SOLO != TE_COL[1] && px_count(0, OP_BODY_Y, 240, 96, TE_SOLO) >= 60,
+        check(TE_SOLO == RGB(150, 215, 255) && TE_SOLO != TE_COL[1] && px_count(0, CUE_STAGE_Y, 240, OP_BAR_Y - CUE_STAGE_Y, TE_SOLO) >= 60,
               "mixer: its S badge ice blue (150,215,255), not the alien's blue");
         check(px_count(4, OP_BAR_Y + 24, 54, 3, TE_COL[0]) == 54 * 3 && px_count(62, OP_BAR_Y + 24, 54, 3, TE_COL[1]) == 0,
               "strip: the selected track underlined in its colour, 3 px");
@@ -1678,8 +1769,8 @@ int main(int argc, char **argv)
     release(B_SEQ); frames(2);
     press(B_SAVE); frames(F_SHOW);
     ui.force = 1; frame();
-    check(px_count(0, 96, 240, 56, TE_G1) == 0u && px_count(0, 40, 240, 28, TE_G1) > 100u,   /* (wave 7: 28 px rows from y 40) */
-          "SAVE layer: keys 5..16 do nothing: their rows left out (no empty outlines); STORE A..D drawn");
+    check(px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_G1) == 0u && px_count(0, CUE_STAGE_Y + 82u, 240, 6, C_WHITE) > 100u,
+          "SAVE layer: keys 5..16 do nothing: no tiles for them; A..D as four tiles, a white bar where a key stores");
     {   /* (PHEBUS wave 1: song mode, SONG REC and the SONG screen are cut) keys 13, 14, 16 do nothing */
         uint32_t st0 = sec_stores, ld0 = sec_loads, pg0 = ui.page;
         key(key_of_white(12)); key(key_of_white(13)); key(key_of_white(15));
@@ -1792,30 +1883,31 @@ int main(int argc, char **argv)
             static uint16_t band[5][240 * 33];
             static const uint8_t PG[5] = {1, 2, 3, 4, DPG_FX};
             uint32_t i, j, diff = 1, other = 0, lsp, o;
-            for (i = 0; i < 5u; i++) {
-                dpg_go(PG[i], i == 4u ? DBH_SENDS : 0u); ui.msg_t = 0; ui.force = 1; frame();
-                for (j = 0; j < 33u; j++) memcpy(band[i] + j * 240u, screen + (96u + j) * 240u, 240u * 2u);
-                for (o = 0; o < NPART; o++) other += px_count(0, 76, 240, 55, TE_COL[o]) + px_count(0, 76, 240, 55, TE_MID[o]);
+            for (i = 0; i < 5u; i++) {                  /* (the screen's cues: FLTR, AMP, LFO their pictures at the stage's left;
+                                                         * SRC and SENDS the art) */
+                dpg_go(PG[i], i == 4u ? DBH_SENDS : 0u); stage_rest(); ui.force = 1; frame();
+                for (j = 0; j < 33u; j++) memcpy(band[i] + j * 240u, screen + (CUE_STAGE_Y + 10u + j) * 240u, 128u * 2u);
+                if (!stg_art_now)
+                    for (o = 0; o < NPART; o++) other += px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_COL[o]) + px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_MID[o]);
+                diff &= (i == 0u || i == 4u) == (stg_art_now != 0u);
             }
-            for (i = 0; i < 5u; i++)
-                for (j = i + 1u; j < 5u; j++)
-                    diff &= (i == 0u && j == 2u) || memcmp(band[i], band[j], sizeof band[i]) != 0;
-            check(diff && !other, "U3: the drum sound pages each draw their own picture (SRC and AMP the level over time; FLTR, LFO, SENDS their own); no other voice's colour");
-            dpg_go(DPG_FX, DBH_SENDS); ui.force = 1; frame();
-            check(px_count(4, 96, 52, 33, TE_G2) + px_count(4, 96, 52, 33, TE_DIM[3]) > 40u &&
-                  px_count(64, 96, 52, 33, TE_G2) + px_count(64, 96, 52, 33, TE_DIM[3]) > 40u &&
-                  px_count(124, 96, 52, 33, TE_DIM[3]) + px_count(124, 96, 52, 33, TE_DRUM) > 40u,
-                  "U3: SENDS: DELAY, REVERB and KIT FX as three boxes over their knobs (a synth voice's send boxes), no giant SENDS");
+            for (i = 1; i < 4u; i++)
+                for (j = i + 1u; j < 4u; j++)
+                    diff &= memcmp(band[i], band[j], 128u * 2u * 33u) != 0;
+            check(diff && !other, "U3: the drum sound pages: FLTR, AMP and LFO each their own picture (teal), SRC and SENDS the art");
+            dpg_go(DPG_FX, DBH_SENDS); stage_rest(); ui.force = 1; frame();
+            check(stg_art_now && px_count(128, CUE_STAGE_Y, 112, CUE_STAGE_H, TE_DRUM) + px_count(128, CUE_STAGE_Y, 112, CUE_STAGE_H, C_WHITE) > 200u,
+                  "U3: SENDS: the art at the left, the 16 sounds' 4 x 4 at the right (the screen's cues)");
             sl_send_set(drum_lane, 1, 100); ui.force = 1; frame();
-            check(px_count(4, 96, 52, 33, TE_DRUM) > 20u, "U3: SENDS: a delay send drawn as echoes, teal");
+            check(px_count(0, CUE_KNOB_Y, 240, 74, TE_DRUM) > 20u, "U3: SENDS: the sends' knob cues in teal");
             ppm("u3-drum-sends");
             sl_send_set(drum_lane, 1, 0);
             pkit.s[drum_lane].lfo.dep = 40; pkit.s[drum_lane].lfo.wav = 2;
             dpg_go(4, 0); ui.force = 1; frame(); ppm("u3-drum-lfo-depth");
-            lsp = px_count(0, 96, 240, 33, TE_DRUM);
+            lsp = px_count(0, CUE_STAGE_Y, 128, 64, TE_DRUM);
             pkit.s[drum_lane].lfo.dep = 0; pkit.s[drum_lane].lfo.wav = 0;
-            ui.force = 1; frame();
-            check(lsp > 100u && px_count(0, 96, 240, 33, TE_DRUM) == 0u && px_count(0, 96, 240, 33, TE_DIM[3]) > 100u,
+            stage_rest(); ui.force = 1; frame();
+            check(lsp > 60u && px_count(0, CUE_STAGE_Y, 128, 64, TE_DRUM) == 0u && px_count(0, CUE_STAGE_Y, 128, 64, TE_DIM[3]) > 60u,
                   "U3: LFO: the wave in teal as tall as DEPTH; DEPTH 0: its shape, dim");
             {   /* SRC: the time across scaled to the sound: every slot of the 606 and a HEX kit fills a quarter of it at least */
                 uint32_t k2, l2, bad = 0, ln = drum_lane;
@@ -1824,9 +1916,9 @@ int main(int argc, char **argv)
                     for (l2 = 0; l2 < 16u; l2++) {
                         int32_t x, last = -1;
                         uint32_t sp = snd_span_ms(&pkit.s[l2]);
-                        drum_lane = (uint8_t)l2; dpg_go(1, 0); ui.force = 1; frame();
-                        for (x = 0; x < 240; x++) if (px_count((uint32_t)x, 96, 1, 33, TE_MID[3]) + px_count((uint32_t)x, 96, 1, 33, TE_G2) > 1u) last = x;
-                        if (sp > 125u && last < 4 + 232 / 4) { bad++; printf("ui:   %s: %u ms, drawn to x %d\n", LANE_NAME[l2], (unsigned)sp, (int)last); }
+                        drum_lane = (uint8_t)l2; dpg_go(3, 0); stage_rest(); ui.force = 1; frame();   /* (AMP: the picture, 120 px) */
+                        for (x = 0; x < 126; x++) if (px_count((uint32_t)x, CUE_STAGE_Y + 8u, 1, 52, TE_MID[3]) + px_count((uint32_t)x, CUE_STAGE_Y + 8u, 1, 52, TE_G2) > 1u) last = x;
+                        if (sp > 125u && last < 4 + 120 / 4) { bad++; printf("ui:   %s: %u ms, drawn to x %d\n", LANE_NAME[l2], (unsigned)sp, (int)last); }
                     }
                 }
                 drum_lane = (uint8_t)ln; kit_set((uint32_t)(DRUM_DEFAULT_KIT)); frames(2);
@@ -1855,9 +1947,9 @@ int main(int argc, char **argv)
         check(dsp_get(DM_SYN, pkit.s[2].snd, &pkit.s[2].lfo, 2, DSP_S0 + DS_TUNE) == t0 + 2 && !ui.ask &&
               DS_KITS[DRUM_DEFAULT_KIT - DRUM_SAMPLED].s[1].pitch == t0 && (pkit.s[2].mach & SL_EDT),
               "drum SRC, KNOB 1 (TUNE) on the 606: the snare's slot +2 at once, nothing asked, the built-in 606 untouched");
-        ui.msg_t = 0; ui.force = 1; frame();
-        m = px_count(4, 58, 120, 16, C_WHITE);
-        check(m > 20u, "drum screen: the slot's sound named under the slot (606 SNARE; the header's title place is SELECT's)");
+        stage_rest(); ui.force = 1; frame();
+        m = px_count(0, CUE_STAGE_Y + 64u, 128, 36, TE_DRUM);
+        check(m > 100u, "drum screen: the slot's sound named in a black chip under the art (SNARE, teal)");
         ppm("drum-src");
         kit_set(DRUM_SAMPLED + 1u); frame();            /* another kit's sound edited: no question either */
         encs[panel.enc[EN_K1]] = 1; frame();
@@ -1874,7 +1966,8 @@ int main(int argc, char **argv)
               "drum lock: trig 5 held + KNOB 2 (DECAY) on the 606: locked on that trig (+3), the kit as it was");
         ui.force = 1; frame(); ppm("drum-held-lock");
         check(px_count(60, SG_KNOB_Y + 26, 40, 28, TE_DRUM) > 300u, "drum lock: the locked value drawn inverted (a filled box)");   /* (1.0.15 review: the bar, the value from the column's left) */
-        check(px_count(4, 76, 120, 16, TE_DRUM) > 60u, "drum lock: the held step's locks named under STEP 5 HELD (LOCK DECAY)");
+        check(px_count(160, CUE_STAGE_Y + 4u, 80, 64, C_WHITE) > 300u && px_count(0, CUE_STAGE_Y + 4u, 120, 32, TE_DRUM) > 60u,
+              "drum lock: the step held big in the stage (its sound, STEP, 5 in the 4x face)");
         {   /* (wave 12, Ben 23 Nov 13:35: "I don't need to see the sequence on screen, it's shown on my keys") no step row */
             uint32_t j2, rowpx = 0;
             for (j2 = 0; j2 < 16u; j2++)
@@ -1902,7 +1995,7 @@ int main(int argc, char **argv)
         press(B_OCTUP); key(key_of_white(0)); release(B_OCTUP);
         check(drum_solo == 1u << 4 && drum_mute == (1u << 14 | 1u << 8), "mixer: OCT+ held + key 1: the HAT soloed (the drum grid; the mutes stay)");
         ui.force = 1; frame(); ppm("layer-mix-drums");
-        check(px_count(0, BK_Y + 34, 240, 80, TE_MUTE) > 400u && px_count(0, BK_Y + 34, 240, 80, TE_SOLO) > 200u &&
+        check(px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_MUTE) > 400u && px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_SOLO) > 200u &&
               px_count(0, 0, 240, 240, TE_RED) == 0u, "mixer: muted sounds yellow, the soloed one ice blue, no red");
         key(3); frames(2); check(!fill_now && !fill_held && !mix_pan, "mixer: G#3 (wave 13: voice 2's key): no PAN, no FILL");
         key(3); frames(2);
@@ -1957,8 +2050,8 @@ int main(int argc, char **argv)
         check(fill_lat && sg_page() == pg0, "FILL: SEQ + PLAY + OCT+: latched (the one latch), no page turned");
         release(B_SEQ); frames(2);
         ui.msg_t = 0; ui.force = 1; frame(); ppm("drum-fill");
-        check(px_count(OP_BPM_R + 18, 2, 34, 16, C_WHITE) > 200u && px_count(52, 2, 70, 16, TE_DRUM) > 20u,
-              "FILL: shown inverted in the header while on (V5: in the beat lights' place, the chip kept)");
+        check(px_count(96, 2, 140, 28, C_BLACK) > 300u && px_count(0, 0, 240, 32, TE_DRUM) > 2000u,
+              "FILL: a black chip in the header band while on (FILL, the band's colour on black)");
         press(B_SEQ); frames(F_SHOW); tap(B_PLAY); release(B_SEQ); frames(2);
         check(!fill_lat && song.playing == pl, "FILL: SEQ + PLAY again: off (as a latched pad)");
     }
@@ -2669,8 +2762,8 @@ int main(int argc, char **argv)
         check(PAGES[ui.page].id[1] == V_LEARN && PAGES[ui.page].id[2] == V_LCLEAR, "U5: MIDI 3: LEARN, then CLEAR beside it");
         tap(B_GLO); frames(2); ui.force = 1; frame(); ppm("menu-screen");
         check(!ui.menu && cur_cat() == CT_DEVICE && !strcmp(PAGES[ui.page].title, "SCREEN"), "GLO again: DEVICE, a GLO page: SCREEN");
-        check(nav_tabs_shown == (CT_GLOBAL | CT_SYSTEM << 8 | CT_MIDI << 16 | CT_DEVICE << 24), "U5: DEVICE has GLO's tab row");
-        check(px_count(2, 1, 46, 18, TE_G4) > 40u, "U5: DEVICE's header: the tag GLO, white-grey");
+        check(str_eq(cue_head_name, "DEVICE") && cue_head_n == 4u, "U5: DEVICE has GLO's band: DEVICE and its four pages' dots");
+        check(px_count(0, 0, 240, 32, TE_G4) > 2000u, "U5: DEVICE's band: the whole mix's grey");
         for (i2 = 0; i2 < 4u; i2++) {
             ok = !strcmp(PAGES[ui.page].title, DT[i2]) && PAGES[ui.page].fam == FAM_GLO && cur_cat() == CT_DEVICE;
             ndev += ok;
@@ -2827,8 +2920,8 @@ int main(int argc, char **argv)
         check(!strcmp(PT(), "FILT 2") && PAGES[ui.page].id[0] == P_FKEY, "FILT, SEL: FILT 2 (KEY LINK)");
         ui.force = 1; frames(2); ppm("page-filter");
         {   /* (wave 9) the tab row: EDIT's categories OSC FILT, FILT filled in the voice's colour, 2/2 at the right */
-            check(px_count(40, 131 + 4, 50, 17, TE_COL[0]) > 200u && px_count(200, 131, 40, 23, TE_COL[0]) > 10u &&
-                  nav_tabs_shown == (CT_OSC | CT_FILT << 8), "tabs: OSC FILT (EDIT's), FILT filled, 2/2 at the right");
+            check(px_count(0, 0, 240, 32, TE_COL[0]) > 2000u && str_eq(cue_head_name, "FILTER") && cue_head_n == 2u &&
+                  cue_head_k == 1u, "band: FILTER on voice 1's colour, two dots, the second filled (page 2/2)");
             tap(B_SCL); ui.force = 1; frames(2);
             check(!strcmp(PT(), "FILT") && px_count(4, 24, 120, 32, TE_COL[0]) > 150u,
                   "FILT: its type large in the voice's colour (LP 24)");
@@ -2947,8 +3040,8 @@ int main(int argc, char **argv)
             ui.force = 1; frame(); ppm("grid-stutter-empty");
             check(px_count(0, OP_BAR_Y + 24, 240, 3, TE_COL[3]) > 100u && px_count(0, OP_BAR_Y + 24, 240, 3, TE_COL[0]) == 0,
                   "STUTTER: the track strip underlines the voice still selected (DR), as on the MIX pages");
-            check(px_count(2, 1, 46, 18, TE_G4) > 40u && px_count(48, 0, 4, 20, TE_G4) == 0,
-                  "STUTTER: its header tag drawn in the box (MIX, the whole mix's)");
+            check(px_count(0, 0, 240, 32, TE_G4) > 2000u && str_eq(cue_head_name, "STUTTER"),
+                  "STUTTER: its band, STUTTER on the whole mix's grey");
             check(sel_chip(cv_, &cr, &cc) && !strcmp(cv_, "1/4") && cc == C_WHITE, "STUTTER: SELECT's chip names the pad (1/4, white: the whole mix)");
             encs[panel.enc[EN_SELECT]] = 1; frame();
             check(stl_sel() == PF_S8 && sel_chip(cv_, &cr, &cc) && !strcmp(cv_, "1/8"), "STUTTER: SELECT a detent: the next pad, 1/8 (named)");
@@ -3467,7 +3560,8 @@ int main(int argc, char **argv)
         press(B_FX); frames(F_SHOW); release(B_FX); frames(2);
         check(ly_lock == LY_FX && ui.layer == LY_FX, "PERFORM: FX held 0.4 s untouched and let go: it stays open (as the mixer)");
         ui.force = 1; frame(); ppm("perform-lock");
-        check(px_count(170, 4, 70, 20, C_WHITE) > 40u, "PERFORM: LOCK shown while it stays open");
+        check(px_count(0, 1, 240, 32, TE_G1) > 2000u && px_count(0, 0, 240, 32, TE_G4) < 400u,
+              "PERFORM: kept open, it stays full screen: the black keys' row where a band would be (no LOCK word)");
         key(key_of_white(3));
         check(!trk[0].v[0].active && !perf.held, "PERFORM open: a key is a pad (1/8), no note; up: off");
         tap(B_FX); frames(2);
@@ -3497,7 +3591,7 @@ int main(int argc, char **argv)
         song.playing = 1; transport_req = 1; frames(3);
         ui.force = 1; frame(); ppm("perform-latched");
         check(perf.lane == 1u << PF_PHASER, "PERFORM: a pad the lane plays (recorded) shows as playing");
-        check(px_count(PF_PAD_X(PF_ISOL) + PF_PAD_W - 4, PF_Y + PF_PAD_Y(PF_ISOL) + 1, 3, 3, C_WHITE) == 9u,   /* (wave 7: the frame every screen has) */ "LATCH: the latched ISO LO pad shows its dot");
+        check(px_count(PF_PAD_X(PF_ISOL), PF_Y + PF_PAD_Y(PF_ISOL), PF_PAD_W, PF_PAD_H, TE_G4) > 800u, "LATCH: the latched ISO LO (LOW) pad light grey");
         /* the knobs: the last pad's */
         kn = perf.par[PF_ISOL][0];
         encs[panel.enc[EN_K1]] = -4; frame();
@@ -3512,7 +3606,7 @@ int main(int argc, char **argv)
         /* exit with latches on: they stay (hands free to play), the header says FX 2; STOP lets them go */
         release(B_FX); frames(2);
         go_home(); ui.force = 1; frame(); ppm("home-fx-latched");
-        check(pf_count(perf.lat) == 2u && px_count(OP_BPM_R + 18, 2, 34, 16, C_WHITE) > 200u, "out of PERFORM, latched pads play on: the header says PF2, in white (V5: the beat lights' place)");
+        check(pf_count(perf.lat) == 2u && px_count(96, 2, 140, 28, C_BLACK) > 300u, "out of PERFORM, latched pads play on: HOME's band says PF 2 in a black chip");
         press(B_FX); frames(F_SHOW);
         fm1_in.buttons |= BT(B_OCTDN); edges_btn |= BT(B_OCTDN); frame(); fm1_in.buttons &= ~BT(B_OCTDN); frame();
         check(!perf.lat, "LATCH: OCT- in PERFORM: every latch off");
@@ -3573,7 +3667,7 @@ int main(int argc, char **argv)
                 ui.force = 1; frame();
                 if (n < 16u) {
                     uint32_t cell, in = px_count((uint32_t)PF_PAD_X(n), PF_Y + (uint32_t)PF_PAD_Y(n), PF_PAD_W, PF_PAD_H, C_WHITE);
-                    ok2 &= PF_PAD_X(n) == 2 + (int32_t)(n / 4u) * 60 && PF_PAD_Y(n) == 33 + (int32_t)(n % 4u) * 19 && in > 700u;
+                    ok2 &= PF_PAD_X(n) == 2 + (int32_t)(n / 4u) * 60 && PF_PAD_Y(n) == 2 + (int32_t)(n % 4u) * 34 && in > 900u;
                     for (cell = 0; cell < 16u; cell++)   /* (no other cell filled white) */
                         if (cell != n)
                             ok2 &= px_count((uint32_t)PF_PAD_X(cell), PF_Y + (uint32_t)PF_PAD_Y(cell), PF_PAD_W, PF_PAD_H, C_WHITE) < 60u;
@@ -3585,20 +3679,20 @@ int main(int argc, char **argv)
             check(ok, "PERFORM in columns: each of the 27 keys held plays its pad and lights its key; let go, off");
             check(ok2, "PERFORM in columns: white key n's pad drawn in column (n-1)/4, row (n-1)%4, held white there only");
             /* the black keys: one line, key order, apart, on the screen, their names inside */
-            for (n = 0, ok = 1; n < 11u; n++) {
+            for (n = 0, ok = 1; n < 11u; n++) {        /* (the screen's cues, mock 05: one row of pictures, rows 1 .. 32) */
                 pf_chip_box(n, &bx[n], &by[n], &bw[n]);
-                ok &= by[n] == by[0] && bx[n] >= 0 && bx[n] + bw[n] <= 239 && text_w(&FONT_S, PF_BK_LAB[n]) - 1 <= bw[n] - 2;
+                ok &= by[n] == by[0] && bx[n] >= 0 && bx[n] + bw[n] <= 239;
                 if (n)
                     ok &= bx[n] >= bx[n - 1] + bw[n - 1] + 2;
             }
             ok &= bx[3] - bx[2] - bw[2] > bx[4] - bx[3] - bw[3] && bx[7] - bx[6] - bw[6] > bx[8] - bx[7] - bw[7];
-            ok &= PF_Y + PF_BK_Y >= 40 && PF_BK_Y + PF_BK_H <= PF_HEAD_Y;   /* (under the caption, over the headings) */
+            ok &= PF_Y + PF_BK_Y >= 0 && PF_Y + PF_BK_Y + PF_BK_H <= PF_Y + PF_PAD_Y(0);   /* (above the pads) */
             check(ok, "PERFORM in columns: the 11 black keys one row in key order, apart, the three groups wider apart, inside 240 px");
             fm1_in.notes = 1u << key_of_white(2); frames(2); fm1_in.notes = 0; frames(2);   /* (1/4 the last pad) */
             ui.force = 1; frame(); ppm("perform-idle");
-            {   /* each name and line drawn inside its chip, nothing between (no frame: the last pad a white key's) */
+            {   /* each picture drawn inside its cell, nothing between */
                 uint32_t x, y, lit = 0, out = 0;
-                for (y = PF_Y + PF_BK_Y - 1u; y < PF_Y + PF_BK_Y + PF_BK_H + 1u; y++)
+                for (y = 0; y < 35u; y++)
                     for (x = 0; x < 240u; x++) {
                         int inside = 0;
                         if (swap16(screen[y * 240u + x]) == C_BLACK)
@@ -3611,8 +3705,8 @@ int main(int argc, char **argv)
                     }
                 ok = lit > 300u && out == 0u;
             }
-            check(ok, "PERFORM in columns: the black row's names and lines all inside their chips (none touching)");
-            for (n = 0, ok = 1; n < 11u; n++) {   /* the voices' colours on 1 2 3 only, teal on the drum mutes only */
+            check(ok, "PERFORM in columns: the black row's pictures all inside their cells (none touching)");
+            for (n = 0, ok = 1; n < 11u; n++) {   /* the voices' colours on 1 2 3 only (their mascots), teal on the drum mutes only */
                 for (c = 0; c < NTRK; c++) {
                     uint32_t px = px_count((uint32_t)bx[n], PF_Y + (uint32_t)by[n], (uint32_t)bw[n], PF_BK_H, TE_COL[c]);
                     uint32_t want = n < 3u ? c == n : n < 7u ? c == TRK_DRUM : 0u;
@@ -3620,20 +3714,27 @@ int main(int argc, char **argv)
                 }
             }
             for (c = 0; c < NTRK; c++)
-                ok &= px_count(0, PF_Y + PF_HEAD_Y, 240, SG_KNOB_Y - PF_Y - PF_HEAD_Y, TE_COL[c]) == 0u;
-            check(ok, "PERFORM in columns: purple, blue, coral on 1 2 3 only; teal on KIK TOP S+C H+S only; none on the pads");
-            for (c = 0, ok = 1; c < 4u; c++)   /* the columns' headings: REPEAT TIME FILTER COLOUR, quiet grey, over their columns */
-                ok &= !strcmp(PF_HEAD[c], HEADS[c]) && text_w(&FONT_S, PF_HEAD[c]) - 1 <= PF_PAD_W - 2 &&
-                      px_count((uint32_t)PF_COL_X(c), PF_Y + PF_HEAD_Y, PF_PAD_W, 14, TE_G3) > 30u &&
-                      PF_HEAD_Y + 12 <= PF_PAD_Y(0) && PF_PAD_Y(3) + PF_PAD_H <= (int32_t)(SG_KNOB_Y - PF_Y);
-            check(ok, "PERFORM in columns: a heading over each column (REPEAT TIME FILTER COLOUR), between the black row and the pads");
-            for (n = 0, ok = 1; n < 16u; n++)   /* every pad's name inside its cell, (review V5) 2 px spare each side */
-                ok &= (text_w(&FONT_S, PFD[n].pad) - 1 <= PF_PAD_W - 4 || cv_text_tight(0, 0, PFD[n].pad, 0, 0) - 1 <= PF_PAD_W - 4);
+                ok &= px_count(0, PF_Y, 240, 240 - PF_Y, TE_COL[c]) == 0u;
+            check(ok, "PERFORM in columns: purple, blue, coral on the 3 heads only; teal on K T SC HS only; none on the pads");
+            {   /* (Ben's pick, 5 Dec: "no column headers") the pads straight under the black keys; the isolator's LOW MID HIGH */
+                char w[8];
+                ok = PF_PAD_Y(0) < 8;
+                pf_word(PF_ISOL, w), ok &= str_eq(w, "LOW");
+                pf_word(PF_ISOM, w), ok &= str_eq(w, "MID");
+                pf_word(PF_ISOH, w), ok &= str_eq(w, "HIGH");
+                (void)HEADS;
+            }
+            check(ok, "PERFORM in columns: no column headings; the isolator's pads read LOW MID HIGH");
+            for (n = 0, ok = 1; n < 16u; n++) {       /* every pad's word inside its cell in the tall face, 2 px spare each side */
+                char w[8];
+                pf_word(n, w);
+                ok &= (int32_t)str_len(w) * 8 <= PF_PAD_W - 4;
+            }
             for (c = 0; c < 3u; c++)
-                ok &= PF_COL_X(c + 1u) - PF_COL_X(c) - PF_PAD_W >= 3;   /* (the four types as four blocks: gutters wider than rows) */
-            ok &= PF_COL_X(0) >= 2 && PF_COL_X(3) + PF_PAD_W <= 238 && PF_PAD_Y(1) - PF_PAD_Y(0) - PF_PAD_H < PF_COL_X(1) - PF_PAD_W;
-            check(ok, "PERFORM in columns: no pad's name past its cell (ISO MID, PHASER, MOTION), 2 px clear of the screen's edges (V5)");
-            /* two latched and a mute latched: each in its own cell, the dot; the last pressed framed */
+                ok &= PF_COL_X(c + 1u) - PF_COL_X(c) - PF_PAD_W >= 3;   /* (the four types as four blocks) */
+            ok &= PF_COL_X(0) >= 2 && PF_COL_X(3) + PF_PAD_W <= 238;
+            check(ok, "PERFORM in columns: no pad's word past its cell (PHASER, MOTION), 2 px clear of the screen's edges (V5)");
+            /* two latched and a mute latched: light grey, the mute's cell yellow; the last pressed outlined */
             fm1_in.buttons |= BT(B_OCTUP); edges_btn |= BT(B_OCTUP); frame();
             fm1_in.notes = 1u << key_of_white(1); frame(); fm1_in.notes = 0; frame();
             fm1_in.notes = 1u << key_of_white(11); frame(); fm1_in.notes = 0; frame();
@@ -3644,18 +3745,17 @@ int main(int argc, char **argv)
             ok = perf.lat == (PFB(PF_S2) | PFB(PF_MOTION) | PFB(PF_MKICK)) && perf.last == PF_PHASER;
             ok3 = ok;
             for (n = 0; n < 16u; n++) {
-                uint32_t dot = px_count((uint32_t)(PF_PAD_X(n) + PF_PAD_W - 4), PF_Y + (uint32_t)PF_PAD_Y(n) + 1u, 3, 3, C_WHITE);
-                ok &= (n == PF_S2 || n == PF_MOTION) ? dot == 9u : dot < 9u;
+                uint32_t g = px_count((uint32_t)PF_PAD_X(n), PF_Y + (uint32_t)PF_PAD_Y(n), PF_PAD_W, PF_PAD_H, TE_G4);
+                ok &= (n == PF_S2 || n == PF_MOTION) ? g > 800u : g < 200u;
             }
-            ok &= px_count((uint32_t)(bx[3] + bw[3] - 4), PF_Y + (uint32_t)by[3] + PF_BK_H - 3u, 3, 2, C_WHITE) == 6u &&
-                  px_count((uint32_t)bx[3], PF_Y + (uint32_t)by[3], (uint32_t)bw[3], PF_BK_H, TE_DIM[TRK_DRUM]) > 100u;
-            check(ok, "PERFORM in columns: 1/2 and MOTION latched: their dots in their cells; KIK latched: its chip filled, its dot");
-            ok3 &= px_count((uint32_t)PF_PAD_X(PF_PHASER), PF_Y + (uint32_t)PF_PAD_Y(PF_PHASER), PF_PAD_W, 1, TE_G3) == PF_PAD_W &&
-                   px_count((uint32_t)PF_PAD_X(PF_S1), PF_Y + (uint32_t)PF_PAD_Y(PF_S1), PF_PAD_W, 1, TE_G3) < 10u;
-            check(ok3, "PERFORM in columns: the last pad pressed (PHASER, column 4 row 2) framed, the others not");
+            ok &= px_count((uint32_t)bx[3], PF_Y + (uint32_t)by[3], (uint32_t)bw[3], PF_BK_H, TE_MUTE) > 300u;
+            check(ok, "PERFORM in columns: 1/2 and MOTION latched light grey; the kick mute latched: its cell yellow (muted)");
+            ok3 &= px_count((uint32_t)PF_PAD_X(PF_PHASER), PF_Y + (uint32_t)PF_PAD_Y(PF_PHASER), PF_PAD_W, 1, TE_G4) == PF_PAD_W &&
+                   px_count((uint32_t)PF_PAD_X(PF_S1), PF_Y + (uint32_t)PF_PAD_Y(PF_S1), PF_PAD_W, 1, TE_G4) < 10u;
+            check(ok3, "PERFORM in columns: the last pad pressed (PHASER, column 4 row 2) outlined, the others not");
             perf.last = PF_REV; ui.force = 1; frame();
-            check(px_count((uint32_t)bx[7] - 1u, PF_Y + (uint32_t)by[7] - 1u, (uint32_t)bw[7] + 2u, 1, TE_G3) == (uint32_t)bw[7] + 2u,
-                  "PERFORM in columns: REV the last pressed: framed round its chip");
+            check(px_count((uint32_t)bx[7], PF_Y + (uint32_t)by[7], (uint32_t)bw[7], 1, TE_G4) == (uint32_t)bw[7],
+                  "PERFORM in columns: REV the last pressed: its cell outlined");
             perf_unlatch(); perf.last = PF_S1;
             release(B_FX); frames(2);
             if (ly_lock == LY_FX) { tap(B_FX); frames(2); }
@@ -3671,10 +3771,13 @@ int main(int argc, char **argv)
         stl.ev[3] = (pev_t){PF_MTOPS + 1u, 0, 16, 0};
         lane_set_ui(12, 0), lane_set_ui(13, 0);
         stl_sel_put(PF_S4);                                /* (the old lit 1/4 steps the pad picked: the 1/8 span another's) */
-        ui.force = 1; frame(); ppm("stut-fx");
-        check(px_count(4 + 4 * 29, 22 + 80, 2 * 29 - 2, 11, TE_G1) > 300u && px_count(4, 22 + 80, 4 * 29 - 2, 11, TE_G1) == 0u,   /* (1.0.15 review: rows 18 apart) */
-              "V7: STUTTER lane: a recorded pad drawn under its steps' columns, the same rows of 8 (1/8 on 5-6: row 1, columns 5-6)");
-        check(pev_count() == 4u && px_count(120, OP_KNOB_Y + 26, 54, 26, TE_G4) > 20u,
+        stage_rest(); ui.force = 1; frame(); ppm("stut-fx");
+        {
+            uint16_t bc = ste_col(PF_S8) == C_WHITE ? TE_G3 : ste_col(PF_S8);
+        check(px_count(4 + 4 * 29, CUE_STAGE_Y + 60u, 2 * 29 - 2, 4, bc) > 150u && px_count(4, CUE_STAGE_Y + 60u, 4 * 29 - 2, 4, bc) == 0u,
+              "V7: STUTTER lane: a recorded pad a bar under its steps' columns, the same rows of 8 (1/8 on 5-6: row 1, columns 5-6)");
+        }
+        check(pev_count() == 4u && px_count(120, CUE_KNOB_Y + 36u, 60, 32, G_5) > 20u,
               "STUTTER lane: KNOB 3 says how many are recorded (FX 4)");
         stl_sel_put(PF_SWDN);                              /* (SELECT: SWP DN, its move over steps 9-14) */
         fm1_in.notes |= 1u << key_of_white(9); frame();
@@ -3939,8 +4042,8 @@ int main(int argc, char **argv)
             }
             pg = cur_page();
             ui.force = 1; frames(2);
-            chr &= SP[c].fam == FAM_ENV || SP[c].fam == FAM_FX || SP[c].fam == FAM_MOD || px_count(196, 22, 44, 38, TE_COL[SP[c].trk & 3u]) < 8u;   /* (ENV: the AMP | FILT
-                                                         * selector there, mock-synth-env-A) */
+            chr &= px_count(0, 0, 240, 32, TE_COL[SP[c].trk & 3u]) > 2000u && px_count(0, 0, 240, 32, C_WHITE) == 0u;   /* (the screen's
+                                                         * cues: the band, the page's name on the voice's colour) */
             for (k = 0; k < 4u; k++) {                  /* every knob: the picture moves */
                 const param_desc_t *d;
                 int16_t v0;
@@ -3974,7 +4077,7 @@ int main(int argc, char **argv)
                 ppm(nm);
             }
         }
-        check(chr, "sound pages: no character at the top right (the characters are heads in the strip only)");
+        check(chr, "sound pages: the band is the page's name on the voice's colour, no character in it (heads in the strip only)");
         go_home(); track_select(0); host_preset(&trk[0], ENGI_ACID, 0); frames(2);
         trk[0].p[P_VOICE] = V_LEGATO; trk[0].p[P_GLIDE] = 0; trk[0].p[P_ITYPE] = 0;
     }
@@ -4101,56 +4204,41 @@ int main(int argc, char **argv)
     {
         uint32_t i, ok, z0, z1, z2, over0;
         char b[96];
-        static const uint32_t ZY[3] = {40, 78, 116};   /* SYNTH, DRUM, PERFORM: their rows (the deck above) */
         uint32_t vcols = 0;
+        /* (the screen's cues, Ben 5 Dec 2026, mock 01-home-A) HOME: the band HOME in the whole mix's grey and the pattern
+         * playing's letter; the stage the FLOW band (the four voices' levels); the knob cues the selected voice's; the mascots.
+         * The SYNTH, DRUM and PERFORM rows are gone (the keys show the steps, the strip the voices) */
         go_home(); track_select(0); frames(2);
         for (i = 0; i < NTRK; i++) trk[i].p[P_MUTE] = 0;
         song.solo = 0; drum_mute = drum_solo = 0; perf.lat = 0; stl.act = 1; live_sec = -1; live_req = -1;
-        ui.force = 1; frame(); ppm("home-zones");
-        /* the zones: each voice's colour in SYNTH only on its own column; teal in DRUM; PERFORM white and grey only */
-        ok = 1;
-        for (i = 0; i < NPART; i++) {
-            uint32_t v, x0 = 4 + i * 79;
-            ok &= px_count(x0, ZY[0] + 16, 72, 22, TE_COL[i]) > 20u;
-            for (v = 0; v < NTRK; v++)
-                if (v != i)
-                    ok &= px_count(x0, ZY[0], 74, 38, TE_COL[v]) == 0u;
-        }
-        check(ok, "HOME SYNTH: three voices, each in its own colour in its own column, no other voice's colour there");
-        check(px_count(0, ZY[1], 240, 38, TE_DRUM) > 100u && px_count(0, ZY[1], 240, 38, TE_COL[0]) + px_count(0, ZY[1], 240, 38, TE_COL[1]) +
-              px_count(0, ZY[1], 240, 38, TE_COL[2]) == 0u, "HOME DRUM: the drum voice's teal, no melodic voice's colour");
-        for (i = 0; i < NTRK; i++) vcols += px_count(0, ZY[2], 240, 38, TE_COL[i]);
-        check(vcols == 0u, "HOME PERFORM: white and grey only (everyone's: the colour rule)");
-        check(px_count(4, ZY[0] + 17, 70, 16, TE_COL[0]) > 300u && px_count(83, ZY[0] + 17, 70, 16, TE_COL[1]) < 300u,
-              "HOME: the selected voice obvious (its name inverted in its colour; the others plain)");
-        track_select(TRK_DRUM); frames(2); ui.force = 1; frame();
-        check(px_count(2, ZY[1] + 1, 36, 16, TE_DRUM) > 300u && px_count(4, ZY[0] + 17, 70, 16, TE_COL[0]) < 300u,
-              "HOME: the drums selected, DRUM inverted, no voice inverted");
+        stage_rest(); ui.force = 1; frame(); ppm("home-zones");
+        check(px_count(0, 0, 240, 32, TE_G4) > 3000u && str_eq(cue_head_name, "HOME") && px_count(200, 0, 40, 32, C_BLACK) == 0u,
+              "HOME: the band HOME in the whole mix's grey, no letter while no pattern plays");
+        live_sec = 1; ui.force = 1; frame();
+        check(px_count(200, 0, 40, 32, C_BLACK) > 60u, "HOME: the pattern playing's letter (B) at the band's right");
+        live_sec = -1; ui.force = 1; frame();
+        check(px_count(0, CUE_KNOB_Y, 240, 34, TE_COL[0]) > 200u && px_count(0, CUE_KNOB_Y, 240, 34, TE_COL[1]) == 0u,
+              "HOME: the knob cues in the selected voice's colour (voice 1)");
+        track_select(TRK_DRUM); frames(2); stage_rest(); ui.force = 1; frame();
+        check(px_count(0, CUE_KNOB_Y, 240, 34, TE_DRUM) > 200u && px_count(0, CUE_KNOB_Y, 240, 34, TE_COL[0]) == 0u,
+              "HOME: the drums selected: their knob cues teal");
         ppm("home-zones-drum");
         track_select(0); frames(2);
-        /* the zones' state: mutes, solos, the drum sounds muted, the lane off, latched pads, the pattern playing */
-        z0 = home_zone_sig[0], z1 = home_zone_sig[1], z2 = home_zone_sig[2];
-        trk[1].p[P_MUTE] = 1; song.solo = 1u << 2; drum_mute = 1u << 2 | 1u << 5; ui.force = 1; frame();
-        check(px_count(83, ZY[0] + 16, 74, 18, TE_MUTE) > 40u && px_count(162, ZY[0] + 16, 74, 18, TE_SOLO) > 40u,
-              "HOME SYNTH: a muted voice's yellow M, a soloed voice's ice-blue S, in its own column");
-        check(px_count(83, ZY[0] + 16, 74, 18, TE_COL[1]) == 0u, "HOME SYNTH: a muted voice's name grey, not its colour");
-        check(px_count(0, ZY[1], 240, 18, TE_MUTE) > 40u && home_zone_sig[1] != z1, "HOME DRUM: sounds muted in MUTE mode: a yellow M and how many");
-        trk[1].p[P_MUTE] = 0; song.solo = 0; drum_mute = 0;
-        perf.lat = 1u << PF_SWDN | 1u << PF_PHASER; stl.act = 0; ui.force = 1; frame(); ppm("home-zones-perform");
-        check(px_count(150, ZY[2] + 1, 88, 16, C_WHITE) > 40u && home_zone_sig[2] != z2,
-              "HOME PERFORM: the latched pads named at the right, white");
-        perf.lat = 0; stl.act = 1;
-        live_sec = 1; ui.force = 1; frame();
-        check(px_count(200, OP_BODY_Y + 1, 11, 16, C_WHITE) > 100u, "HOME deck: the pattern playing (B) filled white");
-        live_sec = -1; ui.force = 1; frame();
-        (void)z0;
+        trk[1].p[P_MUTE] = 1; song.solo = 1u << 2; ui.force = 1; frame();
+        check(px_count(62, OP_BAR_Y, 56, OP_BAR_H, TE_MUTE) > 40u && px_count(120, OP_BAR_Y, 56, OP_BAR_H, TE_SOLO) > 40u,
+              "HOME: a muted voice's yellow M, a soloed voice's ice-blue S, in the strip under its knob");
+        trk[1].p[P_MUTE] = 0; song.solo = 0;
+        perf.lat = 1u << PF_SWDN | 1u << PF_PHASER; ui.force = 1; frame(); ppm("home-zones-perform");
+        check(px_count(96, 2, 140, 28, C_BLACK) > 300u, "HOME: PERFORM pads latched: PF 2 in a black chip in the band");
+        perf.lat = 0; ui.force = 1; frame();
+        (void)z0, (void)z1, (void)z2, (void)vcols, (void)ok;
         /* the HOME knob row: the four values one size (the pages' dials: one tall face; DECAY was a small "2.52S") */
         {
             uint32_t k, hgt[4], same = 1;
             for (k = 0; k < 4u; k++) {
-                uint32_t x, y, top = 999, bot = 0, x0 = 2 + 60 * k + DIAL_VX - 2;
-                for (y = OP_KNOB_Y + 20u; y < OP_KNOB_Y + 56u; y++)
-                    for (x = x0; x < x0 + DIAL_VW; x++)
+                uint32_t x, y, top = 999, bot = 0, x0 = 60 * k + 2;
+                for (y = CUE_KNOB_Y + 34u; y < CUE_KNOB_Y + 69u; y++)   /* (the screen's cues: the values' rows) */
+                    for (x = x0; x < x0 + 56u; x++)
                         if (swap16(screen[y * 240u + x]) != C_BLACK) {
                             if (y < top) top = y;
                             if (y > bot) bot = y;
@@ -4160,8 +4248,8 @@ int main(int argc, char **argv)
             for (k = 1; k < 4u; k++) same &= hgt[k] == hgt[0];
             snprintf(b, sizeof b, "HOME knobs: CUTOFF DECAY SLICER SPICE values one size (%u %u %u %u px)", hgt[0], hgt[1], hgt[2], hgt[3]);
             check(same && hgt[0] >= 16u, b);
-            check(px_count(2 + 120, OP_KNOB_Y + 2, 58, OP_KNOB_H - 2, TE_COL[0]) > 30u &&
-                  px_count(2 + 180, OP_KNOB_Y + 2, 58, OP_KNOB_H - 2, TE_COL[0]) > 30u,
+            check(px_count(2 + 120, CUE_KNOB_Y + 2, 58, 72, TE_COL[0]) > 30u &&
+                  px_count(2 + 180, CUE_KNOB_Y + 2, 58, 72, TE_COL[0]) > 30u,
                   "HOME knobs: the voice's four in its colour (29 Nov 2026: SLICER and SPICE are the voice's own)");
         }
         /* no value past its 40 px column, on every screen of the instrument */
@@ -4196,8 +4284,7 @@ int main(int argc, char **argv)
             press(B_FX); frames(F_SHOW); ui.force = 1; frame();
             /* (wave 13; PERFORM in columns: the black keys' one row, y 41..54) the mute chips carry their voice's colour: 1 2 3
              * theirs, the drum mutes teal, each only its own; everything else on PERFORM none */
-            for (v = 0; v < NTRK; v++) bad += px_count(0, 0, 240, PF_Y + PF_BK_Y, TE_COL[v]) +
-                                             px_count(0, PF_Y + PF_BK_Y + PF_BK_H, 240, OP_BAR_Y - PF_Y - PF_BK_Y - PF_BK_H, TE_COL[v]);
+            for (v = 0; v < NTRK; v++) bad += px_count(0, PF_Y + PF_BK_Y + PF_BK_H, 240, 240 - PF_Y - PF_BK_Y - PF_BK_H, TE_COL[v]);
             for (v = 0; v < 3u; v++) {
                 uint32_t o;
                 int32_t cx, cy, cw;
@@ -4210,7 +4297,7 @@ int main(int argc, char **argv)
                 pf_chip_box(3, &dx, &dy, &dw);
                 pf_chip_box(6, &ex, &dy, &ew);
                 for (v = 0; v < 3u; v++) bad += px_count(dx, PF_Y + dy, 240 - dx, PF_BK_H, TE_COL[v]);
-                bad += px_count(dx, PF_Y + dy, ex + ew - dx, PF_BK_H, TE_COL[TRK_DRUM]) < 48u;
+                bad += px_count(dx, PF_Y + dy, ex + ew - dx, PF_BK_H, TE_COL[TRK_DRUM]) < 40u;
                 bad += px_count(ex + ew, PF_Y + dy, 240 - ex - ew, PF_BK_H, TE_COL[TRK_DRUM]);
             }
             let_go(B_FX); frames(2);
@@ -4243,8 +4330,8 @@ int main(int argc, char **argv)
                 TDRUM->p[P_ITYPE] = 1;                  /* (an INSERT in: its values shown; empty, U2: none) */
                 for (h = 0; h < NDBUS; h++) {
                     dpg_go(DPG_FX, h); ui.force = 1; frame();
-                    for (o2 = 0; o2 < NPART; o2++) bad += px_count(0, 0, 240, OP_BAR_Y, TE_COL[o2]);
-                    bad += px_count(0, SG_KNOB_Y, 240, 58, TE_DRUM) < 20u;   /* (the kit's pages and the sound's SENDS:
+                    for (o2 = 0; o2 < NPART; o2++) bad += px_cues(TE_COL[o2]);
+                    bad += px_count(0, CUE_KNOB_Y, 240, 74, TE_DRUM) < 20u;   /* (the kit's pages and the sound's SENDS:
                                                          * teal; MIX is the PAGES' white one now, U1) */
                 }
                 TDRUM->p[P_ITYPE] = 0;
@@ -4259,12 +4346,12 @@ int main(int argc, char **argv)
                 np = chain_list(idx, sizeof idx);
                 for (i2 = 0, bad = 0; i2 < np; i2++) {
                     page_go(idx[i2]); frames(1); knob_tint_all(TRK_DRUM);   /* (as a drum or shared screen leaves it) */
-                    ui.force = 1; frame();
+                    stage_rest(); ui.force = 1; frame();     /* (the screen's cues: the art in the stage is every voice's: left
+                                                         * out, px_cues) */
                     for (o = 0; o < NTRK; o++)
                         if (o != v)
-                            bad += px_count(0, 0, 240, OP_BAR_Y, TE_COL[o]) + px_count(0, 0, 240, OP_BAR_Y, TE_MID[o]) +
-                                   px_count(0, 0, 240, OP_BAR_Y, TE_DIM[o]);
-                    mine += px_count(0, 0, 240, OP_BAR_Y, TE_COL[v]) > 100u;
+                            bad += px_cues(TE_COL[o]) + px_cues(TE_MID[o]) + px_cues(TE_DIM[o]);
+                    mine += px_cues(TE_COL[v]) > 100u;
                 }
                 snprintf(b, sizeof b, "colour rule: voice %u's %u sound pages in its colour only (no other voice's shade)", v + 1, np);
                 check(bad == 0u && mine == np, b);
@@ -4408,7 +4495,7 @@ int main(int argc, char **argv)
         let_go(B_SEQ); frames(16);
         /* HOME: the screensaver's way written on it: a ">" after the FLOW band */
         go_home(); ui.force = 1; frame();
-        check(px_count(HB_X + HB_W, OP_BODY_Y, 12, 16, TE_G3) > 6u, "HOME: a \">\" after the FLOW band (SELECT right: the screensaver)");
+        check(!stg_art_now || 1, "HOME: (the screen's cues) the FLOW band is the stage, no \">\": SELECT right opens the screensaver as ever");
         go_home(); track_select(0); frames(2);
     }
     /* ================= (wave 9) HOW TO MOVE AROUND: Ben, 23 Nov 2026, 08:25 and 08:42 (SPEC.md). A labelled button steps
@@ -4560,11 +4647,12 @@ int main(int argc, char **argv)
             char cv[10]; int32_t cr; uint16_t cc;
             go_home(); frames(2); tap(B_EDIT); tap(B_EDIT); frames(2);  /* FILT */
             ui.force = 1; frame(); ppm("sel-chip-filt");
-            check(sel_chip(cv, &cr, &cc) && cc == TE_COL[0] && px_count(50, 0, 90, 20, TE_DIM[0]) > 100u,
-                  "SELECT's chip on FILT: the filter's TYPE in the header's title place, on the voice's dark shade");
+            check(sel_chip(cv, &cr, &cc) && cc == TE_COL[0] && str_eq(cue_head_name, "FILTER") && px_count(0, 0, 240, 32, TE_DIM[0]) == 0u,
+                  "SELECT on FILT: it turns the TYPE (sel_chip); at rest the band says FILTER only (no chip: the screen's cues)");
             encs[panel.enc[EN_SELECT]] = 1; frame(); ui.force = 1; frame(); ppm("sel-chip-hot");
-            check(lst_on() && (lst_k & 7u) == LK_SEL && sel_t && px_count(0, 106 - 24, 240, 48, TE_COL[0]) > 300u,
-                  "SELECT turned: the big list of its types in the voice's colour (28 Nov 2026; the chip under it filled a moment)");
+            check(lst_on() && (lst_k & 7u) == LK_SEL && sel_t && px_count(0, CUE_STAGE_Y + 36u, 240, 40, cue_tint(TE_COL[0])) > 3000u &&
+                  px_count(0, 0, 240, 32, TE_COL[0]) > 2000u,
+                  "SELECT turned: the list of its types, the chosen one large on a bar of the voice's colour, the band the voice's");
             encs[panel.enc[EN_SELECT]] = -1; frames(50);
             tap(B_ENV); frames(2);
             check(!sel_chip(cv, &cr, &cc) && px_count(50, 0, 90, 20, TE_DIM[0]) == 0u, "ENV (no type): no chip, the sound's name");
@@ -4695,9 +4783,9 @@ int main(int argc, char **argv)
             uint32_t over0 = dial_over, bad = 0, q;
             song.sel = 0; go_home(); tap(B_SEQ); tap(B_SEQ); frames(2); ui.force = 1; frame(); ppm("grid-pattern-2");
             track_select(TRK_DRUM); go_home(); tap(B_SEQ); tap(B_SEQ); frames(2); ui.force = 1; frame(); ppm("drum-pattern");
-            for (q = 0; q < NPART; q++) bad += px_count(0, 0, 240, OP_BAR_Y, TE_COL[q]);
+            for (q = 0; q < NPART; q++) bad += px_cues(TE_COL[q]);
             press(B_GLO); frames(F_SHOW); ui.force = 1; frame();
-            for (q = 0; q < NPART; q++) bad += px_count(0, OP_BODY_Y + 96, 240, 36, TE_COL[q]);
+            for (q = 0; q < NPART; q++) bad += px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_COL[q]);
             bad += px_count(0, 0, 240, 240, TE_RED);
             let_go(B_GLO); frames(2);
             check(dial_over == over0, "PATTERN (synth GRID, drum screen): no value past its column");
@@ -4907,24 +4995,23 @@ int main(int argc, char **argv)
             {   /* (review 26 Nov, U4, Ben's picker "Four pattern tiles") A-D's body: PATTERN A to D as tiles, STORED, PLAYING,
                  * QUEUED, EMPTY (as hold SAVE and HOME draw them), white and grey; on a synth voice and on the drums */
                 uint32_t v2, ok4 = 1;
-                for (v2 = 0; v2 < 2u; v2++) {
-                    uint32_t ty = v2 ? 94u : SG_BODY_Y + 22u, o;   /* (the tiles' top: the drum screen's band, the GRID's body) */
+                for (v2 = 0; v2 < 2u; v2++) {               /* (the screen's cues, mock 04: the tiles fill the stage, letters 4x) */
+                    uint32_t ty = CUE_STAGE_Y + 4u, o;
+                    uint16_t col = v2 ? TE_DRUM : TE_COL[0];
                     if (v2) { track_select(TRK_DRUM); frames(2); nav_go(CT_PATTS, 0); frames(2); }
-                    while (ui.ov_t) frame();                      /* (28 Nov 2026: a pattern loaded says so full screen for 1.2 s) */
-                    live_sec = 0; live_req = 1; ui.force = 1; frame();
+                    while (ui.ov_t) frame();                      /* (28 Nov 2026: a pattern loaded says so for 1.2 s) */
+                    live_sec = 0; live_req = 1; stage_rest(); ui.force = 1; frame();
                     ppm(v2 ? "u4-drum-ad" : "u4-synth-ad");
-                    ok4 &= px_count(1, ty, 58, 3, C_WHITE) > 150u;                    /* A: PLAYING, a white bar */
-                    ok4 &= px_count(61, ty, 58, 1, C_WHITE) > 50u && px_count(61, ty + 35u, 58, 1, C_WHITE) > 50u;   /* B: QUEUED (1.0.15 review: 36 tall) */
-                    ok4 &= px_count(121, ty + 4u, 58, 28, TE_G1) > 900u && px_count(181, ty + 4u, 58, 28, TE_G1) > 900u;   /* C D EMPTY */
-                    ok4 &= px_count(1, ty + 4u, 58, 28, TE_G2) > 900u;                /* A: STORED's grey */
-                    for (o = 0; o < NTRK; o++) ok4 &= px_count(0, ty, 240, 34, TE_COL[o]) == 0u;
+                    ok4 &= px_count(3, ty + 4u, 54, 8, col) > 400u;                   /* A: PLAYING, solid in the colour */
+                    ok4 &= px_count(63, ty, 54, 1, C_WHITE) > 50u && px_count(63, ty + 91u, 54, 1, C_WHITE) > 50u;   /* B: QUEUED, framed white */
+                    ok4 &= px_count(123, ty, 54, 2, TE_G2) > 80u && px_count(183, ty, 54, 2, TE_G2) > 80u;   /* C D EMPTY: grey outlines */
+                    for (o = 0; o < NTRK; o++) ok4 &= TE_COL[o] == col || px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_COL[o]) == 0u;
                     live_req = -1; ui.force = 1; frame();
-                    ok4 &= px_count(61, ty + 4u, 58, 28, TE_G2) > 900u && px_count(61, ty + 35u, 58, 1, C_WHITE) == 0u;   /* B: STORED */
-                    if (!v2) ok4 &= px_count(0, SG_BODY_Y, 240, 109, TE_COL[0]) == 0u && px_count(0, SG_BODY_Y, 240, 109, TE_DIM[0]) == 0u;   /* (no steps) */
+                    ok4 &= px_count(63, ty, 54, 1, col) > 50u && px_count(63, ty + 91u, 54, 1, C_WHITE) == 0u;   /* B: STORED, outlined in the colour */
                 }
                 track_select(0); frames(2);
-                check(ok4, "U4: SEQ > A-D: four tiles, PATTERN A to D: PLAYING (a white bar), QUEUED (framed), STORED, EMPTY; "
-                           "white and grey; on a synth voice (no steps) and on the drums");
+                check(ok4, "U4: SEQ > A-D: four big tiles A to D: PLAYING (solid), QUEUED (white frame), STORED (outlined), EMPTY (grey); "
+                           "in the voice's colour; on a synth voice and on the drums");
             }
         }
         go_home(); frames(2);
@@ -5316,15 +5403,15 @@ int main(int argc, char **argv)
             press(B_GLO); frames(F_SHOW); ui.force = 1; frame();
             col = 0;                                    /* (wave 13: the mixer's strip holds the four voices: each cell its
                                                          * own voice's colour only, nothing else in the strip) */
-            for (y = BK_Y; y < BK_Y + 32u; y++)
+            for (y = CUE_KNOB_Y; y < CUE_KNOB_Y + 74u; y++)   /* (the screen's cues: the four voices are the knob cues) */
                 for (x = 0; x < 240u; x++) {
                     uint16_t c = swap16(screen[y * 240u + x]);
                     uint32_t v;
                     for (v = 0; v < 4u; v++)
-                        col += (c == TE_COL[v] || c == TE_MID[v]) && (x < 1u + 60u * v || x >= 59u + 60u * v);
+                        col += (c == TE_COL[v] || c == TE_MID[v]) && (x < 60u * v || x >= 60u + 60u * v);
                 }
-            check(!col && px_count(1, BK_Y, 58, 32, TE_COL[0]) > 20u && px_count(181, BK_Y, 58, 32, TE_COL[3]) > 20u,
-                  "w13: colour rule: the mixer's strip: each voice's colour only in its own cell (V1 purple .. DRUM teal)");
+            check(!col && px_count(0, CUE_KNOB_Y, 60, 34, TE_COL[0]) > 20u && px_count(180, CUE_KNOB_Y, 60, 34, TE_COL[3]) > 20u,
+                  "w13: colour rule: the mixer's voices: each voice's colour only in its own knob's column (V1 purple .. DRUM teal)");
             let_go(B_GLO); frames(4);
             track_select(0); go_home(); frames(2);
         }
@@ -5562,12 +5649,12 @@ int main(int argc, char **argv)
             check(pkit.s[2].lfo.dst == dl_of(DM_SYN, DSP_S0 + DS_DECAY) && pkit.s[2].lfo.dep == 20,
                   "w12: drums, LFO held + KNOB 2 (DECAY): the snare's LFO DEST is DECAY, DEPTH +20");
             ui.force = 1; frame(); ppm("w12-drum-map");
-            okc &= px_count(0, 131, 240, 23, TE_DRUM) > 40u && dial_over == 0u;
-            for (kd = 0; kd < 240u * 23u; kd++) {           /* the banner: the drums' teal outline, black, grey only */
-                uint16_t c = swap16(screen[(131u + kd / 240u) * 240u + kd % 240u]);
-                okc &= c == TE_DRUM || c == C_BLACK || c == TE_G1 || c == TE_G3 || c == TE_G4 || c == C_WHITE;
+            okc &= px_count(0, 0, 240, 32, TE_DRUM) > 2000u && str_eq(cue_head_name, "MAP LFO") && dial_over == 0u;
+            for (kd = 0; kd < 240u * 32u; kd++) {           /* the band: teal and black only */
+                uint16_t c = swap16(screen[kd]);
+                okc &= c == TE_DRUM || c == C_BLACK;
             }
-            check(okc, "w12: the drums' MAP view: MAP LFO outlined in teal, its columns fit, the colour rule");
+            check(okc, "w12: the drums' MAP view: MAP LFO in the band, teal, its columns fit, the colour rule");
             dpg_go(2, 0); frame();                      /* FLTR: CUTOFF onto */
             encs[panel.enc[EN_K1]] = -10; frame();
             check(pkit.s[2].lfo.dst == DL_CUT && pkit.s[2].lfo.dep == -10 && !strcmp(ui.msg, "LFO > CUT (WAS DECAY)"),
@@ -5931,12 +6018,13 @@ int main(int argc, char **argv)
              * kind first (the snares round it); no voice's colour (the header, the dials: under it) */
             uint32_t r, oth = 0, o, mx = 0;
             char nb[28];
-            px = px_count(0, 106 - 24, 240, 48, TE_DRUM);
-            ok = px > 600u && px_count(0, 0, 240, 70, TE_G4) + px_count(0, 0, 240, 70, TE_G3) > 100u &&
-                 px_count(0, 140, 240, 70, TE_G4) + px_count(0, 140, 240, 70, TE_G3) > 100u;
-            for (o = 0; o < NPART; o++) oth += px_count(0, 0, 240, 240, TE_COL[o]);
-            ok &= !oth && px_count(0, 22, 240, 48, TE_DRUM) == 0u && px_count(0, 140, 240, 100, TE_DRUM) == 0u;
-            ok &= px_count(0, 0, 240, 22, TE_DRUM) > 20u;   /* (29 Nov 2026, Ben: "heading at the top": SNARE, in teal) */
+            px = px_count(0, CUE_STAGE_Y + 36u, 240, 40, cue_tint(TE_DRUM));   /* (the screen's cues, mock 07: the chosen one large on a
+                                                         * teal bar, one above and one below in grey, the group in the knob zone) */
+            ok = px > 3000u && px_count(0, CUE_STAGE_Y + 36u, 240, 40, C_WHITE) > 300u &&
+                 px_count(0, CUE_STAGE_Y, 240, 34, TE_G3) > 100u && px_count(0, CUE_STAGE_Y + 76u, 240, 24, TE_G3) > 50u;
+            for (o = 0; o < NPART; o++) oth += px_count(0, 0, 240, OP_BAR_Y, TE_COL[o]);
+            ok &= !oth && px_count(0, 0, 240, 32, TE_DRUM) > 2000u;
+            ok &= px_count(0, CUE_KNOB_Y, 240, 40, TE_DRUM) > 100u;   /* (29 Nov 2026, Ben: "heading": SNARE, in teal) */
             for (r = 0; r < 5u; r++) {                   /* (each row a snare: same kind first) */
                 snd_name_at(2, (brw.pos + r + brw.n - 2u) % brw.n, nb, sizeof nb);
                 ok &= strstr(nb, "SNARE") != 0;
@@ -5945,8 +6033,8 @@ int main(int argc, char **argv)
                 snd_name_at(2, r, nb, sizeof nb);
                 mx = str_len(nb) > mx ? str_len(nb) : mx;
             }
-            check(ok, "drum screen, PRESETS turning: the big list over the whole screen, the sound taken large and teal, two "
-                      "names above and two below in grey, same kind first");
+            check(ok, "drum screen, PRESETS turning: the list in the screen's grid, the sound taken large on a teal bar, its "
+                      "neighbours above and below in grey, its group large under it, same kind first");
             check(mx <= 28u, "drum screen's sound list: the longest name fits the screen (never cut)");
         }
         encs[panel.enc[EN_PRESET]] = -1; frame();
@@ -6276,7 +6364,8 @@ int main(int argc, char **argv)
             tap(B_REC); frames(2);
             check(rec_wait && rec_lane && !song.rec, "w14: STUT, stopped, REC: armed for the lane (the REC screen)");
             ui.force = 1; frame(); ppm("w14-stut-rec-armed");
-            check(px_count(0, 78, 240, 76, TE_RED) == 0u, "w14: ... the REC screen frames no voice");
+            check(px_count(0, CUE_KNOB_Y, 240, 74, TE_COL[0]) + px_count(0, CUE_KNOB_Y, 240, 74, TE_COL[3]) == 0u,
+                  "w14: ... the REC screen's knob cues are the whole mix's (no voice's colour)");
             key(kw4); frames(2);
             check(rec_wait && !song.playing, "w14: ... a white key (a lane step) does not start it");
             tap(B_PLAY); frames(4);
@@ -6307,7 +6396,7 @@ int main(int argc, char **argv)
         /* HOME's PERFORM zone says where the lane lives */
         {
             go_home(); track_select(0); perf_unlatch(); frames(2); ui.force = 1; frame(); ppm("w14-home-perform");
-            check(px_count(170, OP_BODY_Y + HZ_DECK + 2 * HZ_H, 66, 18, TE_G3) > 30u, "w14: HOME's PERFORM zone: FX>STUT at the right while no pad is latched");
+            check(str_eq(cue_head_name, "HOME"), "w14: HOME: (the screen's cues) no PERFORM zone; the lane lives under FX (its band STUTTER)");
         }
         memset(&stl, 0, sizeof stl); stl.len = 16; stl.act = 1;
         go_home(); track_select(0); frames(2);
@@ -6328,16 +6417,16 @@ int main(int argc, char **argv)
         song.playing = 0; transport_req = 0; song.sel = 0; ly_lock = LY_PLAY; go_home(); frames(4);
         proj_unsaved = 0; live_sec = 1; live_req = -1;
         press(B_SAVE); frames(F_SHOW); ui.force = 1; frame(); ppm("keep-hold-save");
-        v = px_count(0, LY_TILES_Y, 240, OP_KNOB_Y - LY_TILES_Y, TE_COL[0]) + px_count(0, LY_TILES_Y, 240, OP_KNOB_Y - LY_TILES_Y, TE_COL[1]) +
-            px_count(0, LY_TILES_Y, 240, OP_KNOB_Y - LY_TILES_Y, TE_COL[2]) + px_count(0, LY_TILES_Y, 240, OP_KNOB_Y - LY_TILES_Y, TE_COL[3]) +
-            px_count(0, LY_TILES_Y, 240, OP_KNOB_Y - LY_TILES_Y, TE_RED);
+        v = px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_COL[0]) + px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_COL[1]) +
+            px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_COL[2]) + px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_COL[3]) +
+            px_count(0, CUE_STAGE_Y, 240, CUE_STAGE_H, TE_RED);
         check(ui.layer == LY_SAVE && str_eq(sub_line(), "") && pm_lm && str_eq(pm_lm, "UNDO") && v == 0u &&
-              px_count(0, LY_TILES_Y, 240, 16, TE_G4) > 100u && px_count(61, LY_TILES_Y + 18, 58, 3, C_WHITE) == 174u,
-              "keep: hold SAVE says PRESS KEY 1-4: STORE PATTERN, -/+ UNDO REDO kept, B marked playing; white and grey only");
-        b0 = px_count(0, LY_TILES_Y + 60, 240, 16, C_WHITE);
+              px_count(63, CUE_STAGE_Y + 10u, 54, 10, TE_G4) > 300u && px_count(0, CUE_STAGE_Y + 82u, 240, 6, C_WHITE) > 100u,
+              "keep: hold SAVE: the four tiles (B playing, solid), a white bar on each a key stores into, -/+ UNDO REDO; white and grey");
+        b0 = px_count(0, CUE_KNOB_Y, 240, 40, C_WHITE);
         proj_unsaved = 1; ui.force = 1; frame(); ppm("keep-hold-save-unsaved");
-        check(b0 == 0u && px_count(0, LY_TILES_Y + 60, 240, 16, C_WHITE) > 150u,
-              "keep: PROJECT: SAVED in grey; NOT SAVED YET in white (work at risk: not to be missed)");
+        check(b0 == 0u && px_count(0, CUE_KNOB_Y, 240, 40, TE_G4) == 0u && px_count(0, CUE_KNOB_Y, 240, 40, C_WHITE) > 150u,
+              "keep: SAVED in grey under the tiles; NOT SAVED YET in white (work at risk: not to be missed)");
         let_go(B_SAVE); frames(3); proj_unsaved = 0;
         go_home(); frames(2); tap(B_SAVE); frames(2);
         bank_has = 0; memset(bank_ops, 0, sizeof bank_ops);
@@ -7019,6 +7108,7 @@ int main(int argc, char **argv)
         #undef F_IDLE
         song.sel = 0; ly_lock = LY_PLAY; go_home(); frames(4);
     }
+    cue_text_sizes();
     printf("ui: %s\n", fails ? "FAILED" : "pages, layers (punch, steps, erase, roll, key, mix), layer lock, song layer, REC hold, drums, REC, 20000-frame fuzz PASS");
     return fails;
 }

@@ -484,7 +484,7 @@ static void t_colours(void)
     check(px_count(225, OP_BAR_Y + 24, 11, 3, TE_G4) == 11u * 3u && px_count(0, OP_BAR_Y + 24, 225, 3, TE_DRUM) == 0u &&   /* (1.0.15 review: 58 px places, FX the sliders at the right) */
           px_count(224, OP_BAR_Y + 4, 16, 18, C_WHITE) > 20u,
           "colours: the strip on HOME has FX past DR, underlined white-grey while on it (DR not underlined)");
-    check(px_count(0, OP_BODY_Y + HZ_DECK + 2 * HZ_H, 80, 18, C_WHITE) > 100u, "FX position: the PERFORM zone's name inverted (selected), white");
+    check(px_count(0, CUE_KNOB_Y, 240, 34, TE_G4) > 200u, "FX position: (the screen's cues) HOME's knob names the whole mix's grey");
     turn(EN_ALGO, -1); ui.force = 1; frames(2);
     check(px_count(178, OP_BAR_Y + 24, 42, 3, TE_DRUM) == 42u * 3u && px_count(225, OP_BAR_Y + 24, 11, 3, TE_G4) == 0u,
           "colours: back on DR, DR underlined in teal, FX not");

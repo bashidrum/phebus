@@ -351,7 +351,7 @@ static uint32_t nav_btn_of(uint32_t c)
 static uint32_t nav_tabs_shown;                         /* (the host tests: the categories last drawn, CT_* a byte) */
 static uint8_t nav_tabs_fit = 1;
 static uint8_t nav_tabs_bare;                           /* (the host tests: the legend drew its boxes without its word) */
-static const char *pm_shown_m, *pm_shown_p;             /* (the host tests: the -/+ legend last drawn on a page screen) */
+static const char *pm_shown_m, *pm_shown_p;             /* (the host tests: what -/+ do on the page screen last drawn) */
 static void pm_words(const char **m, const char **p);   /* (ui_input.c) */
 /* the tab row (y 131, 23 px): the group's categories, the one shown filled in col (the whole mix's: white, after a divider:
  * Ben, "Voice FX, then mix FX"), "2/4": the page in the category (SEL's), and (wave 10) at the right end the -/+ legend: what

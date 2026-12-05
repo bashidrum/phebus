@@ -366,31 +366,28 @@ typedef struct {
 /* (wave 10) the tiles under the black-key strip (as PERFORM's pads): 4 rows of 22 from y 67 */
 #define LY_STILES_Y (BK_Y + BK_H + 1)
 #define LY_STILE_H 22
-static void tiles_draw(const tile_t *tl, int strip, uint32_t *cache)
+static void tiles_draw(const tile_t *tl, int strip, uint32_t *cache)   /* (the screen's cues) the 16 keys in the stage: four rows of
+                                                         * 25, their words in the tall face */
 {
     uint32_t r, c, sig = 7u + (uint32_t)strip;
-    int32_t h = strip ? LY_STILE_H : LY_TILE_H, y0 = strip ? LY_STILES_Y : LY_TILES_Y;
+    (void)cache;
     for (r = 0; r < 16u; r++)
         sig = studio_hash(sig * 31u + tl[r].bg * 3u + tl[r].fg * 5u + tl[r].top * 7u, tl[r].lab);
-    if (!ui.force && sig == *cache)
+    if (!stage_open(STG_PIC, sig))
         return;
-    *cache = sig;
-    for (r = 0; r < 4u; r++) {                          /* (wave 7: rows between the sub line and the dials, so every layer
-                                                         * has the pages' dials and the strip) */
-        cv_begin(240, h, C_BLACK);
+    for (r = 0; r < 4u; r++)
         for (c = 0; c < 4u; c++) {
             const tile_t *t = &tl[r * 4u + c];
-            int32_t x = 2 + (int32_t)c * 60;
+            int32_t x = 2 + (int32_t)c * 60, y = (int32_t)r * 25;
             if (!t->lab[0] && t->bg == TE_G1)           /* a key that does nothing here: an outline (review 19) */
-                op_box(x, 1, 56, h - 2, TE_G1);
+                op_box(x, y, 56, 24, TE_G1);
             else
-                cv_rect(x, 1, 56, h - 2, t->bg);
+                cv_rect(x, y, 56, 24, t->bg);
             if (t->top)
-                cv_rect(x, 1, 56, 3, t->top);
-            te_text_c(x + 28, strip ? 2 : 6, t->lab, t->fg);
+                cv_rect(x, y, 56, 3, t->top);
+            cv_text_tall(x + 28 - (int32_t)str_len(t->lab) * 4, y - 5, t->lab, t->fg);
         }
-        cv_blit(0, y0 + (int32_t)r * h);
-    }
+    stage_close();
 }
 
 /* (wave 7) a layer's top: the header every screen has (the button's name as the tag, in the layer's colour; wave 10: PRESETS'
@@ -441,78 +438,83 @@ static void layer_pm(uint32_t l, const char **m, const char **p)
         break;
     }
 }
-/* the header with the pair's chip (PRESETS turns it) (its pair on the selected voice), or the layer's name where the button has none */
-static void layer_header(uint32_t l, uint16_t col, const char *name, uint32_t *cache)
-{
-    mpair_t m;
-    char ti[12];
-    te_upper(ti, name, sizeof ti);
-    if (master_pair(l, &m)) {
-        hdr_mchip = m.chip;
-        hdr_mcol = m.col;
-        hdr_mratio = (m.v - m.lo) * 1000 / (m.hi - m.lo);
-    }
-    op_header(LAYER_TAG[l % LY_COUNT], col, ti, cache);
-    hdr_mchip = 0;
-}
+/* (the screen's cues) a layer's band: the button held, in the layer's colour; -/+ where OCT does something; LOCK in a chip while
+ * it stays open; on SEQ its black keys A B C D BAR (lit: white). A message goes to the stage */
+static const char *const *cue_bk_lab;                   /* (the band's black keys, for one layer_title) */
+static uint32_t cue_bk_on;
 static void layer_title(const char *name, const char *sub, uint16_t col, uint32_t *cache)
 {
-    static uint32_t hc;
-    uint32_t locked = ly_lock != LY_PLAY;
-    uint32_t sig = studio_hash(studio_hash(col, name), sub) + (ui.msg_t ? studio_hash(3u, ui.msg) : 0u) + locked * 7919u +
-                   (master_t != 0) * 104729u;
-    layer_header(ui.layer, col, name, &hc);
+    uint32_t locked = ly_lock != LY_PLAY, sig, i;
+    char w[8];
+    (void)name, (void)sub;
     layer_pm(ui.layer, &pm_lm, &pm_lp);
-    sig = studio_hash(studio_hash(sig, pm_lm ? pm_lm : ""), pm_lp ? pm_lp : "");
-    if (!ui.force && sig == *cache)
-        return;
-    *cache = sig;
-    cv_begin(240, LY_TILES_Y - LY_SUB_Y, C_BLACK);
-    if (ui.msg_t && !(master_t && ui.layer != LY_SEQ && ui.layer != LY_SAVE)) {   /* (review V4: no bar while the big
-                                                         * MASTER readout says the same) */
-        cv_rect(0, 0, 240, 17, C_WHITE);
-        te_text_c(120, 0, ui.msg, C_BLACK);
-    } else {
-        int32_t x = 234;                                /* (review of 1.0.15: 4 px clear of the edge) */
-        if (locked) {                                   /* locked open: any button lets it go */
-            int32_t w = (int32_t)text_w(&FONT_S, "LOCK") + 6;
-            cv_rect(x - w, 0, w, 16, C_WHITE);
-            cv_text(x - w + 3, 0, &FONT_S, "LOCK", C_BLACK);
-            x -= w + 6;
+    te_upper(w, LAYER_TAG[ui.layer % LY_COUNT], sizeof w);
+    sig = (uint32_t)(cue_bk_lab != 0) * 7u + cue_bk_on * 31u;
+    cue_chip = locked ? "LOCK" : 0;
+    if (cue_bk_lab) {                                   /* (the black keys: drawn by the band's own right end below) */
+        uint32_t hc = studio_hash(sig + col + (pm_lm ? 1u : 0u) + (pm_lp ? 2u : 0u) + locked * 5u, w);
+        if (ui.force || hc != *cache) {
+            int32_t x = 236;
+            *cache = hc;
+            cv_begin(240, CUE_HEAD_H, cue_fill(col));
+            if (pm_lp)
+                x -= 16, cv_text(x, 0, &FONT_L, "+", C_BLACK), x -= 4;
+            for (i = 5u; i-- > 0u;) {
+                const char *l = cue_bk_lab[i];
+                int32_t cw = str_len(l) == 1u ? 20 : (int32_t)str_len(l) * 8 + 8;
+                uint32_t on = (cue_bk_on >> i) & 1u;
+                x -= cw;
+                cv_rect(x, 2, cw - 2, 28, on ? C_WHITE : C_BLACK);
+                if (str_len(l) == 1u)
+                    cv_text(x + 1, 0, &FONT_L, l, on ? C_BLACK : cue_fill(col));
+                else
+                    cv_text_tall(x + 3, -2, l, on ? C_BLACK : cue_fill(col));
+            }
+            if (pm_lm)
+                x -= 18, cv_text(x, 0, &FONT_L, "-", C_BLACK);
+            cv_text(8, 0, &FONT_L, w, C_BLACK);
+            if (locked)
+                cv_rect(8, 28, text_w(&FONT_L, w), 3, C_BLACK);
+            cv_blit(0, 0);
         }
-        x = pm_draw(x, 0, pm_lm, pm_lp) - 8;
-        if (4 + (int32_t)text_w(&FONT_S, sub) <= x)
-            cv_text(4, 0, &FONT_S, sub, TE_G3);
+    } else {
+        cue_band(w, col, 0, 0, (pm_lm ? 1u : 0u) | (pm_lp ? 2u : 0u), 0, cache);
     }
-    cv_blit(0, LY_SUB_Y);
+    cue_chip = 0;
+    {
+        static uint32_t strip;
+        cue_strip(col, &strip);
+    }
 }
 /* (wave 10) a hold whose button has only its PRESETS pair (EDIT, ENV, LFO; ARP's semitones): the body says it large, its value
  * and a gauge, in what it acts on's colour */
-static void pair_body_draw(uint32_t l, uint32_t *cache)
+static void pair_body_draw(uint32_t l, uint32_t *cache)   /* (the screen's cues) as a knob's detail: the pair's name, its value in
+                                                         * the 4x face, a bar */
 {
     mpair_t m;
     char vs[12];
     int has = master_pair(l, &m);
     uint32_t sig = has ? studio_hash((uint32_t)m.v * 7u + m.col, m.chip) : 1u;
-    if (!ui.force && sig == *cache)
+    (void)cache;
+    if (!stage_open(STG_PIC, sig))
         return;
-    *cache = sig;
-    cv_begin(240, 114, C_BLACK);
     if (has) {
-        int32_t r = (m.v - m.lo) * 200 / (m.hi - m.lo), w;
+        int32_t e = (m.v - m.lo) * 224 / (m.hi - m.lo), vw;
         master_val_str(l, &m, vs);
-        te_text_c(120, 8, "TURN PRESETS", TE_G3);
-        w = (int32_t)text_w(&FONT_L, m.chip);
-        cv_text(120 - w / 2, 30, &FONT_L, m.chip, m.col);
-        w = (int32_t)text_w(&FONT_L, vs);
-        cv_text(120 - w / 2, 64, &FONT_L, vs, m.col);
-        op_box(20, 102, 200, 6, te_dim_of(m.col));
-        cv_rect(20, 102, r, 6, m.col);
+        cv_text(8, 4, &FONT_L, m.chip, m.col);
+        vw = text_w(&FONT_XL, vs);
+        if (vw <= 224)
+            cv_text(234 - vw, 22, &FONT_XL, vs, C_WHITE);
+        else
+            cv_text(234 - text_w(&FONT_L, vs), 46, &FONT_L, vs, C_WHITE);
+        cv_rect(8, 88, 224, 8, G_2);
+        cv_rect(8, 88, e, 8, m.col);
+        cv_rect(8 + e - 1, 84, 3, 16, C_WHITE);
     } else {
-        te_text_c(120, 40, "NOTHING ON PRESETS", TE_G3);
-        te_text_c(120, 60, "FOR THE DRUMS HERE", TE_G3);
+        cv_text(120 - text_w(&FONT_L, "NOTHING") / 2, 14, &FONT_L, "NOTHING", G_3);
+        cv_text(120 - text_w(&FONT_L, "ON DRUMS") / 2, 50, &FONT_L, "ON DRUMS", G_3);
     }
-    cv_blit(0, LY_TILES_Y);
+    stage_close();
 }
 
 /* (Ben, 23 Nov 2026, 22:31: "I tried to save a little sketch I'd made and was met with a screen that mentioned saving keys and
@@ -524,36 +526,21 @@ static void pair_body_draw(uint32_t l, uint32_t *cache)
  *   IT SAVES ITSELF WHEN YOU STOP         what "saving" is here
  *   COPY TO SPARE: SAVE > PROJECT         where the spare is
  * The keys' rows 2 to 4 do nothing here and are not drawn */
-static void save_body_draw(uint32_t *cache)
+static void save_body_draw(uint32_t *cache)             /* (the screen's cues, mock 04 "SAVE held") the four tiles, a white bar on
+                                                         * each a key would store into (the one a question is about: red) */
 {
-    uint32_t i, ready = arrangement_ready();
+    uint32_t ready = arrangement_ready();
     int32_t pl = patt_shown();
-    const char *st = proj_live_state();
-    uint32_t sig = studio_hash(ready * 131u + (uint32_t)(pl + 1) * 7u + (ui.ask == ASK_STORE ? ui.ask_arg + 1u : 0u) * 977u +
-                               proj_unsaved * 40503u, st);
-    char ps[32];
-    if (!ui.force && sig == *cache)
+    uint32_t sig = ready * 131u + (uint32_t)(pl + 1) * 7u + (ui.ask == ASK_STORE ? ui.ask_arg + 1u : 0u) * 977u;
+    (void)cache;
+    if (!stage_open(STG_PIC, sig))
         return;
-    *cache = sig;
-    cv_begin(240, OP_KNOB_Y - LY_TILES_Y, C_BLACK);
-    cv_text(4, 0, &FONT_S, "PRESS KEY 1-4: STORE PATTERN", TE_G4);
-    for (i = 0; i < 4u; i++) {
-        int32_t x = 1 + (int32_t)i * 60, asked = ui.ask == ASK_STORE && ui.ask_arg == i, used = (ready >> i) & 1u,
-                play = pl == (int32_t)i;
-        char b[2] = {(char)('A' + i), 0};
-        uint16_t bg = asked ? TE_RED : used ? TE_G2 : TE_G1, fg = asked ? C_BLACK : used ? C_WHITE : TE_G4;
-        cv_rect(x, 18, 58, 36, bg);                    /* (review of 1.0.15: its two lines 18 px apart) */
-        if (play && !asked)
-            cv_rect(x, 18, 58, 3, C_WHITE);
-        te_text_c(x + 29, 19, b, fg);
-        te_text_c(x + 29, 37, play ? "PLAYING" : used ? "STORED" : "EMPTY", fg);
+    cue_tiles4(ready, pl, -1, -1, 15u, G_4);
+    if (ui.ask == ASK_STORE) {
+        int32_t x = (int32_t)(ui.ask_arg & 3u) * 60 + 3;
+        op_box(x, 4, 54, 92, TE_RED), op_box(x + 1, 5, 52, 90, TE_RED), op_box(x + 2, 6, 50, 88, TE_RED);
     }
-    str_cpy(ps, "PROJECT: ", sizeof ps);
-    str_cpy(ps + 9, st, sizeof ps - 9u);
-    cv_text(4, 60, &FONT_S, ps, proj_unsaved ? C_WHITE : TE_G4);
-    cv_text(4, 78, &FONT_S, "IT SAVES ITSELF WHEN YOU STOP", TE_G3);
-    cv_text(4, 96, &FONT_S, "COPY TO SPARE: SAVE > PROJECT", TE_G3);
-    cv_blit(0, LY_TILES_Y);
+    stage_close();
 }
 #include "ui_perf.c"                                    /* (wave 6) PERFORM, the FX layer */
 static uint8_t layer_shown;                              /* the screen holds a layer (1) or a hold screen (2) */
@@ -696,11 +683,16 @@ static void layer_screen_draw(void)
         break;
     }
     layer_sub_shown = sub;
-    layer_title(layer_name(layer), sub, col, &head);
     if (layer == LY_SEQ) {
         int32_t p = patt_shown();
-        uint32_t on = (p >= 0 ? 1u << p : 0u) | (uint32_t)(fill_arm || fill_bar_on) << 4;
-        bk_strip(SEQ_BK, on, &strip);
+        cue_bk_lab = SEQ_BK;
+        cue_bk_on = (p >= 0 ? 1u << p : 0u) | (uint32_t)(fill_arm || fill_bar_on) << 4;
+        bk_drawn = 0x1Fu, bk_drawn_f = ui.frame;
+    }
+    layer_title(layer_name(layer), sub, col, &head);
+    cue_bk_lab = 0;
+    (void)strip;
+    if (layer == LY_SEQ) {
         bk_shown = 0x1Fu;
         tiles_draw(tl, 1, &tiles);
     } else if (layer == LY_SAVE) {
@@ -717,7 +709,17 @@ static void layer_screen_draw(void)
             te_upper(lu[i], lab[i], sizeof lu[i]);
             lab[i] = lu[i];
         }
-        op_dials(lab, val, ratio, 0, 0, layer == LY_SAVE ? TE_G4 : TE_COL[sel & 3u], layer * 7919u + sel, &foot);
+        if (layer == LY_SAVE) {                         /* (no knobs here: the project's state in plain words, large) */
+            uint32_t ps = studio_hash(proj_unsaved * 7u + song.playing, proj_live_state());
+            if (ui.force || ps != foot) {
+                foot = ps;
+                cv_begin(240, CUE_KNOB_H, C_BLACK);
+                cue_text_c(4, proj_live_state(), proj_unsaved ? C_WHITE : G_4, 1);
+                cv_blit(0, CUE_KNOB_Y);
+            }
+        } else {
+            op_dials(lab, val, ratio, 0, 0, TE_COL[sel & 3u], layer * 7919u + sel, &foot);
+        }
         ui.msg_t = m;
     }
     op_trackbar(&bar);
@@ -745,47 +747,53 @@ static void ask_sub(char *b)                            /* what the question act
     } else if (ui.ask == ASK_UKIT)
         ukit_name((a >> 2) & 7u, b, 12);
 }
-static void hold_screen_draw(void)
+static void hold_screen_draw(void)                      /* (the screen's cues) the band: SAVE, the button held; the stage: what you
+                                                         * are doing (white), then what happens to your work, in the tall face;
+                                                         * the knob zone: the ring, KEEP HOLDING, LET GO: CANCEL */
 {
-    static uint32_t cache;
-    uint32_t span = HOLD_CLEAR_MS, el = fm1_ms - ui.hold_t0, i;
+    static uint32_t cache, head, rc_sig, bar;
+    uint32_t span = HOLD_CLEAR_MS, el = fm1_ms - ui.hold_t0, i, n = 0;
     uint16_t rc = ask_keeps ? C_WHITE : TE_RED;
-    int32_t ratio = el >= span ? 999 : (int32_t)(el * 1000u / span);   /* (28 Nov 2026: the ring closes only as it is done:
-                                                         * holds_input acts at HOLD_CLEAR_MS and this screen goes; fm1_ms can
-                                                         * pass it between the two in one frame) */
+    int32_t ratio = el >= span ? 999 : (int32_t)(el * 1000u / span);
     char sub[12], ln[32];
     uint32_t sig;
     ask_sub(sub);
-    sig = studio_hash(ui.hold_kind * 7u + (uint32_t)ratio / 20u + rc + ask_q * 977u, sub);
+    sig = studio_hash(ui.hold_kind * 7u + rc + ask_q * 977u, sub);
     if (layer_shown != 2u) {                            /* (over a layer still held too: none of it left at the edges) */
         lcd_fill(0, 0, 240, 240, C_BLACK);
         layer_shown = 2;
-        cache = ~sig;
+        cache = ~sig, rc_sig = ~0u;
+        ui.force = 1;
     }
-    if (sig == cache && !ui.force)
-        return;
-    cache = sig;
-    cv_begin(240, 96, C_BLACK);                         /* the title, then what happens to your work */
-    for (i = 1; i < 5u; i++) {
-        uint32_t ph = QW[ask_q % Q_N][i];
-        if (!ph)
-            continue;
-        q_fill(ln, sizeof ln, ph, sub);
-        te_text_c(120, i == 1u ? 4 : 34 + 18 * ((int32_t)i - 2), ln, i == 1u || ph == QPH_AUDIO ? C_WHITE :
-                  ask_keeps || ph == QPH_SPARE ? TE_G4 : TE_RED);
-    }
-    cv_blit(0, 4);
-    cv_begin(240, 124, C_BLACK);
-    {   /* the ring: 36 px, 7 thick, filling clockwise from the top */
-        int32_t a, rr, end = ratio * 1024 / 1000;
-        for (a = 0; a < 1024; a += 2) {
-            int32_t co = SINE[((uint32_t)a + 768u) & 1023u], si = SINE[(uint32_t)a & 1023u];   /* from 12 o'clock */
-            uint16_t c = a < end ? rc : TE_G2;   /* (the last dot only once done: never drawn) */
-            for (rr = 30; rr <= 36; rr++)
-                cv_pset(120 + ((si * rr) >> 15), 40 + ((co * rr) >> 15), c);
+    cue_band("SAVE", ask_keeps ? G_4 : TE_RED, 0, 0, 0, 0, &head);
+    if (sig != cache || ui.force) {
+        cache = sig;
+        cv_begin(240, CUE_STAGE_H, C_BLACK);
+        for (i = 1; i < 5u; i++)
+            n += QW[ask_q % Q_N][i] != 0;
+        for (i = 1; i < 5u; i++) {
+            uint32_t ph = QW[ask_q % Q_N][i];
+            if (!ph)
+                continue;
+            q_fill(ln, sizeof ln, ph, sub);
+            cv_text_tall(120 - (int32_t)str_len(ln) * 4, n > 3u ? -4 + 25 * ((int32_t)i - 1) : 2 + 33 * ((int32_t)i - 1), ln,
+                         i == 1u || ph == QPH_AUDIO ? C_WHITE : ask_keeps || ph == QPH_SPARE ? TE_G4 : TE_RED);
         }
+        cv_blit(0, CUE_STAGE_Y);
     }
-    te_text_c(120, 86, "keep holding save", TE_G4);
-    te_text_c(120, 106, "let go to cancel", TE_G3);
-    cv_blit(0, 100);
+    if ((uint32_t)ratio / 20u + rc * 3u != rc_sig || ui.force) {   /* the ring: 30 px, 7 thick, filling clockwise from the top */
+        int32_t a, rr, end = ratio * 1024 / 1000;
+        rc_sig = (uint32_t)ratio / 20u + rc * 3u;
+        cv_begin(240, CUE_KNOB_H, C_BLACK);
+        for (a = 0; a < 1024; a += 2) {
+            int32_t co = SINE[((uint32_t)a + 768u) & 1023u], si = SINE[(uint32_t)a & 1023u];
+            uint16_t c = a < end ? rc : TE_G2;
+            for (rr = 24; rr <= 31; rr++)
+                cv_pset(38 + ((si * rr) >> 15), 36 + ((co * rr) >> 15), c);
+        }
+        cv_text_tall(80, 2, "KEEP HOLDING", G_4);
+        cv_text_tall(80, 36, "LET GO: CANCEL", G_3);
+        cv_blit(0, CUE_KNOB_Y);
+    }
+    op_trackbar(&bar);
 }

@@ -473,49 +473,42 @@ static void syn_sends(const track_t *t, uint16_t c, uint16_t cd)
 }
 /* (wave 5) the grid (mock-synth-mod-A): the sources down, the destinations across (seven at a time, the cursor's half), a dot
  * a cell, as large as its amount, a ring when negative, the cursor framed white */
-static void syn_matrix(const track_t *t, uint16_t c)
+static void syn_matrix(const track_t *t, uint16_t c)   /* (the screen's cues) the grid as dots: five sources of seven down,
+                                                         * six targets across (the view slides with the cursor, arrows where
+                                                         * there are more), an amount's size its dot, a negative one hollow;
+                                                         * the cursor's cell framed. Its names: the knobs' (SRC, DEST) */
 {
     uint8_t cols[MD_N];
     uint32_t ti = (uint32_t)(t - trk) % NPART, r, j, n = mx_vis(ti, cols), cp = mx_vis_pos(ti, (uint32_t)mx_col);
-    uint32_t j0 = (uint32_t)clamp((int32_t)cp - 5, 0, (int32_t)n - 6);
-    uint16_t cm = TE_TXT[song.sel & 3u];                /* (review V8) the voice's colour, dim: the heads not at the cursor */
-    char nm[8];
-    for (j = j0; j < j0 + 6u && j < n; j++) {           /* (wave 11: an assignable column is named by its parameter, white-grey
-                                                         * as every head; "+" the empty one that makes another) */
-        mx_col_name(ti, cols[j], nm);
-        cv_text_tight(38 + (int32_t)(j - j0) * 32 + (32 - cv_text_tight(0, 0, nm, 0, 0)) / 2, 0, nm,
-                      j == cp ? c : cm, 1);   /* (review V8: the voice's colour, the cursor's bright, the rest dim) */
+    uint32_t j0 = (uint32_t)clamp((int32_t)cp - 5, 0, (int32_t)n - 6), r0 = (uint32_t)clamp(mx_row - 2, 0, MS_N - 5), i;
+    uint16_t cm = TE_MID[song.sel & 3u];
+    for (i = 0; i < 6u; i++) {                          /* more either way: a small arrow */
+        if (j0)
+            cv_rect(6 - (int32_t)i / 2, 50 - (int32_t)i, 1, 2 * (int32_t)i + 1, cm);
+        if (j0 + 6u < n)
+            cv_rect(234 + (int32_t)i / 2, 50 - (int32_t)i, 1, 2 * (int32_t)i + 1, cm);
+        if (r0)
+            cv_rect(120 - (int32_t)i, (int32_t)i / 2, 2 * (int32_t)i + 1, 1, cm);
+        if (r0 + 5u < MS_N)
+            cv_rect(120 - (int32_t)i, 99 - (int32_t)i / 2, 2 * (int32_t)i + 1, 1, cm);
     }
-    if (j0)                                             /* (more columns either side: the cursor slides the view) */
-        cv_text(31, 0, &FONT_S, "<", cm);
-    if (j0 + 6u < n)
-        cv_text(232, 0, &FONT_S, ">", cm);
-    {   /* (review of 1.0.15, Ben 4 Dec 2026: rows 18 px apart) five of the seven sources at a time, the cursor's: the view slides,
-         * a small arrow at the left where there are more */
-        uint32_t r0 = (uint32_t)clamp(mx_row - 2, 0, MS_N - 5), i;
-        for (i = 0; i < 4u && r0; i++)
-            cv_rect(14 - (int32_t)i, 3 + (int32_t)i, 1 + 2 * (int32_t)i, 1, cm);
-        for (i = 0; i < 4u && r0 + 5u < MS_N; i++)
-            cv_rect(11 + (int32_t)i, 103 + (int32_t)i, 7 - 2 * (int32_t)i, 1, cm);
     for (r = r0; r < r0 + 5u; r++) {
-        int32_t y = 18 + (int32_t)(r - r0) * 18;
-        cv_text_tight(2, y - 2, N_MSRC[r], r == (uint32_t)mx_row ? c : cm, 1);
+        int32_t cy = 10 + (int32_t)(r - r0) * 20;
         for (j = j0; j < j0 + 6u && j < n; j++) {
             uint32_t d = cols[j];
-            int32_t x = 38 + (int32_t)(j - j0) * 32 + 16, a = mx_get(ti, r, d), cy = y + 5, rad;
+            int32_t cx = 20 + (int32_t)(j - j0) * 40, a = mx_get(ti, r, d), rad;
             if ((r == MS_LFO1 && d == MD_LVL) || (r == MS_KEY && d == MD_CUT))
                 a = a / 2;                              /* (the one-way fixed cells: 0..127) */
-            rad = a ? 1 + (a < 0 ? -a : a) * 4 / 64 : 0;
+            rad = a ? 2 + (a < 0 ? -a : a) * 6 / 64 : 0;
             if (!a)
-                cv_rect(x, cy, 1, 1, TE_G2);
+                cv_rect(cx - 1, cy - 1, 2, 2, TE_G2);
             else if (a > 0)
-                cv_rect(x - rad, cy - rad, 2 * rad + 1, 2 * rad + 1, c);
+                cv_rect(cx - rad, cy - rad, 2 * rad + 1, 2 * rad + 1, c);
             else
-                op_box(x - rad, cy - rad, 2 * rad + 1, 2 * rad + 1, c);
+                op_box(cx - rad, cy - rad, 2 * rad + 1, 2 * rad + 1, c), op_box(cx - rad + 1, cy - rad + 1, 2 * rad - 1, 2 * rad - 1, c);
             if (r == (uint32_t)mx_row && j == cp)
-                op_box(x - 13, y - 2, 27, 15, c);
+                op_box(cx - 18, cy - 9, 37, 19, C_WHITE), op_box(cx - 17, cy - 8, 35, 17, C_WHITE);
         }
-    }
     }
 }
 
@@ -533,11 +526,10 @@ static int32_t dpic_val(uint32_t l, uint32_t id, int32_t lo, int32_t hi)   /* so
         return lo;
     return lo + (snd_val(l, id) - d->min) * (hi - lo) / (d->max > d->min ? d->max - d->min : 1);
 }
-static void dpic_filter(uint32_t l)
+static void dpic_filter_in(uint32_t l)                  /* (the screen's cues: in the rows and columns the caller set) */
 {
     uint32_t ty;
     int32_t cut, res, env = 0, drv;
-    sp_t = DP_T, sp_b = DP_B;
     if (sl_mach(l)) {                                   /* CLASSIC: OFF LP BP HP, LP+ BP+ HP+ (the tone through it too) */
         static const uint8_t TY[7] = {VF_NTYPE, VF_LP12, VF_BP, VF_HP, VF_LP12, VF_BP, VF_HP};
         ty = TY[(uint32_t)snd_val(l, DSP_S0 + DS_FTYPE) % 7u];
@@ -548,16 +540,16 @@ static void dpic_filter(uint32_t l)
         ty = TY[(uint32_t)snd_val(l, DSP_FTYPE) % 8u];
         cut = dpic_val(l, DSP_CUT, 0, 127), res = dpic_val(l, DSP_RES, 0, 127), drv = dpic_val(l, DSP_DRIVE, 0, 127);
     }
-    syn_filter_at(ty, cut, res, env, drv, 0, TE_DRUM, TE_DIM[3]);
-    sp_t = 40, sp_b = 114;
+    gp_fill = TE_DIM[3];
+    syn_filter_at(ty, cut, res, env, drv, 0, TE_DRUM, TE_MID[3]);
+    gp_fill = 0;
 }
-static void dpic_lfo(uint32_t l)                        /* two cycles of the sound's LFO from where a hit starts it (the white
+static void dpic_lfo_in(uint32_t l)                        /* two cycles of the sound's LFO from where a hit starts it (the white
                                                          * square), as tall as its DEPTH (none: the shape, dim) */
 {
     const dlfo_t *f = &pkit.s[l & 15u].lfo;
     int32_t x, py = 0, a, dep = f->dep, mag = dep < 0 ? -dep : dep;
     uint32_t ph0 = (uint32_t)f->sph << 25, step = 0xFFFFFFFFu / (uint32_t)((SP_R - SP_L) / 2);
-    sp_t = DP_T, sp_b = DP_B;
     a = (SP_B - SP_T) / 2 - 1;
     if (mag)
         a = a * (mag < 16 ? 16 : mag) / 64;             /* (a quarter at least: the shape stays readable) */
@@ -573,7 +565,6 @@ static void dpic_lfo(uint32_t l)                        /* two cycles of the sou
             cv_rect(x - 2, y - 2, 5, 5, C_WHITE);       /* (drawn first: the line runs from it) */
         py = y;
     }
-    sp_t = 40, sp_b = 114;
 }
 static void dpic_sends(uint32_t l)                      /* DELAY, REVERB as a synth voice's; KIT FX: the kit's 16 sounds, those
                                                          * through its effects lit, this one bright (OFF: its tile empty) */
@@ -593,6 +584,14 @@ static void dpic_sends(uint32_t l)                      /* DELAY, REVERB as a sy
             cv_rect(x, y, 9, 5, sl_kfx_off(l2) ? TE_G1 : TE_DIM[3]);
     }
     sp_t = 40, sp_b = 114;
+}
+static void dpic_kit_filter(void)                       /* the kit's FILTER: < 0 a low-pass closing, > 0 a high-pass opening */
+{
+    int32_t tf = TDRUM->p[P_TFLT];
+    gp_fill = TE_DIM[3];
+    syn_filter_at(tf < 0 ? VF_LP12 : tf > 0 ? VF_HP : VF_NTYPE, tf < 0 ? 127 + tf * 127 / 64 : tf * 127 / 63, 0, 0, 0, 0,
+                  TE_DRUM, TE_MID[3]);
+    gp_fill = 0;
 }
 static void dpic_kit(uint32_t h)                        /* the kit's FX tab half h: INSERT, SLICER, FILTER */
 {
@@ -661,146 +660,59 @@ static void syn_body(track_t *t, const page_t *pg, uint32_t half, uint32_t *cach
         sig ^= (ui.frame / 2u + 1u) * 40503u;           /* (the LFO runs, the SLICER's step) */
     if (pg->graph == GR_INS && t->p[P_ITYPE] >= IT_PHASER)
         sig ^= (ui.frame + 1u) * 40503u;
-    if (!ui.force && sig == *cache)
-        return;
-    *cache = sig;
-    big[0] = sub[0] = 0;
-    cv_begin(240, 109, C_BLACK);
-    sp_t = 58, sp_b = 104;
-    switch (st) {
-    case 0:                                             /* OSC: the Type, its place in the list */
-        str_cpy(big, ty < NVTYPE ? VTYPES[ty].big : "--", 16);
-        str_cpy(sub, "TYPE ", 6);
-        fmt_int(sub + 5, (int32_t)(ty < NVTYPE ? ty + 1u : 0u));
-        str_cpy(sub + str_len(sub), "/", 2);
-        fmt_int(sub + str_len(sub), (int32_t)NVTYPE);
-        if (ty < NVTYPE && VTYPES[ty].eng == ENGI_PRISM && !prism_fits(t, prism_model(t)))
-            str_cpy(sub + str_len(sub), "  NOT ON THIS VOICE", 20);   /* (the device build's limit: engines.c) */
-        if (half == 1u) {                               /* OCT TUNE GLIDE VOICE: the pitch on a scale of +-3 octaves, the
-                                                         * voice's ways */
-            int32_t px = 120 + (t->p[P_OCT] * 1200 + t->p[P_TUNE]) * 108 / 3600, o;
-            cv_rect(12, SP_T - 6, 216, 1, TE_G2);
-            for (o = -3; o <= 3; o++)
-                cv_rect(120 + o * 36, SP_T - 8, 1, o ? 3 : 5, TE_G3);
-            cv_rect(px - 2, SP_T - 9, 5, 7, c);
-            gp_voice(t, c);
+    (void)cache;
+    {   /* (the screen's cues, 5 Dec 2026) a picture where one says something: the filter's response, the envelopes, the LFOs'
+         * waves, the matrix; the art elsewhere (OSC, the effects, the sends, the SLICER) */
+        uint32_t pic = st == 1u || st == 2u || (st >= 4u && (pg->graph == GR_MATRIX || pg->graph == GR_LFO || pg->graph == GR_LFO2));
+        if (!stage_open(pic ? STG_PIC : STG_ART, pic ? sig : (uint32_t)(pg - PAGES) * 977u + v))
+            return;
+        if (!pic) {
+            stage_close();
+            return;
         }
-        else if (half >= 2u)                            /* (review V8) OSC 3/4 and 4/4: the voices, not page 1's wave again */
-            syn_voices(t, c, TE_DIM[v]);
-        else if (t->eng_req % NENGINES == ENGI_PRISM && (prism_model(t) == PRM_FOLD || prism_model(t) == PRM_WAVE ||
-                                                         prism_model(t) == PRM_HARM))
-            op_prism_panel(t, 6, SP_T - 6, 0);          /* (FOLD, WAVE, HARM: the model's own picture, across the width as
-                                                         * every wave, review V8) */
-        else if (t->eng_req % NENGINES == ENGI_PRISM && prism_model(t) < PRM_PLX)
-            op_prism_panel(t, 80, SP_T - 6, 1);         /* (SWARM, CHORD: the model's own picture) */
-        else
-            gp_osc(t, c);
-        break;
-    case 1: {                                           /* FILT: its type, which ladder, which envelope */
-        uint32_t f = (uint32_t)t->p[P_FTYPE] % VF_NTYPE, e = t->eng_req % NENGINES;
-        static const char *const BIG[VF_NTYPE] = {"LP 24", "LP 12", "BP", "HP"};
-        str_cpy(big, BIG[f], 16);
-        str_cpy(sub, f == VF_LP24 && e == ENGI_ACID ? "303 LADDER" : f == VF_LP24 && e == ENGI_JUNO ? "IR3109 LADDER" : "LADDER",
-                24);
-        str_cpy(sub + str_len(sub), t->p[P_FLINK] ? "  ENV: OWN" : "  ENV: AMP", 12);
-        syn_filter(t, c, TE_DIM[v]);                  /* (the envelope it follows: the line above says, mock-synth-filt-A) */
-        break;
     }
-    case 2: {                                           /* ENV: AMP or FILTER, the selector, the curve(s) */
+    (void)big, (void)sub, (void)ty, (void)half;
+    sp_t = 8, sp_b = 94;
+    switch (st) {
+    case 1:                                             /* FILT: the response, filled under it, the sweep shaded */
+        gp_fill = TE_DIM[v];
+        syn_filter(t, c, TE_MID[v]);
+        gp_fill = 0;
+        break;
+    case 2: {                                           /* ENV: AMP or FILTER, the other faint behind */
         uint32_t filt = pg->id[0] == P_FATK, link = !t->p[P_FLINK];
-        int32_t x;
-        str_cpy(big, filt ? "FILTER" : "AMP", 16);
-        str_cpy(sub, filt ? (link ? "LINKED TO THE AMP ENV" : "ITS OWN ADSR") : (link ? "THE FILTER FOLLOWS IT" : "THE VOICE'S LEVEL"),
-                40);
-        (void)x;                                        /* (review V4: no AMP | FILT chips: the tab row says it) */
         cv_rect(0, SP_B + 1, 240, 1, TE_G1);
-        if (filt && !link)                              /* the other envelope faint behind (both shapes) */
+        if (filt && !link)
             syn_adsr(t, P_ATK, SP_L, SP_R, SP_T, SP_B, TE_DIM[v], 0);
         if (!filt && !link)
             syn_adsr(t, P_FATK, SP_L, SP_R, SP_T, SP_B, TE_DIM[v], 0);
         syn_adsr(t, filt && !link ? P_FATK : P_ATK, SP_L, SP_R, SP_T, SP_B, filt && link ? TE_MID[v] : c, 1);
         break;
     }
-    case 3:                                             /* FX: the page, what it does */
-        str_cpy(big, pg->title, 16);
-        if (pg->graph == GR_XSLOT) {                    /* (wave 5) the three slots, the one on the knobs, its effect */
-            uint32_t k = pg_slot(pg);
-            int32_t ty = clamp(t->p[P_XS(k, 0)], 0, XT_N - 1);
-            syn_fx_slots(t, k, c, TE_DIM[v]);
-            sp_t = 64, sp_b = 106;
-            syn_fx_pic(t, k, c);
-            if (!ty)
-                str_cpy(sub, "EMPTY: SELECT PICKS A TYPE", 40);
-            else
-                str_cpy(sub, "IN SERIES", 40);
-            cv_text(4, 45, &FONT_S, sub, TE_G4);
-            sp_t = 40, sp_b = 114;
-            cv_blit(0, 22);
-            return;
-        }
-        if (pg->graph == GR_SLCR) {
-            str_cpy(sub, N_SLCR[clamp(t->p[P_SLCR], 0, 2)], 12);
-            syn_slicer(t, c);
-        } else if (pg->graph == GR_SENDS) {             /* (wave 8) the voice's own sends to the whole mix's effects */
-            str_cpy(sub, "TO THE MIX'S FX", 40);
-            syn_sends(t, c, TE_DIM[v]);
-        }
-        break;
-    default:                                            /* MOD: the LFOs, the matrix */
-        if (pg->graph == GR_MATRIX) {                   /* (wave 5) the grid fills the body */
+    default:                                            /* MOD: the matrix, the LFOs */
+        if (pg->graph == GR_MATRIX) {
             syn_matrix(t, c);
-            sp_t = 40, sp_b = 114;
-            cv_blit(0, 22);
-            return;
-        }
-        str_cpy(big, pg->graph == GR_LFO2 ? "LFO 2" : W_LFO1, 16);   /* (review V2: LFO 1) */
-        if (pg->graph == GR_LFO2) {                     /* (wave 5) the second LFO, running */
+        } else if (pg->graph == GR_LFO2) {
             const mxt_t *m = &mxt[song.sel % NPART];
-            int32_t x, py = SP_M, ny = SP_M, a;
-            const char *u;
-            char b[12];
-            str_cpy(sub, N_LWAVE[clamp(t->p[P_L2WAVE], 0, 4)], 8);
-            str_cpy(sub + str_len(sub), "  ", 3);
-            if (m->l2sync > 0) {
-                str_cpy(sub + str_len(sub), N_LSYNC[clamp(m->l2sync, 0, 10)], 8);
-            } else {
-                param_format(&TP[P_L2RATE], t->p[P_L2RATE], b, &u);
-                str_cpy(sub + str_len(sub), b, 8);
-                str_cpy(sub + str_len(sub), u, 4);
-            }
-            str_cpy(sub + str_len(sub), m->l2trig == 0 ? "  NOTE" : m->l2trig == 2 ? "  PATT" : "  FREE", 8);
-            a = (SP_B - SP_T) / 2 - 2;
+            int32_t x, py = SP_M, ny = SP_M, a = (SP_B - SP_T) / 2 - 2;
             gp_dots(SP_M);
             for (x = SP_L; x <= SP_R; x++) {
                 uint32_t ph = m->l2ph + (uint32_t)(x - 160) * (0xFFFFFFFFu / 120u);
                 int32_t y = SP_M - lfo_shape((uint32_t)t->p[P_L2WAVE] % 5u, ph, m->l2rnd) * a / 32768;
                 if (x > SP_L)
-                    cv_line(x - 1, py, x, y, c);
+                    cv_line(x - 1, py, x, y, c), cv_line(x - 1, py + 1, x, y + 1, c);
                 if (x == 160)
                     ny = y;
                 py = y;
             }
             cv_rect(157, ny - 3, 7, 7, C_WHITE);
-        } else if (pg->graph == GR_LFO) {
-            const char *u;
-            char b[12];
-            str_cpy(sub, N_LWAVE[clamp(t->p[P_LWAVE], 0, 4)], 8);
-            str_cpy(sub + str_len(sub), "  ", 3);
-            if (t->p[P_LSYNC]) {
-                str_cpy(sub + str_len(sub), N_LSYNC[clamp(t->p[P_LSYNC], 0, 10)], 8);
-            } else {
-                param_format(&TP[P_LRATE], t->p[P_LRATE], b, &u);
-                str_cpy(sub + str_len(sub), b, 8);
-                str_cpy(sub + str_len(sub), u, 4);
-            }
+        } else {
             syn_lfo(t, c);
         }
         break;
     }
-    cv_text(4, 2, &FONT_L, big, c);
-    cv_text(4, 36, &FONT_S, sub, TE_G4);
     sp_t = 40, sp_b = 114;
-    cv_blit(0, 22);
+    stage_close();
 }
 
 /* a synth's sound page, whole (ui_draw.c: on the chain, a synth track): header, body, tabs, dials, strip */
@@ -813,7 +725,7 @@ static void syn_page_draw(void)
     static char vb[4][12];
     const char *lab[4], *val[4] = {vb[0], vb[1], vb[2], vb[3]};
     int32_t ratio[4];
-    char tag[4] = {(char)('1' + v), 0}, name[16];
+    char name[16];
     for (k = 0; k < 8u && stage_page(st, k) < NPAGES; k++, n++)
         if (stage_page(st, k) == ui.page)
             h = k;
@@ -823,22 +735,20 @@ static void syn_page_draw(void)
         uint32_t s = map_src();
         char bn[16];
         map_chip(map_lyr);                              /* (MASTER's pair, as the wave 10 hold: its chip) */
-        op_header(map_lyr == LY_LFO ? "LFO" : "ENV", TE_COL[v], name, &mhead);
         hdr_mchip = 0;
-        syn_body(t, pg, h, &body);
         str_cpy(bn, "MAP ", sizeof bn);
         str_cpy(bn + 4, map_src_name(s), 10);
-        nav_map_hint = map_other_name(s);
-        nav_tabs(TE_COL[v], bn, &mtabs);
-        nav_map_hint = 0;
+        cue_band(bn, TE_COL[v], 0, 0, cue_pm(), 0, &mhead);   /* (OCT-: REMOVE) */
+        cue_strip(TE_COL[v], &mtabs);
+        syn_body(t, pg, h, &body);
         map_dials(pg, s, TE_COL[v], &mdials);
         op_trackbar(&bar);
         head = tabs = dials = 0;
         return;
     }
-    op_header(tag, TE_COL[v], mlu.on ? "LEARN" : name, &head);
+    cue_page_band(TE_COL[v], mlu.on ? "LEARN" : 0, &head);   /* (the screen's cues: the page's family, its dots) */
+    cue_strip(TE_COL[v], &tabs);
     syn_body(t, pg, h, &body);
-    nav_tabs(TE_COL[v], 0, &tabs);                    /* (wave 9: the group's categories, the page in it) */
     syn_vals(pg, -1, lab, vb, ratio, &locked, &dim);
     dial_mark = (uint8_t)map_marks(pg);               /* (wave 11) a knob something is mapped onto: its mark */
     op_dials(lab, val, ratio, locked, dim, TE_COL[v], ui.page * 977u + song.sel * 31u, &dials);

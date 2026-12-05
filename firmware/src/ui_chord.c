@@ -140,36 +140,24 @@ static void graph_scale_chord(const track_t *t)
     }
 }
 
-/* PROG: the progression, its chords as tiles (one row up to five, else two), the one playing lit, its name large under them */
+/* PROG: the progression's name in the tall face, its chords as tiles (the one playing lit), the chord large under them */
 static void graph_prog(const track_t *t)
 {
-    uint32_t ti = song.sel % NPART, minor, ped, n, j, cols, pos, lo, pcs;
+    uint32_t ti = song.sel % NPART, minor, ped, n, j, pos, lo, pcs;
     uint8_t c[HP_MAXN];
     uint16_t col = TE_COL[ti];
     char num[8], nm[10];
-    int32_t tw, th, y0;
+    int32_t tw;
     n = hp_get((uint32_t)kx[ti][KX_PROG], (uint32_t)kx[ti][KX_BSIDE], c, &minor, &ped);
-    if (kx[ti][KX_BSIDE]) {
-        cv_text(4, 2, &FONT_S, hbs_why((uint32_t)kx[ti][KX_BSIDE], minor), col);
-    } else {
-        const char *g = HG_NAME[HPROG[kx[ti][KX_PROG] % NHPROG].grp % HG_N];
-        cv_text(4, 2, &FONT_S, N_PROG[kx[ti][KX_PROG] % NHPROG], col);
-        cv_text(236 - text_w(&FONT_S, g), 2, &FONT_S, g, TE_G3);
-    }
-    if (!kx[ti][KX_KEYS] && !t->p[P_CHORD])            /* (the strip's place: what turns the keys to it) */
-        te_text_c(120, 22, "KNOB 1 KEYS: PROG PLAYS IT", TE_G3);
+    if (kx[ti][KX_BSIDE])
+        cv_text_tall(4, 0, hbs_why((uint32_t)kx[ti][KX_BSIDE], minor), col);
+    else
+        cv_text_tall(4, 0, N_PROG[kx[ti][KX_PROG] % NHPROG], col);
     pos = prog_pos(ti, n);
-    cols = n <= 5u ? n : (n + 1u) / 2u;
-    th = n <= 5u ? 22 : 16;
-    tw = (232 - ((int32_t)cols - 1) * 4) / (int32_t)cols;
-    y0 = n <= 5u ? 52 : 46;
+    tw = n ? (232 - ((int32_t)n - 1) * 3) / (int32_t)n : 0;
     for (j = 0; j < n; j++) {
-        int32_t x = 4 + (int32_t)(j % cols) * (tw + 4), y = y0 + (int32_t)(j / cols) * (th + 3);
         int on = j == pos && kx[ti][KX_KEYS];
-        pcs = prog_pcs(t, ti, j, &lo);
-        chord_words(t, pcs, lo, num, nm);
-        cv_rect(x, y, tw, th, on ? col : TE_G1);
-        hm_text(x + (tw - hm_tw(num, 1)) / 2, y + (th - 16) / 2 - 1, 1, num, on ? C_BLACK : j == pos ? col : TE_G4);
+        cv_rect(4 + (int32_t)j * (tw + 3), 38, tw, 16, on ? col : j == pos ? TE_MID[ti] : TE_G1);
     }
     if (ch_on[ti] && !kx[ti][KX_KEYS]) {                /* (KEYS OPEN: what the keys sound) */
         chord_words(t, ch_pcs[ti], ch_lo[ti], num, nm);
@@ -177,43 +165,32 @@ static void graph_prog(const track_t *t)
         pcs = prog_pcs(t, ti, pos, &lo);
         chord_words(t, pcs, lo, num, nm);
     }
-    chord_line(120, 80, 2, num, nm, ch_on[ti] ? C_WHITE : TE_G3);
+    chord_line(120, 62, 2, num, nm, ch_on[ti] ? C_WHITE : TE_G3);
 }
 
-/* FOLLOW: voice 1's chord, the one written over, and where this voice's notes may land */
+/* FOLLOW: voice 1's chord large, and where this voice's notes may land (chord notes in voice 1's colour, the others allowed in
+ * grey, the rest dark; the bass's note a white bar) */
 static void graph_follow(const track_t *t)
 {
-    static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     uint32_t ti = song.sel % NPART, j, R = (uint32_t)t->p[P_ROOT] % 12u, ok, bass;
-    char num[8], nm[10], b[32];
-    int32_t x;
-    if (!kx[ti][KX_FOLLOW]) {
-        cv_text(4, 2, &FONT_S, "OFF: PLAYS AS WRITTEN", TE_G3);
-    } else {
-        cv_text(4, 2, &FONT_S, "FOLLOWS", TE_G4);
-        cv_text(68, 2, &FONT_S, "VOICE 1", TE_COL[0]);
-    }
+    char num[8], nm[10];
+    if (!kx[ti][KX_FOLLOW])
+        cv_text_tall(4, 0, "OFF: AS WRITTEN", TE_G3);
+    else
+        cv_text_tall(4, 0, "FOLLOWS VOICE 1", TE_COL[0]);
     if (!hc.valid) {
-        te_text_c(120, 56, "VOICE 1 PLAYS NO CHORD YET", TE_G3);
+        cv_text_tall(4, 40, "NO CHORD YET", TE_G3);
         return;
     }
-    chord_words(&trk[0], hc.rtones, hc.ref, num, nm);
-    str_cpy(b, "WRITE OVER ", 32);
-    x = hm_text(4, 22, 1, b, TE_G3);
-    x = hm_text(x, 22, 1, nm, TE_G4);
-    x = hm_text(x + 8, 22, 1, "(", TE_G3);
-    x = hm_text(x, 22, 1, num, TE_G3);
-    hm_text(x, 22, 1, ")", TE_G3);
     chord_words(&trk[0], hc.tones, hc.root, num, nm);
-    chord_line(120, 46, 2, num, nm, ch_on[0] ? TE_COL[0] : TE_TXT[0]);
+    chord_line(120, 36, 2, num, nm, ch_on[0] ? TE_COL[0] : TE_TXT[0]);
     ok = fol_ok(t, ti);
     bass = kx[ti][KX_BASS] ? fol_bass(t, ti) : 12u;
     for (j = 0; j < 12u; j++) {
         uint32_t pc = (R + j) % 12u, chord = (hc.tones >> pc) & 1u, may = (ok >> pc) & 1u;
         int32_t xx = 2 + (int32_t)j * 20;
-        cv_rect(xx, 84, 18, 16, chord ? TE_COL[0] : may ? TE_G2 : TE_G1);
-        te_text_c(xx + 9, 84, NN[pc], chord ? C_BLACK : may ? TE_G4 : TE_G3);
+        cv_rect(xx, 76, 18, 16, chord ? TE_COL[0] : may ? TE_G2 : TE_G1);
         if (pc == bass)
-            cv_rect(xx, 102, 18, 3, C_WHITE);
+            cv_rect(xx, 95, 18, 4, C_WHITE);
     }
 }

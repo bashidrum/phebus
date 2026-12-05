@@ -174,7 +174,7 @@ static const param_desc_t TP[P_COUNT] = {
     [P_LPOL] = PE("POL", N_LPOL, 0),
     /* (PHEBUS wave 4) the voice filter, its envelope, the oscillator's OCT and TUNE (core.h). The filter's ADSR starts as the
      * amp ENV's defaults: LINK is the start, and turning one of them first copies the amp ENV (ui_input.c) */
-    [P_FCUT] = PD("CUTOFF", F_PCT, 0, 127, 127),
+    [P_FCUT] = PD("CUTOFF", F_VCUT, 0, 127, 127),   /* (5 Dec 2026, Ben: "would be much preferred if it showed an actual hz value") */
     [P_FRES] = PD("RESO", F_PCT, 0, 127, 0),
     [P_FKEY] = PD("KEY", F_PCT, 0, 127, 0),
     [P_FDRV] = PD("DRIVE", F_PCT, 0, 127, 0),
@@ -367,6 +367,39 @@ static int32_t names_turn(const param_desc_t *d, int32_t v, int32_t steps)
     return d->min + (k * range + n - 1) / n;
 }
 
+/* (5 Dec 2026, Ben: "The filter value 0-100 is meaningless. Would be much preferred if it showed an actual hz value") a
+ * frequency, short: 80 HZ, 850 HZ, 1.2K, 12K (three figures at most, K for kHz; the word HZ only under 1 kHz, where it fits) */
+static void fmt_hz(char *b, uint32_t hz)
+{
+    if (hz < 1000u) {
+        fmt_int(b, (int32_t)hz);
+        str_cpy(b + str_len(b), " HZ", 4);
+    } else if (hz < 9950u) {
+        uint32_t t = (hz + 50u) / 100u;                 /* tenths of a kHz */
+        fmt_int(b, (int32_t)(t / 10u));
+        if (t % 10u) {
+            str_cpy(b + str_len(b), ".", 2);
+            fmt_int(b + str_len(b), (int32_t)(t % 10u));
+        }
+        str_cpy(b + str_len(b), "K", 2);
+    } else {
+        fmt_int(b, (int32_t)((hz + 500u) / 1000u));
+        str_cpy(b + str_len(b), "K", 2);
+    }
+}
+static uint32_t vcut_hz(int32_t v);                     /* (ui_cue.c: the selected voice's filter, its engine's own law) */
+/* the DJ filter's cutoff at v (fx.c djf_block: the CUTOFF_HZ index 127 + v x 1.40625 for the low-pass, v x 1.40625 for the
+ * high-pass, a quarter step apart: interpolated as tsvf_coef reads it) */
+static uint32_t djf_hz(int32_t v)
+{
+    int32_t idx8 = v < 0 ? (127 << 8) + v * 360 : v * 360, i;
+    idx8 = clamp(idx8, 0, 127 << 8);
+    i = idx8 >> 8;
+    if (i >= 127)
+        return CUTOFF_HZ[127];
+    return CUTOFF_HZ[i] + (uint32_t)(((int32_t)CUTOFF_HZ[i + 1] - (int32_t)CUTOFF_HZ[i]) * (idx8 & 255) / 256);
+}
+
 /* value string (<= 5 chars) and unit for a parameter value */
 static void param_format(const param_desc_t *d, int32_t v, char *val, const char **unit)
 {
@@ -380,13 +413,20 @@ static void param_format(const param_desc_t *d, int32_t v, char *val, const char
                                                        * the share of a step pair the first one gets: confusing) */
         fmt_int(val, clamp(v, 0, 100));
         break;
-    case F_FILT:                                      /* LP 1..100 % closed, HP 1..100 % */
+    case F_FILT:                                      /* (5 Dec 2026) LP 1.2K, OFF, HP 300: the side and its cutoff in Hz */
         if (!v) {
             str_cpy(val, "OFF", 6);
         } else {
-            str_cpy(val, v < 0 ? "LP" : "HP", 6);
-            fmt_int(val + 2, v < 0 ? (-v * 100 + 32) / 64 : (v * 100 + 31) / 63);   /* (a mode name: no unit, review 18) */
+            char h[10];
+            fmt_hz(h, djf_hz(v));
+            if (h[str_len(h) - 1u] == 'Z')              /* (no room for HZ after the side's word) */
+                h[str_len(h) - 3u] = 0;
+            str_cpy(val, v < 0 ? "LP " : "HP ", 6);
+            str_cpy(val + 3, h, 6);
         }
+        break;
+    case F_VCUT:
+        fmt_hz(val, vcut_hz(v));
         break;
     case F_BIPCT:
         fmt_int(val, v * 100 / 64);
@@ -423,20 +463,9 @@ static void param_format(const param_desc_t *d, int32_t v, char *val, const char
         *unit = "Hz";
         break;
     }
-    case F_CUTOFF: {
-        uint32_t h = CUTOFF_HZ[v & 127];
-        if (h < 1000u) {
-            fmt_int(val, (int32_t)h);
-            *unit = "Hz";
-        } else if (h < 10000u) {
-            fmt_fix(val, (int32_t)(h / 100u), 1);
-            *unit = "kHz";
-        } else {
-            fmt_int(val, (int32_t)((h + 500u) / 1000u));   /* "12 kHz": "12.5" would leave no room for the unit */
-            *unit = "kHz";
-        }
+    case F_CUTOFF:                                    /* (5 Dec 2026) the frequency whole, as every filter now: 850 HZ, 1.2K */
+        fmt_hz(val, CUTOFF_HZ[v & 127]);
         break;
-    }
     case F_DB:
         if (v <= 0) {
             str_cpy(val, "OFF", 6);

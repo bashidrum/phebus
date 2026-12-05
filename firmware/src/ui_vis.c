@@ -818,6 +818,43 @@ static void vis_draw(void)
     vis_name_t = (uint8_t)(vis_name_t > every / 2u ? vis_name_t - every / 2u : 0u);
 }
 
+/* ---- (the screen's cues, Ben 5 Dec 2026: "art = his chosen screensaver scene", "slow-moving backdrop") the scene in the
+ * stage, y 36..135: rows VIS_STAGE_Y0[st] .. + 99 of the screensaver's own picture (its middle: the eye, the sun, the beach
+ * and its four), into the canvas the stage set up (240 x 100, ui_cue.c stage_open: no RAM of its own). Called a few times a
+ * second at most (ui_cue.c CUE_ART_MS), never under the overload guard; the scene's clock and the voices' levels move on as
+ * the screensaver's do */
+static const uint8_t VIS_STAGE_Y0[VIS_N] = {70, 70, 60, 48, 132};
+static void vis_stage_paint(uint32_t frames)
+{
+    uint32_t st = vis_style % VIS_N, y, y0 = VIS_STAGE_Y0[st];
+    vis_update(frames);
+    vis_prep(st);
+    cv_w = 240u, cv_h = CUE_STAGE_H, cv_oy = 0;
+    for (y = 0; y < CUE_STAGE_H; y += 2u) {
+        uint16_t *q = &cv_px[y * 240u];
+        int32_t sy = (int32_t)(y0 + y);
+        if (st == 0u)
+            flow_row(q, (uint32_t)sy, 1u, 1u, 240u), VIS_ROW2(q);
+        else if (st == 1u)
+            eyes_back_row(q, sy), eyes_over(q, sy);
+        else if (st == 2u)
+            desert_row(q, sy, 1), VIS_ROW2(q);
+        else if (st == 4u)
+            beach_row(q, sy);
+        else {
+            if (sy < DS_HOR) {
+                int32_t ay = vis_abs(sy - ey[0].y) + ey[0].c, w2 = ey[0].r2 - (ay + 1) * (ay + 1), w;
+                w = w2 > 0 ? (int32_t)vis_sqrt((uint32_t)w2) - 2 : 0;
+                w = w > 0 ? w : 0;
+                flow_row(q, (uint32_t)sy, (uint32_t)(ey[0].x - w + 1) & ~1u, (uint32_t)(ey[0].x + w) & ~1u, 240u);
+            } else {
+                desert_row(q, sy, 0);
+            }
+            eyes_over(q, sy);
+        }
+    }
+}
+
 /* ---- HOME's band (PHEBUS, Ben 21 Nov 2026: "I don't like how the tape reel looks"; picker "A strip of the flowing
  * backdrop": "a band of the FLOW pattern moving with the four voices' levels"): FLOW's voice-driven field in a strip of the
  * deck, each voice's band swelling with its own level (HOME's meters, ui_op.c op_mx), sinking dim when quiet. It flows
