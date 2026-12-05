@@ -99,6 +99,8 @@ typedef struct {
     int32_t env;                        /* the peak the gain fits under LIM_T (LIM_T: none) */
     int32_t g;                          /* the gain at the end of the last block, Q15 (32768: 1) */
     uint32_t hold;                      /* blocks before the release starts (LIM_HOLD after a peak near env) */
+    int32_t pkd;                        /* the peak of dl / dr, when pk_ok (a whole block's: the last block's input) */
+    uint8_t pk_ok;                      /* (0, as a test's memset leaves it: dl / dr are scanned) */
 } lim_t;
 /* (2.6, a whistle on loud basses) the release waits LIM_HOLD blocks after the last peak near the envelope: a held bass
  * (down to ~29 Hz, a period under 35 ms) keeps one gain, instead of the gain dipping and creeping back at every cycle
@@ -110,16 +112,21 @@ static lim_t lim_dac = {.env = LIM_T, .g = 32768}, lim_usb = {.env = LIM_T, .g =
 static void lim_block(lim_t *s, int32_t *l, int32_t *r, uint32_t n)
 {
     uint32_t i, w = s->w;
-    int32_t pk = 0, a, g0 = s->g, g1, dg, e = s->env;
-    for (i = 0; i < CTL; i++) {                         /* the samples going out now and the ones after them (the
+    int32_t pk = 0, pn = 0, a, g0 = s->g, g1, dg, e = s->env;
+    if (s->pk_ok)                                       /* (4 Dec 2026) the delay holds the last block whole: its peak, */
+        pk = s->pkd;                                    /* found then (the same value, no rescan) */
+    else
+        for (i = 0; i < CTL; i++) {                     /* the samples going out now and the ones after them (the
                                                          * rest of the delay, then this block): CTL ahead */
-        a = s->dl[i] < 0 ? -s->dl[i] : s->dl[i], pk = a > pk ? a : pk;
-        a = s->dr[i] < 0 ? -s->dr[i] : s->dr[i], pk = a > pk ? a : pk;
-    }
+            a = s->dl[i] < 0 ? -s->dl[i] : s->dl[i], pk = a > pk ? a : pk;
+            a = s->dr[i] < 0 ? -s->dr[i] : s->dr[i], pk = a > pk ? a : pk;
+        }
     for (i = 0; i < n; i++) {
-        a = l[i] < 0 ? -l[i] : l[i], pk = a > pk ? a : pk;
-        a = r[i] < 0 ? -r[i] : r[i], pk = a > pk ? a : pk;
+        a = l[i] < 0 ? -l[i] : l[i], pn = a > pn ? a : pn;
+        a = r[i] < 0 ? -r[i] : r[i], pn = a > pn ? a : pn;
     }
+    s->pkd = pn, s->pk_ok = n == CTL;                   /* (a shorter block leaves the delay part old, part new) */
+    pk = pn > pk ? pn : pk;
     if ((int64_t)pk * 17 >= (int64_t)e * 16)           /* a peak within ~0.5 dB of the envelope: the hold again */
         s->hold = LIM_HOLD;
     if (s->hold)
@@ -232,19 +239,25 @@ static uint32_t delay_samples(void)
 /* process the three buses for one block; sends in, wet out (stereo). The LFOs (chorus, reverb line)
  * are computed per block and ramped: no sine per sample */
 #define HALF0(v) ((v) >= 0 ? (v) >> 1 : -(-(v) >> 1))   /* v / 2 towards zero */
-/* (CPU, 29 Nov 2026) the buses at rest: samples in a row in which every line was written 0 and the filters' states were 0.
- * Past FX_QUIET_N (longer than any line) every line holds only zeros, so a block whose sends are all 0 gives 0 out and
- * leaves the lines as they are: it only moves the write positions on, exactly as the loop would (the same output, bit for
- * bit). Saves the buses' whole cost while nothing is sent to them (a dry project, every voice and drum without sends) */
+/* (CPU, 29 Nov 2026; each bus on its own 4 Dec 2026, Ben: "Do all") each bus rests by itself: a bus counts the samples in a
+ * row in which nothing was sent to it, every value written into its lines was 0 and its filters' states were 0. Past its
+ * longest line every line of it holds only zeros, so a block with nothing sent to it gives 0 out and leaves its lines as
+ * they are: it only moves its write positions on, exactly as its loop would (the same output, bit for bit). A delay-only
+ * scene no longer runs the chorus and the reverb; a dry project runs none of them */
+#define Q_CHO CHO_LEN
+#define Q_DLY DLY_LEN
+#define Q_REV (REV_LINE[3] > REV_LINE[0] + REV_MOD + 2u ? REV_LINE[3] : REV_LINE[0] + REV_MOD + 2u)   /* the longest line */
 #define FX_QUIET_N (DLY_LEN + CHO_LEN)
-static uint32_t fx_quiet;
-static int fx_silent(const int32_t *c, const int32_t *d, const int32_t *r, uint32_t n)   /* 1: nothing sent this block */
+static uint32_t q_cho, q_dly, q_rev;                   /* samples each bus has been at rest for (up to its Q_*) */
+static uint32_t fx_quiet;                              /* FX_QUIET_N after a block in which all three rested, else 0 */
+static uint8_t fx_rest_mask;                           /* the buses that rested in the last block: 1 chorus, 2 delay, 4 reverb */
+static uint8_t fx_rest_off;                            /* (tests) every bus runs in full every block; never set on the FM-1 */
+static uint32_t blk_sent(const int32_t *c, const int32_t *d, const int32_t *r, uint32_t n)   /* the buses sent to this block: 1 2 4 */
 {
-    uint32_t i;
+    uint32_t i, oc = 0, od = 0, orv = 0;
     for (i = 0; i < n; i++)
-        if (c[i] | d[i] | r[i])
-            return 0;
-    return 1;
+        oc |= (uint32_t)c[i], od |= (uint32_t)d[i], orv |= (uint32_t)r[i];
+    return (oc != 0u) | (od != 0u) << 1 | (orv != 0u) << 2;
 }
 static __attribute__((noinline)) int ring_any(const int16_t *b, uint32_t len, uint32_t end, uint32_t n)   /* 1: one of the n written before end is not 0 */
 {
@@ -256,37 +269,14 @@ static __attribute__((noinline)) int ring_any(const int16_t *b, uint32_t len, ui
     }
     return 0;
 }
-static __attribute__((noinline)) void fx_rest_move(uint32_t n)                    /* at rest: the write positions on, as the loop moves them */
+static inline uint32_t q_step(uint32_t q, int quiet, uint32_t n, uint32_t lim)   /* a bus's rest count after a block it ran */
 {
-    uint32_t k;
-    fx.cho_w += n;
-    fx.dly_w += n;
-    for (k = 0; k < 2u; k++)
-        for (fx.ap_i[k] = (uint16_t)(fx.ap_i[k] + n); fx.ap_i[k] >= REV_AP[k];)
-            fx.ap_i[k] = (uint16_t)(fx.ap_i[k] - REV_AP[k]);
-    for (k = 0; k < 4u; k++) {
-        uint32_t len = k ? REV_LINE[k] : REV_LINE[0] + REV_MOD + 2u;
-        for (fx.line_i[k] = (uint16_t)(fx.line_i[k] + n); fx.line_i[k] >= len;)
-            fx.line_i[k] = (uint16_t)(fx.line_i[k] - len);
-    }
-}
-static __attribute__((noinline)) void fx_rest_check(uint32_t n)                   /* after a block with nothing sent: was every value it wrote 0? */
-{
-    const uint32_t L0 = REV_LINE[0] + REV_MOD + 2u;
-    if ((fx.dly_lp | fx.line_lp[0] | fx.line_lp[1] | fx.line_lp[2] | fx.line_lp[3]) ||   /* (a tail still there: at once) */
-        ring_any(dly_buf, DLY_LEN, fx.dly_w & (DLY_LEN - 1u), n) || ring_any(cho_buf, CHO_LEN, fx.cho_w & (CHO_LEN - 1u), n) ||
-        ring_any(rev_line, L0, fx.line_i[0], n) || ring_any(rev_line + L0, REV_LINE[1], fx.line_i[1], n) ||
-        ring_any(rev_line + L0 + REV_LINE[1], REV_LINE[2], fx.line_i[2], n) ||
-        ring_any(rev_line + L0 + REV_LINE[1] + REV_LINE[2], REV_LINE[3], fx.line_i[3], n) ||
-        ring_any(rev_ap, REV_AP[0], fx.ap_i[0], n) || ring_any(rev_ap + REV_AP[0], REV_AP[1], fx.ap_i[1], n))
-        fx_quiet = 0;
-    else if (fx_quiet < FX_QUIET_N)
-        fx_quiet += n;
+    return !quiet ? 0u : q + n < lim ? q + n : lim;
 }
 /* (29 Nov 2026, Ben's pick: "tails settle to exact silence") the loops' arithmetic rounds towards silence: a feedback gain
  * rounds towards 0 (mulq15z), a low-pass in the loop takes at least a unit step towards its input (lp_step), the halvings go
  * towards 0 (HALF0). Before, rounding down left a few units circling for ever (-1 .. -10 of 32767, about -70 dB and under):
- * now a tail dies out to exact 0, and the buses come to rest (fx_rest_check) after an ECHO or VERB throw too. The sound
+ * now a tail dies out to exact 0, and each bus comes to rest (fx_buses) after an ECHO or VERB throw too. The sound
  * differs from before by those few units only */
 static inline int32_t mulq15z(int32_t a, int32_t b)
 {
@@ -298,112 +288,135 @@ static inline int32_t lp_step(int32_t d, int32_t k)    /* d x k / 32768, at leas
     int32_t p = d * k;
     return p >= 0 ? (p + 32767) >> 15 : -((-p + 32767) >> 15);
 }
-static inline void fx_buses_run(const int32_t *cho_in, const int32_t *dly_in, const int32_t *rev_in, int32_t *wet_l,
-                         int32_t *wet_r, uint32_t n)
-{
-    uint32_t i, k, dl = delay_samples();
-    int32_t fb = song.g[G_DFDBK] * 230, col = 2000 + song.g[G_DCOLOR] * 240;
-    if (thr_dly && fb < thr_fb)                         /* ECHO THROW: FDBK at least ECHO's (70 % to start), gliding with it */
-        fb += ((thr_fb - fb) * thr_dly) >> 15;
-    int32_t dmix = song.g[G_DMIX] * 258;
-    int32_t g = 17000 + song.g[G_RSIZE] * 104, lpk = 32767 - song.g[G_RDAMP] * 200;   /* loop gain (RT60 ~0.4..4 s), damping */
-    int32_t cdepth = song.g[G_CDEPTH] * 6;
-    int32_t ca0, ca1, cb0, cb1, ma, mb, dca, dcb;
-    const uint32_t L0 = REV_LINE[0] + REV_MOD + 2u, B1 = L0, B2 = B1 + REV_LINE[1], B3 = B2 + REV_LINE[2];
-    {   /* the chorus' two read points (Q8 samples back) and line 0's extra length, at both ends of the block */
-        int32_t s0 = osc_sine(fx.cho_ph), s1, m0 = osc_sine(fx.rev_ph), m1;
-        fx.cho_ph += LFO_INC[song.g[G_CRATE] & 127];
-        fx.rev_ph += LFO_INC[30];
-        s1 = osc_sine(fx.cho_ph);
-        m1 = osc_sine(fx.rev_ph);
-        ca0 = (400 << 8) + ((s0 + 32768) * cdepth >> 8), ca1 = (400 << 8) + ((s1 + 32768) * cdepth >> 8);
-        cb0 = (400 << 8) + ((32767 - s0) * cdepth >> 8), cb1 = (400 << 8) + ((32767 - s1) * cdepth >> 8);
-        ma = (REV_MOD << 8) + ((m0 * REV_MOD) >> 7), mb = (REV_MOD << 8) + ((m1 * REV_MOD) >> 7);
-        dca = (ca1 - ca0) >> CTL_LOG2, dcb = (cb1 - cb0) >> CTL_LOG2;
-    }
-    for (i = 0; i < n; i++) {
-        int32_t yl, yr, x, a, o0, o1, o2, o3;
-        /* chorus: two modulated short delays, 5..15 ms, the LFO half a turn apart: left and right move apart */
-        cho_buf[fx.cho_w & (CHO_LEN - 1u)] = (int16_t)clamp(cho_in[i] >> 1, -32768, 32767);
-        {
-            int32_t r0 = ca0 + dca * (int32_t)i, r1 = cb0 + dcb * (int32_t)i;
-            uint32_t i0 = (uint32_t)r0 >> 8, i1 = (uint32_t)r1 >> 8;
-            int32_t c0 = cho_buf[(fx.cho_w - i0) & (CHO_LEN - 1u)], c1 = cho_buf[(fx.cho_w - i0 - 1u) & (CHO_LEN - 1u)];
-            int32_t d0 = cho_buf[(fx.cho_w - i1) & (CHO_LEN - 1u)], d1 = cho_buf[(fx.cho_w - i1 - 1u) & (CHO_LEN - 1u)];
-            yl = (c0 + (((c1 - c0) * (r0 & 255)) >> 8)) << 1;
-            yr = (d0 + (((d1 - d0) * (r1 & 255)) >> 8)) << 1;
-        }
-        fx.cho_w++;
-        /* delay with a low-passed feedback (in the middle) */
-        x = dly_buf[(fx.dly_w - dl) & (DLY_LEN - 1u)];
-        fx.dly_lp += lp_step(x - fx.dly_lp, col);
-        dly_buf[fx.dly_w & (DLY_LEN - 1u)] =
-            (int16_t)clamp((dly_in[i] >> 1) + mulq15z(fx.dly_lp, fb), -32768, 32767);
-        fx.dly_w++;
-        x = mulq15(x << 1, dmix);
-        yl += x;
-        yr += x;
-        /* reverb: two diffusers, then the four lines */
-        a = mulq15(rev_in[i], 13000);
-        {
-            int16_t *c = rev_ap;
-            for (k = 0; k < 2u; k++) {
-                int32_t b = c[fx.ap_i[k]], v = a + HALF0(b);
-                c[fx.ap_i[k]] = (int16_t)clamp(v, -32768, 32767);
-                a = b - HALF0(v);
-                if (++fx.ap_i[k] >= REV_AP[k])
-                    fx.ap_i[k] = 0;
-                c += REV_AP[k];
-            }
-        }
-        {
-            int16_t *c = rev_line;
-            int32_t s0, s1, d0, d1, r = ma + (((mb - ma) * (int32_t)i) >> CTL_LOG2);   /* (between the two: never below 0) */
-            uint32_t ri = fx.line_i[0] + ((uint32_t)r >> 8), rj;
-            if (ri >= L0)                                   /* (the oldest sample is at line_i: reading */
-                ri -= L0;                                   /* past it shortens line 0 by 0..2 REV_MOD) */
-            rj = ri + 1u >= L0 ? 0u : ri + 1u;
-            o0 = c[ri] + (((c[rj] - c[ri]) * (r & 255)) >> 8);
-            o1 = c[B1 + fx.line_i[1]];
-            o2 = c[B2 + fx.line_i[2]];
-            o3 = c[B3 + fx.line_i[3]];
-            s0 = o0 + o1, d0 = o0 - o1, s1 = o2 + o3, d1 = o2 - o3;   /* Hadamard / 2: each feeds all four */
-            fx.line_lp[0] += lp_step(HALF0(s0 + s1) - fx.line_lp[0], lpk);
-            fx.line_lp[1] += lp_step(HALF0(d0 + d1) - fx.line_lp[1], lpk);
-            fx.line_lp[2] += lp_step(HALF0(s0 - s1) - fx.line_lp[2], lpk);
-            fx.line_lp[3] += lp_step(HALF0(d0 - d1) - fx.line_lp[3], lpk);
-            c[fx.line_i[0]] = (int16_t)clamp(mulq15z(fx.line_lp[0], g) + a, -32768, 32767);
-            c[B1 + fx.line_i[1]] = (int16_t)clamp(mulq15z(fx.line_lp[1], g) - a, -32768, 32767);
-            c[B2 + fx.line_i[2]] = (int16_t)clamp(mulq15z(fx.line_lp[2], g) + a, -32768, 32767);
-            c[B3 + fx.line_i[3]] = (int16_t)clamp(mulq15z(fx.line_lp[3], g) - a, -32768, 32767);
-            if (++fx.line_i[0] >= L0) fx.line_i[0] = 0;
-            if (++fx.line_i[1] >= REV_LINE[1]) fx.line_i[1] = 0;
-            if (++fx.line_i[2] >= REV_LINE[2]) fx.line_i[2] = 0;
-            if (++fx.line_i[3] >= REV_LINE[3]) fx.line_i[3] = 0;
-        }
-        wet_l[i] = yl + o0 + o2;
-        wet_r[i] = yr + o1 - o3;
-    }
-}
 static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t *rev_in, int32_t *wet_l,
                      int32_t *wet_r, uint32_t n)
 {
-    uint32_t i;
-    int silent = fx_silent(cho_in, dly_in, rev_in, n);
-    if (silent && fx_quiet >= FX_QUIET_N) {             /* (at rest, nothing sent: 0 out, the lines untouched; the LFOs
-                                                         * move on as fx_buses_run moves them) */
+    uint32_t i, k;
+    uint32_t sent = blk_sent(cho_in, dly_in, rev_in, n);
+    int zc = !(sent & 1u), zd = !(sent & 2u), zr = !(sent & 4u);
+    const uint32_t L0 = REV_LINE[0] + REV_MOD + 2u, B1 = L0, B2 = B1 + REV_LINE[1], B3 = B2 + REV_LINE[2];
+    uint8_t rested = 0;
+    /* chorus: two modulated short delays, 5..15 ms, the LFO half a turn apart: left and right move apart. Its LFO moves on
+     * at rest too */
+    {
+        int32_t cdepth = song.g[G_CDEPTH] * 6, ca0, ca1, cb0, cb1, dca, dcb;
+        int32_t s0 = osc_sine(fx.cho_ph), s1;
         fx.cho_ph += LFO_INC[song.g[G_CRATE] & 127];
-        fx.rev_ph += LFO_INC[30];
-        fx_rest_move(n);
-        for (i = 0; i < n; i++)
-            wet_l[i] = wet_r[i] = 0;
-        return;
+        s1 = osc_sine(fx.cho_ph);
+        if (zc && q_cho >= Q_CHO && !fx_rest_off) {
+            fx.cho_w += n;
+            for (i = 0; i < n; i++)
+                wet_l[i] = wet_r[i] = 0;
+            rested |= 1u;
+        } else {   /* the two read points (Q8 samples back), at both ends of the block */
+            ca0 = (400 << 8) + ((s0 + 32768) * cdepth >> 8), ca1 = (400 << 8) + ((s1 + 32768) * cdepth >> 8);
+            cb0 = (400 << 8) + ((32767 - s0) * cdepth >> 8), cb1 = (400 << 8) + ((32767 - s1) * cdepth >> 8);
+            dca = (ca1 - ca0) >> CTL_LOG2, dcb = (cb1 - cb0) >> CTL_LOG2;
+            for (i = 0; i < n; i++) {
+                int32_t r0 = ca0 + dca * (int32_t)i, r1 = cb0 + dcb * (int32_t)i;
+                uint32_t i0 = (uint32_t)r0 >> 8, i1 = (uint32_t)r1 >> 8;
+                int32_t c0, c1, d0, d1;
+                cho_buf[fx.cho_w & (CHO_LEN - 1u)] = (int16_t)clamp(cho_in[i] >> 1, -32768, 32767);
+                c0 = cho_buf[(fx.cho_w - i0) & (CHO_LEN - 1u)], c1 = cho_buf[(fx.cho_w - i0 - 1u) & (CHO_LEN - 1u)];
+                d0 = cho_buf[(fx.cho_w - i1) & (CHO_LEN - 1u)], d1 = cho_buf[(fx.cho_w - i1 - 1u) & (CHO_LEN - 1u)];
+                wet_l[i] = (c0 + (((c1 - c0) * (r0 & 255)) >> 8)) << 1;
+                wet_r[i] = (d0 + (((d1 - d0) * (r1 & 255)) >> 8)) << 1;
+                fx.cho_w++;
+            }
+            q_cho = q_step(q_cho, zc && !ring_any(cho_buf, CHO_LEN, fx.cho_w & (CHO_LEN - 1u), n), n, Q_CHO);
+        }
     }
-    fx_buses_run(cho_in, dly_in, rev_in, wet_l, wet_r, n);
-    if (silent)
-        fx_rest_check(n);
-    else
-        fx_quiet = 0;
+    /* delay with a low-passed feedback (in the middle) */
+    if (zd && q_dly >= Q_DLY && !fx_rest_off) {
+        fx.dly_w += n;
+        rested |= 2u;
+    } else {
+        uint32_t dl = delay_samples();
+        int32_t fb = song.g[G_DFDBK] * 230, col = 2000 + song.g[G_DCOLOR] * 240, dmix = song.g[G_DMIX] * 258, x;
+        if (thr_dly && fb < thr_fb)                     /* ECHO THROW: FDBK at least ECHO's (70 % to start), gliding with it */
+            fb += ((thr_fb - fb) * thr_dly) >> 15;
+        for (i = 0; i < n; i++) {
+            x = dly_buf[(fx.dly_w - dl) & (DLY_LEN - 1u)];
+            fx.dly_lp += lp_step(x - fx.dly_lp, col);
+            dly_buf[fx.dly_w & (DLY_LEN - 1u)] =
+                (int16_t)clamp((dly_in[i] >> 1) + mulq15z(fx.dly_lp, fb), -32768, 32767);
+            fx.dly_w++;
+            x = mulq15(x << 1, dmix);
+            wet_l[i] += x;
+            wet_r[i] += x;
+        }
+        q_dly = q_step(q_dly, zd && !fx.dly_lp && !ring_any(dly_buf, DLY_LEN, fx.dly_w & (DLY_LEN - 1u), n), n, Q_DLY);
+    }
+    /* reverb: two diffusers, then the four lines (line 0's extra length moved by its LFO, which moves on at rest too) */
+    {
+        int32_t m0 = osc_sine(fx.rev_ph), m1, ma, mb;
+        fx.rev_ph += LFO_INC[30];
+        m1 = osc_sine(fx.rev_ph);
+        if (zr && q_rev >= Q_REV && !fx_rest_off) {
+            for (k = 0; k < 2u; k++)
+                for (fx.ap_i[k] = (uint16_t)(fx.ap_i[k] + n); fx.ap_i[k] >= REV_AP[k];)
+                    fx.ap_i[k] = (uint16_t)(fx.ap_i[k] - REV_AP[k]);
+            for (k = 0; k < 4u; k++) {
+                uint32_t len = k ? REV_LINE[k] : L0;
+                for (fx.line_i[k] = (uint16_t)(fx.line_i[k] + n); fx.line_i[k] >= len;)
+                    fx.line_i[k] = (uint16_t)(fx.line_i[k] - len);
+            }
+            rested |= 4u;
+        } else {
+            int32_t g = 17000 + song.g[G_RSIZE] * 104, lpk = 32767 - song.g[G_RDAMP] * 200;   /* loop gain (RT60 ~0.4..4 s), damping */
+            ma = (REV_MOD << 8) + ((m0 * REV_MOD) >> 7), mb = (REV_MOD << 8) + ((m1 * REV_MOD) >> 7);
+            for (i = 0; i < n; i++) {
+                int32_t a = mulq15(rev_in[i], 13000), o0, o1, o2, o3;
+                {
+                    int16_t *c = rev_ap;
+                    for (k = 0; k < 2u; k++) {
+                        int32_t b = c[fx.ap_i[k]], v = a + HALF0(b);
+                        c[fx.ap_i[k]] = (int16_t)clamp(v, -32768, 32767);
+                        a = b - HALF0(v);
+                        if (++fx.ap_i[k] >= REV_AP[k])
+                            fx.ap_i[k] = 0;
+                        c += REV_AP[k];
+                    }
+                }
+                {
+                    int16_t *c = rev_line;
+                    int32_t s0, s1, d0, d1, r = ma + (((mb - ma) * (int32_t)i) >> CTL_LOG2);   /* (between the two: never below 0) */
+                    uint32_t ri = fx.line_i[0] + ((uint32_t)r >> 8), rj;
+                    if (ri >= L0)                       /* (the oldest sample is at line_i: reading */
+                        ri -= L0;                       /* past it shortens line 0 by 0..2 REV_MOD) */
+                    rj = ri + 1u >= L0 ? 0u : ri + 1u;
+                    o0 = c[ri] + (((c[rj] - c[ri]) * (r & 255)) >> 8);
+                    o1 = c[B1 + fx.line_i[1]];
+                    o2 = c[B2 + fx.line_i[2]];
+                    o3 = c[B3 + fx.line_i[3]];
+                    s0 = o0 + o1, d0 = o0 - o1, s1 = o2 + o3, d1 = o2 - o3;   /* Hadamard / 2: each feeds all four */
+                    fx.line_lp[0] += lp_step(HALF0(s0 + s1) - fx.line_lp[0], lpk);
+                    fx.line_lp[1] += lp_step(HALF0(d0 + d1) - fx.line_lp[1], lpk);
+                    fx.line_lp[2] += lp_step(HALF0(s0 - s1) - fx.line_lp[2], lpk);
+                    fx.line_lp[3] += lp_step(HALF0(d0 - d1) - fx.line_lp[3], lpk);
+                    c[fx.line_i[0]] = (int16_t)clamp(mulq15z(fx.line_lp[0], g) + a, -32768, 32767);
+                    c[B1 + fx.line_i[1]] = (int16_t)clamp(mulq15z(fx.line_lp[1], g) - a, -32768, 32767);
+                    c[B2 + fx.line_i[2]] = (int16_t)clamp(mulq15z(fx.line_lp[2], g) + a, -32768, 32767);
+                    c[B3 + fx.line_i[3]] = (int16_t)clamp(mulq15z(fx.line_lp[3], g) - a, -32768, 32767);
+                    if (++fx.line_i[0] >= L0) fx.line_i[0] = 0;
+                    if (++fx.line_i[1] >= REV_LINE[1]) fx.line_i[1] = 0;
+                    if (++fx.line_i[2] >= REV_LINE[2]) fx.line_i[2] = 0;
+                    if (++fx.line_i[3] >= REV_LINE[3]) fx.line_i[3] = 0;
+                }
+                wet_l[i] += o0 + o2;
+                wet_r[i] += o1 - o3;
+            }
+            q_rev = q_step(q_rev, zr && !(fx.line_lp[0] | fx.line_lp[1] | fx.line_lp[2] | fx.line_lp[3]) &&
+                                      !ring_any(rev_line, L0, fx.line_i[0], n) &&
+                                      !ring_any(rev_line + B1, REV_LINE[1], fx.line_i[1], n) &&
+                                      !ring_any(rev_line + B2, REV_LINE[2], fx.line_i[2], n) &&
+                                      !ring_any(rev_line + B3, REV_LINE[3], fx.line_i[3], n) &&
+                                      !ring_any(rev_ap, REV_AP[0], fx.ap_i[0], n) &&
+                                      !ring_any(rev_ap + REV_AP[0], REV_AP[1], fx.ap_i[1], n), n, Q_REV);
+        }
+    }
+    fx_rest_mask = rested;
+    fx_quiet = rested == 7u ? FX_QUIET_N : 0u;
 }
 
 /* one block of the whole mix (shared with tests/hostsim.c): events -> each part
@@ -1149,12 +1162,22 @@ static void core1_parts(void *ctx)
  * parts on CPU1 too, CPU0 then running the effects and the drums alongside), each worked out from the means measured
  * and the parts' costs at each core's price, but never better than what that split measured when last used (bal_seen,
  * kept ~1 minute: a split that turned out slower is not tried again at once). A move must gain more than BAL_THR and an 8th:
- * no back and forth */
+ * no back and forth.
+ * (4 Dec 2026, Ben: "Do all") a split tried and confirmed slower (no faster than the split it left) waits twice as long
+ * each time before the next try: 1, 2, 4 .. 32 minutes, instead of a retry every minute that the parts' costs keep asking
+ * for. The waits start again from a minute when a part's cost moves by more than an 8th, or a part's sound changes */
 static uint32_t bal_s0, bal_s1, bal_n;          /* this window's sums of CPU0's and CPU1's times from the job's start (ticks) */
 static uint32_t bal_seen[1u << NPART];          /* what each split measured last (the slower core's mean, ticks) */
-static uint8_t bal_age[1u << NPART];            /* windows since (BAL_KEEP: forgotten) */
+static uint16_t bal_age[1u << NPART];           /* windows since (its hold, bal_hold_of: forgotten) */
+static uint16_t bal_hold[1u << NPART];          /* windows a split confirmed slower is kept (0: never yet, BAL_KEEP) */
+static uint8_t bal_from = 0xFFu;                /* the split the last move left (0xFF: no move at the last window) */
+static uint8_t bal_ref_due, bal_ref_mask = 0xFFu;   /* the parts' costs to watch: taken a window after a confirmation, */
+static int32_t bal_ref[NPART];                  /* under that split (bal_ref_mask; 0xFF: none) */
+static uint32_t bal_sig;                        /* the parts' sounds (engine, preset) when last looked */
 #define BAL_KEEP 80u                            /* windows (~1 minute: a split the parts' costs say is better but that
-                                                 * measured slower is tried again at most once a minute) */
+                                                 * measured slower is tried again at most once a minute, the first time) */
+#define BAL_HOLD_MAX (BAL_KEEP << 5)            /* (~32 minutes) */
+static uint32_t bal_hold_of(uint32_t m) { return bal_hold[m] ? bal_hold[m] : BAL_KEEP; }
 #ifdef FM1_TICKS_PER_US
 #define BAL_THR (40 * FM1_TICKS_PER_US)
 #else
@@ -1180,7 +1203,7 @@ static uint32_t bal_pick(uint32_t cur, int32_t m0, int32_t m1, const int32_t *c1
         p0 = p0 < 0 ? 0 : p0;
         p1 = p1 < 0 ? 0 : p1;
         p = p0 > p1 ? p0 : p1;
-        if (bal_age[m] < BAL_KEEP && (int32_t)bal_seen[m] > p)
+        if (bal_age[m] < bal_hold_of(m) && (int32_t)bal_seen[m] > p)
             p = (int32_t)bal_seen[m];               /* (measured slower when last used) */
         if (p < bp)
             bp = p, best = m;
@@ -1189,10 +1212,45 @@ static uint32_t bal_pick(uint32_t cur, int32_t m0, int32_t m1, const int32_t *c1
         best = cur;
     return best;
 }
+/* a window's end under split cur: m0, m1 the cores' mean times, c1 the parts' costs (as bal_pick), sig the parts' sounds.
+ * Returns the next split */
+static uint32_t bal_window(uint32_t cur, int32_t m0, int32_t m1, const int32_t *c1, uint32_t sig)
+{
+    uint32_t k, slow = (uint32_t)(m0 > m1 ? m0 : m1), next, moved = 0;
+    for (k = 0; k < (1u << NPART); k++)
+        bal_age[k] = (uint16_t)(bal_age[k] < 65535u ? bal_age[k] + 1u : 65535u);
+    if (bal_ref_mask == cur)                            /* a part's cost moved by more than an 8th (and 5 us) */
+        for (k = 0; k < NPART; k++) {
+            int32_t d = c1[k] - bal_ref[k];
+            d = d < 0 ? -d : d;
+            moved |= d * 8 > bal_ref[k] && d * 8 > BAL_THR;
+        }
+    if (moved || sig != bal_sig) {                      /* .. or a sound changed: the waits from a minute again */
+        for (k = 0; k < (1u << NPART); k++)
+            bal_hold[k] = 0;
+        bal_ref_mask = 0xFFu, bal_ref_due = 0;
+    }
+    bal_sig = sig;
+    if (bal_ref_due) {                                  /* (a window after the confirmation: back on the split it left) */
+        for (k = 0; k < NPART; k++)
+            bal_ref[k] = c1[k];
+        bal_ref_mask = (uint8_t)cur, bal_ref_due = 0;
+    }
+    if (bal_from < (1u << NPART) && slow >= bal_seen[bal_from]) {   /* the move did not pay: confirmed slower */
+        bal_hold[cur] = (uint16_t)(!bal_hold[cur] ? BAL_KEEP : bal_hold[cur] >= BAL_HOLD_MAX / 2u ? BAL_HOLD_MAX
+                                                                                                  : bal_hold[cur] * 2u);
+        bal_ref_due = 1;
+    }
+    bal_seen[cur] = slow;
+    bal_age[cur] = 0;
+    next = bal_pick(cur, m0, m1, c1);
+    bal_from = (uint8_t)(next != cur ? cur : 0xFFu);
+    return next;
+}
 static void core_balance(void)                  /* CPU0, after the join: the next block's split */
 {
     static uint32_t since;
-    uint32_t k;
+    uint32_t k, sig = 0;
     int32_t m0, m1, c1[NPART];
     if (++since < CORE_DWELL || bal_n < 64u)
         return;
@@ -1200,13 +1258,11 @@ static void core_balance(void)                  /* CPU0, after the join: the nex
     m1 = (int32_t)(bal_s1 / bal_n);
     bal_s0 = bal_s1 = bal_n = 0;
     since = 0;
-    for (k = 0; k < (1u << NPART); k++)
-        bal_age[k] = (uint8_t)(bal_age[k] < 255u ? bal_age[k] + 1u : 255u);
-    bal_seen[w_mask] = (uint32_t)(m0 > m1 ? m0 : m1);
-    bal_age[w_mask] = 0;
-    for (k = 0; k < NPART; k++)
+    for (k = 0; k < NPART; k++) {
         c1[k] = (int32_t)(core_peak[k] >> 4);
-    w_mask = bal_pick(w_mask, m0, m1, c1);
+        sig = sig * 65599u + trk[k].engine * 256u + trk[k].preset;
+    }
+    w_mask = bal_window(w_mask, m0, m1, c1, sig);
 }
 #else
 static void core_balance(void)                  /* CPU0, after the join: the next block's split */
@@ -1255,6 +1311,13 @@ static void mx_part_begin(track_t *t, mxpart_t *x)
     if (ti >= NPART)
         return;
     m = &mxt[ti];
+    {   /* (4 Dec 2026) no cell set (most sounds): nothing to work out */
+        uint32_t any = 0;
+        for (i = 0; i < MX_NCELL; i++)
+            any |= m->c[i].at;
+        if (!any)
+            return;
+    }
     memset(as, 0, sizeof as);
     memcpy(src, m->vs, sizeof src);
     src[MS_LFO1] = mulq15(t->lfo_val, t->lfo_fade);

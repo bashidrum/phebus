@@ -39,6 +39,7 @@ _Static_assert(sizeof stl <= sizeof undo.st, "the lane fits the undo's room");
 static uint16_t pf_col(uint32_t p);                     /* (ui_perf.c) */
 static void pf_knob_fmt(uint32_t p, uint32_t k, int32_t x, char *v, int32_t *ratio);
 static uint16_t te_dim_of(uint16_t c);                  /* (ui_op.c) */
+static void kit_browse(int32_t s);                      /* (ui_kit.c) */
 static const char *ste_short(uint32_t i) { return i < PF_NKEY ? PFD[i].pad : LST_NAME[(i - PF_NKEY) % LST_N]; }
 
 static void ste_name(uint32_t i, char *t, uint32_t n)   /* its name in words, as PERFORM's caption */
@@ -246,7 +247,12 @@ static void stl_input(uint32_t pressed)
             ui_say(ste_short(i), " NOT ON THIS STEP");
         ui.force = 1;
     }
-    panel_enc(EN_PRESET);                               /* (nothing here: no turn waits) */
+    if ((s = panel_enc(EN_PRESET)) != 0) {              /* (review of 1.0.15: PRESETS the selected voice's sound here too) */
+        if (is_drum(TSEL))
+            kit_browse(s);
+        else
+            preset_turn(s);
+    }
     if ((s = panel_enc(EN_SELECT)) != 0)                /* SELECT: the pad (ui_sel.c, its chip) */
         sel_turn(s);
     for (k = 0; k < 4u; k++) {
@@ -400,7 +406,8 @@ static void stl_draw(void)
         cv_begin(240, 124, C_BLACK);
         for (j = 0; j < 16u; j++) {                     /* the pad's steps */
             uint32_t s = stl_pg * 16u + j, h = (stl_held >> j) & 1u;
-            int32_t x = 4 + (int32_t)(j % 8u) * 29, y = 30 + (int32_t)(j / 8u) * 24;
+            int32_t x = 4 + (int32_t)(j % 8u) * 29, y = 34 + (int32_t)(j / 8u) * 22;   /* (review of 1.0.15: the lines
+                                                         * above 18 px apart; the tiles 20 tall) */
             if (s >= stl.len)
                 continue;
             if (bit64(on, s)) {                         /* (a move: one bar across its steps, its amount at its start) */
@@ -408,9 +415,9 @@ static void stl_draw(void)
                 int join = j % 8u != 7u && s + 1u < stl.len && bit64(on, s + 1u) && (uint32_t)bit64(sm, s + 1u) == sp;
                 int first = !(j % 8u) || !bit64(on, s - 1u) || (uint32_t)bit64(sm, s - 1u) != sp;
                 uint16_t bg = stl.act ? pf : poff;
-                cv_rect(x, y, join ? 29 : 27, 22, h ? C_WHITE : bg);
+                cv_rect(x, y, join ? 29 : 27, 20, h ? C_WHITE : bg);
                 if (h && join)
-                    cv_rect(x + 27, y, 2, 22, bg);
+                    cv_rect(x + 27, y, 2, 20, bg);
                 if (first && sp && ka >= 0) {
                     const pev_t *e = ste_span_at(sel, s);
                     int32_t r;
@@ -420,23 +427,23 @@ static void stl_draw(void)
                         n++;
                     pf_knob_fmt(ste_pad(sel), (uint32_t)ka, ste_amt_of(sel, e), a, &r);
                     if (text_w(&FONT_S, a) + 4 <= (int32_t)n * 29 - 2)
-                        cv_text(x + 3, y + 3, &FONT_S, a, stl.act || h ? C_BLACK : TE_G4);
+                        cv_text(x + 3, y + 2, &FONT_S, a, stl.act || h ? C_BLACK : TE_G4);
                 }
             } else {
-                op_box(x, y, 27, 22, h ? C_WHITE : j % 4u ? TE_G2 : TE_G3);
+                op_box(x, y, 27, 20, h ? C_WHITE : j % 4u ? TE_G2 : TE_G3);
             }
             if (song.playing && s == stl_pos)
-                cv_rect(x, y + 20, 27, 2, C_WHITE);
+                cv_rect(x, y + 18, 27, 2, C_WHITE);
         }
         for (j = 0; j < stl_pages() && j < 4u; j++) {   /* the page tiles on black keys 1 to 4 (the drum screen's, at the PADS
                                                          * line's right end, under the name): the one shown light, the others
                                                          * grey; the playhead a white line under its bar */
             int32_t x = 158 + (int32_t)j * 20;
             char lb[2] = {(char)('1' + j), 0};
-            cv_rect(x, 14, 18, 12, j == stl_pg ? TE_G4 : TE_G1);
-            te_text_c(x + 9, 12, lb, j == stl_pg ? C_BLACK : TE_G4);
+            cv_rect(x, 19, 18, 12, j == stl_pg ? TE_G4 : TE_G1);
+            te_text_c(x + 9, 17, lb, j == stl_pg ? C_BLACK : TE_G4);
             if (song.playing && stl_pos / 16u == j)
-                cv_rect(x, 27, 18, 2, C_WHITE);
+                cv_rect(x, 31, 18, 2, C_WHITE);
         }
         {   /* (review, Ben: "Same columns as the steps") the other pads' moves, in the same two rows of 8 as the steps, under
              * the same columns, a bar a run, named, dark (a mute's in its voice's dark shade); one over one already drawn
@@ -465,7 +472,7 @@ static void stl_draw(void)
                         continue;
                     while (w + 1u < 16u && (w + 1u) % 8u && (m >> (w + 1u)) & 1u)
                         w++;
-                    x = 4 + (int32_t)(e0 % 8u) * 29, wd = (int32_t)(w - e0 + 1u) * 29 - 2, y = 85 + (int32_t)(e0 / 8u) * 12;
+                    x = 4 + (int32_t)(e0 % 8u) * 29, wd = (int32_t)(w - e0 + 1u) * 29 - 2, y = 80 + (int32_t)(e0 / 8u) * 18;
                     cv_rect(x, y, wd, 11, bg);
                     if (now)
                         cv_rect(x, y + 10, wd, 1, C_WHITE);
@@ -480,7 +487,7 @@ static void stl_draw(void)
             char r[24];
             int32_t x;
             str_cpy(t, ste_short(sel), sizeof t);
-            x = cv_text_tall_n(4, -3, t, stl.act ? pc : TE_G3, 9) + 6;
+            x = cv_text_tall_n(4, 2, t, stl.act ? pc : TE_G3, 9) + 6;
             if (hs < NSTEP) {
                 str_cpy(t, "STEP ", sizeof t);
                 fmt_int(t + 5, (int32_t)hs + 1);
@@ -504,7 +511,7 @@ static void stl_draw(void)
                         r[e] = 0;
                 }
             }
-            cv_text(x, 13, &FONT_S, r, np >= PEV_N && stl.act ? C_WHITE : TE_G3);
+            cv_text(x, 18, &FONT_S, r, np >= PEV_N && stl.act ? C_WHITE : TE_G3);
         }
         cv_h = 131 - SG_BODY_Y;                        /* (down to the tab row) */
         cv_blit(0, SG_BODY_Y);

@@ -53,6 +53,16 @@ static const char *const CT_NAME[CT_N] = {
     [CT_FLTR] = "FLTR", [CT_DAMP] = "AMP", [CT_DLFO] = "LFO", [CT_CHROM] = "CHRM", [CT_DEVICE] = "DEV",
     [CT_SAVER] = "SAVR", [CT_SPATT] = "PATT", [CT_KITS] = "KITS", [CT_STUT] = "STUT", [CT_PROJ] = "PROJ",
 };
+/* (review of 1.0.15, Ben 4 Dec 2026: "Spell out where it fits", keeping the Rytm's SRC, FLTR, AMP) each tab's whole word, used
+ * where the row has the room beside the page count and the -/+ legend with its words; where not, the tab with the most to
+ * lose goes back to its short word first (nav_tabs). 0: the short word is the word */
+static const char *const CT_LONG[CT_N] = {
+    [CT_FILT] = "FILTER", [CT_FENV] = "FILTER", [CT_MATRIX] = "MATRIX", [CT_INS] = "INSERT", [CT_SENDS] = "SENDS",
+    [CT_SLICER] = "SLICER", [CT_DFILT] = "KIT FLT", [CT_DINS] = "INSERT", [CT_DSENDS] = "SENDS", [CT_DSLICER] = "SLICER",
+    [CT_GLOBAL] = "GLOBAL", [CT_SYSTEM] = "SYSTEM", [CT_PRESETS] = "PRESETS", [CT_TOOLS] = "TOOLS", [CT_PATT] = "PATTERN",
+    [CT_CHROM] = "CHROMATIC", [CT_DEVICE] = "DEVICE", [CT_SAVER] = "SAVER", [CT_SPATT] = "PATTERN", [CT_STUT] = "STUTTER",
+    [CT_PROJ] = "PROJECT",
+};
 /* the drum screen's FX tab: where each category starts among its halves (ui_drum.c dbus_page: INSERT, SENDS,
  * SLICER, then the kit's FILTER, EDIT's). (Review 26 Nov, Ben's picker "One white MIX screen": the whole mix's MIX is the
  * one MIX screen every voice shows, the PAGES' DELAY, REV/CHO, MASTER, no longer halves of the drum screen) */
@@ -354,7 +364,7 @@ static void nav_tabs(uint16_t col, const char *banner, uint32_t *cache)
     uint32_t sig = c * 7u + k * 131u + n * 977u + col * 31u + v * 7919u;
     const uint8_t *g = b < NB ? nav_group(b, &ng) : 0;
     const char *pm, *pp;
-    char nm[6][8];
+    char nm[6][10];
     int32_t x = 4, gap = 6, xr = 236;
     pm_words(&pm, &pp);
     pm_shown_m = pm, pm_shown_p = pp;
@@ -404,9 +414,27 @@ static void nav_tabs(uint16_t col, const char *banner, uint32_t *cache)
             fmt_int(p + str_len(p), (int32_t)n);
             pw = (int32_t)text_w(&FONT_S, p) + 6;
         }
-        for (i = 0; i < ng; i++) {
-            str_cpy(nm[i], CT_NAME[g[i]] ? CT_NAME[g[i]] : "", sizeof nm[i]);
-            tw += cv_text_tight(0, 0, nm[i], 0, 0) + (i ? gap : 0) + (nav_div(g[i]) && i ? 8 : 0);
+        {   /* the whole words where they fit with everything else shown; else the short ones, the longest first */
+            int32_t room = ((pm || pp) ? 236 - pm_width(pm, pp) - 6 : 236) - pw - 4, gain;
+            uint32_t lng = 0, worst;
+            for (i = 0; i < ng; i++)
+                lng |= (uint32_t)(CT_LONG[g[i]] != 0) << i;
+            for (;;) {
+                tw = 0;
+                for (i = 0; i < ng; i++) {
+                    str_cpy(nm[i], (lng >> i) & 1u ? CT_LONG[g[i]] : CT_NAME[g[i]] ? CT_NAME[g[i]] : "", sizeof nm[i]);
+                    tw += cv_text_tight(0, 0, nm[i], 0, 0) + (i ? gap : 0) + (nav_div(g[i]) && i ? 8 : 0);
+                }
+                if (tw <= room || !lng)
+                    break;
+                for (i = 0, worst = 0, gain = -1; i < ng; i++)
+                    if ((lng >> i) & 1u) {
+                        int32_t d = text_w(&FONT_S, CT_LONG[g[i]]) - text_w(&FONT_S, CT_NAME[g[i]]);
+                        if (d > gain)
+                            gain = d, worst = i;
+                    }
+                lng &= ~(1u << worst);
+            }
         }
         for (bare = 0; bare < 4u; bare++) {             /* 0 all; 1 the legend's word gone; 2 the page count too; 3 (SAVE's
                                                          * six) the legend too */
@@ -438,7 +466,7 @@ static void nav_tabs(uint16_t col, const char *banner, uint32_t *cache)
             cv_rect(x - 2, 4, w + 4, 17, cc);
             cv_text_tight(x, 5, nm[i], C_BLACK, 1);
         } else {
-            cv_text_tight(x, 5, nm[i], mix ? TE_G4 : col == TE_G4 ? TE_G3 : TE_MID[v], 1);
+            cv_text_tight(x, 5, nm[i], mix ? TE_G4 : col == TE_G4 ? TE_G3 : TE_TXT[v], 1);
         }
         x += w + gap;
     }

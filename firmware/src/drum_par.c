@@ -7,9 +7,9 @@ static const char *const N_DSNOISE[] = {"OFF", "WHITE", "METAL", "CYM", "CHIP", 
 static const char *const N_DSFT[] = {"OFF", "LP", "BP", "HP", "LP+", "BP+", "HP+"};   /* + : the tone through it too */
 static const char *const N_DLDST[] = {"PITCH", "CUT", "RESO", "LEVEL"};   /* (wave 8: RESO, one spelling) */
 /* (wave 12) DEST on each machine: the four, then every knob that can be wiggled (drum_snd.c DLD_HEX, DLD_SYN, in order) */
-static const char *const N_DLDST_HEX[] = {"PITCH", "CUT", "RESO", "LEVEL", "FINE", "ATK", "DEC", "SLOPE", W_PAMT, W_PDEC,
-                                          "M PIT", "FM", "T LVL", "T PIT", "DRIVE", "DIST", "CRUSH", "REV", "DEL"};
-static const char *const N_DLDST_SYN[] = {"PITCH", "CUT", "RESO", "LEVEL", "FINE", "SWEEP", "SWTIM", "HOLD", "DECAY", "TONE",
+static const char *const N_DLDST_HEX[] = {"PITCH", "CUT", "RESO", "LEVEL", "FINE", "ATTACK", "DECAY", "SLOPE", W_PAMT,
+                                          W_PDEC, "M PITCH", "FM", "T LEVEL", "T PITCH", "DRIVE", "DISTORT", "CRUSH", "REV", "DEL"};
+static const char *const N_DLDST_SYN[] = {"PITCH", "CUT", "RESO", "LEVEL", "FINE", "SWEEP", "SW TIME", "HOLD", "DECAY", "TONE",
                                           "PART2", "P2LVL", "CLICK", W_NSLVL, W_NSHLD, W_NSDEC, "ENV", "HPF", "CHIP", "DRIVE",
                                           "REV", "DEL"};
 _Static_assert(sizeof N_DLDST_HEX / sizeof N_DLDST_HEX[0] == DL_N + NDLD_HEX &&
@@ -20,7 +20,7 @@ static const char *const N_DLMOD[] = {"TRIG", "FREE", "ONE"};
 static const param_desc_t DS_DESC[DS_N] = {
     [DS_WAVE] = DE("WAVE", N_DSWAVE, 1), [DS_NOISE] = DE("NOISE", N_DSNOISE, 0),
     [DS_TUNE] = DD("TUNE", F_INT, 0, 127, 60), [DS_FINE] = DD("FINE", F_INT, 0, 15, 0),
-    [DS_SWEEP] = DD("SWEEP", F_INT, 0, 96, 0), [DS_SWTIME] = DD("SWTIME", F_INT, 0, 127, 40),
+    [DS_SWEEP] = DD("SWEEP", F_INT, 0, 96, 0), [DS_SWTIME] = DD("SW TIME", F_INT, 0, 127, 40),
     [DS_HOLD] = DD("HOLD", F_INT, 0, 127, 0), [DS_DECAY] = DD("DECAY", F_INT, 0, 127, 60),
     [DS_TONE] = DD("TONE", F_INT, 0, 127, 100), [DS_PART2] = DD("PART2", F_INT, 0, 127, 0),
     [DS_P2LVL] = DD("P2 LVL", F_INT, 0, 127, 0), [DS_CLICK] = DD("CLICK", F_INT, 0, 127, 0),
@@ -45,11 +45,11 @@ static const param_desc_t DNOTE_DESC = DD("NOTE", F_SEMI, -48, 48, 0);   /* (chr
 /* a HEX byte's descriptor as the sound's model reads it (the DRUM model's are params.c GP's, G_HXMODEL ..) */
 static const param_desc_t *hex_desc_m(uint32_t m, uint32_t id)
 {
-    static const param_desc_t SN[] = {DD("PSLOPE", F_INT, -64, 62, 0), DD(W_PAMT, F_INT, 0, 127, 0),
+    static const param_desc_t SN[] = {DD("P SLOPE", F_INT, -64, 62, 0), DD(W_PAMT, F_INT, 0, 127, 0),
                                       DD(W_PDEC, F_INT, 0, 127, 30), DD(W_NSFRQ, F_INT, 0, 127, 120),
-                                      DD("MIX", F_INT, 0, 127, 90), DD("REPT", F_INT, 0, 127, 0)};
+                                      DD("MIX", F_INT, 0, 127, 90), DD("REPEAT", F_INT, 0, 127, 0)};
     static const param_desc_t CY[] = {DD("FINE", F_INT, -64, 62, 0), DD("MOD2", F_INT, 0, 127, 60),
-                                      DD("PIT2", F_INT, 0, 127, 120), DD("PIT1", F_INT, 0, 127, 90),
+                                      DD("PITCH 2", F_INT, 0, 127, 120), DD("PITCH 1", F_INT, 0, 127, 90),
                                       DD("MOD1", F_INT, 0, 127, 60), DE("WAVES", N_HXWAV2, 22)};
     static const param_desc_t AUX_DRUM = DE("MOD", N_HXMODW, 0);
     static const uint8_t AT[22] = {9, 9, 9, 0, 9, 9, 9, 9, 1, 2, 3, 4, 9, 9, 9, 9, 9, 9, 9, 5, 9, 9};

@@ -14,7 +14,7 @@
 typedef struct {
     jn_dco_t dco;
     jn_vcf_t vcf;
-    int64_t dc;                  /* the 1.59 Hz coupling after the DCO */
+    int32_t dc[2];               /* the 1.59 Hz coupling after the DCO (juno_dsp.c jn_dc_block: whole, fraction) */
 } jn_voice_t;
 typedef struct {
     jn_voice_t v[NVOICE];
@@ -74,7 +74,7 @@ static void juno_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         int32_t x = jn_dco(&V->dco, m->inc, wave != 1u, wave != 0u, pw, sub, noi);
         if (drv)
             x = softclip(x * (int32_t)(16u + drv / 2u) / 16);
-        x = jn_vcf_run(&V->vcf, &k, jn_dc_block(x, &V->dc));
+        x = jn_vcf_run(&V->vcf, &k, jn_dc_block(x, V->dc));
         out[i] += voice_amp(x, m, i) << 1;           /* (a voice peaks near VOICE_FS, as ANALOG's) */
     }
     }

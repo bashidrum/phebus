@@ -197,13 +197,18 @@ static void drum_lock_turn(uint32_t id, int32_t s, uint32_t role)
     dk_touch = (uint8_t)id;
     sync_reload = 1;
 }
-/* TRIG with trigs held: knob k of the half shown (0 VEL 1 RETRIG 2 NUDGE 3 COND, 4 CHANCE 5 LENGTH 6 CURVE, 7 NOTE: a
- * pitch lock, as chromatic mode records) */
+/* (review of 1.0.15, Ben 4 Dec 2026: "Match the synth") the drum TRIG's knobs in the synth TRIG's places: what they share in the
+ * same slots (VEL KNOB 3 and COND KNOB 4 on 1/2, RETRIG KNOB 2 and NUDGE KNOB 3 on 2/2), NOTE where the synth's is, CHANCE beside
+ * COND, the retrig's LENGTH and CURVE round RETRIG. DT_SLOT[the place, 0..7] = the value (0 VEL 1 RETRIG 2 NUDGE 3 COND, 4
+ * CHANCE 5 LENGTH 6 CURVE, 7 NOTE) */
+static const uint8_t DT_SLOT[8] = {7, 4, 0, 3, 5, 1, 2, 6};
+/* TRIG with trigs held: knob k of the half shown (its value: DT_SLOT; 7 NOTE: a pitch lock, as chromatic mode records) */
 static void drum_trig_turn(uint32_t k, int32_t s)
 {
-    uint32_t w, len = trk_len(TDRUM), sl = dpg_half() * 4u + k;
+    uint32_t w, len = trk_len(TDRUM), sl = DT_SLOT[(dpg_half() * 4u + k) & 7u];
+    sg_dk_enc = (uint8_t)(EN_K1 + k);
     if (sl == 7u) {
-        drum_lock_turn(DSP_NOTE, s, EN_K4);
+        drum_lock_turn(DSP_NOTE, s, EN_K1 + k);
         return;
     }
     sg_undo(TDRUM);
@@ -269,6 +274,39 @@ static void drum_held_oct(uint32_t up)
         work_say(b, n == 1u ? " LOCK OFF" : " LOCKS OFF", 3u);
     }
     dk_touch = 0xFF;                                    /* (OCT- again: every lock) */
+}
+/* (review of 1.0.15, Ben 4 Dec 2026: "the legend names what the next press does") OCT- with steps held, the next press's word:
+ * LOCK (the lock of the knob last turned in this hold), LOCKS (every lock of the steps), STEP (the step itself: on TRIG, or no
+ * lock left). The drums' FX tab: LOCKS (the half's) */
+static const char *sg_oct_word(void)
+{
+    const track_t *t = TSEL;
+    uint32_t w, len = trk_len(t), any = 0, k;
+    if (is_drum(t)) {
+        if (dpg_bus())
+            return "LOCKS";
+        if (!drum_pg)
+            return "STEP";
+        if (dk_touch != 0xFFu)
+            return "LOCK";
+        for (w = 0; w < 16u; w++) {
+            uint32_t idx = sg_page() * 16u + w;
+            if ((sg_held >> w) & 1u && idx < len && dt_has(idx, drum_lane & 15u))
+                any |= dt_lk_n(idx, drum_lane & 15u) != 0u;
+        }
+        return any ? "LOCKS" : "STEP";
+    }
+    if (!syn_tab)
+        return "STEP";
+    if (syn_touch != 0xFFu)
+        return "LOCK";
+    for (w = 0; w < 16u; w++) {
+        uint32_t idx = sg_page() * 16u + w;
+        if ((sg_held >> w) & 1u && idx < len)
+            for (k = 0; k < NLOCK; k++)
+                any |= t->lock[k].step == idx;
+    }
+    return any ? "LOCKS" : "STEP";
 }
 
 /* ---- drawing */
@@ -346,23 +384,24 @@ static uint32_t drum_trig_sig(uint32_t l, uint32_t bank)
     }
     return s + sg_held * 3u + (song.playing ? TDRUM->seq_idx % len + 1u : 0u) * 65537u;
 }
-/* the dials (PHEBUS wave 3; wave 4: every voice's, in its colour): label over each knob, a ring, the value in one tall face
- * (a locked one inverted); the touched knob's label inverted and its value underlined. Each knob a 60 px column: the ring
- * at its left, the value in the 40 px after it (DIAL_VX .. + DIAL_VW). Five letters there take a narrower step (7 px, the
- * others 8), so no value reaches the next column's ring (wave 3 had "PITCH" against it, Ben's drum LFO page); longer
- * ones are cut to six, set a pixel closer (dval_fit, review V2). dial_over counts any drawn past its column (tests/ui_pages_test.c) */
-#define DIAL_VX 17                                      /* the value's start in its column */
-#define DIAL_VW 40                                      /* its room */
+/* the dials (PHEBUS wave 3; wave 4: every voice's, in its colour): each knob a 60 px column, its label at the top, the value
+ * under it (a locked one inverted); the touched knob's label inverted and its value underlined. (Review of 1.0.15, Ben 4 Dec
+ * 2026: "Bar instead of ring") where the value is, a 2 px bar the column's width under the label, in place of the 13 px ring at
+ * the column's left, so the value has the whole column: up to three letters in the large face (16 px a letter), up to seven
+ * in the tall face at the font's own 8 px a letter (until 1.0.15 squeezed to 7 beside the ring: CHROM read CHRDM). Nothing is
+ * cut: dial_over counts any value past its column (0, always: tests/ui_pages_test.c) */
+#define DIAL_CW 56                                      /* a column's room (60 apart: 4 px clear of the next) */
+#define DIAL_BAR_Y 22                                   /* the bar's top row in the band (2 px): 6 px under the label */
+#define DIAL_VAL_Y 26                                   /* the value's top (its capitals: rows 4 .. 23 of the 32), 6 px under it */
+#define DIAL_VX 1                                       /* the value's start in its column */
+#define DIAL_VW DIAL_CW                                 /* its room */
 static uint32_t dial_over;                              /* values drawn past their column (0, always) */
 static uint32_t dials_y = SG_KNOB_Y;                    /* where the dials go (PHEBUS wave 6: PERFORM's lower) */
 static const uint16_t *dial_tint;                       /* (wave 7) a colour a knob (HOME, the mixer); 0: col for all four */
 static uint8_t dial_mark;                               /* (wave 11) a bit a knob: something is mapped onto it (ui_map.c) */
-static int32_t dial_adv(const char *s) { return str_len(s) >= 5u ? 7 : 8; }
-static int32_t dial_w(const char *s) { return (int32_t)str_len(s) * dial_adv(s); }
-/* (review V2: the dictionary's words have six letters at most) six letters start 2 px nearer the ring and keep 4 px clear of
- * the next one; fewer keep the old 7 */
-static int32_t dial_vx(const char *s) { return str_len(s) >= 6u ? DIAL_VX - 2 : DIAL_VX; }
-static int dial_wide(const char *s) { return dial_vx(s) + dial_w(s) > (str_len(s) >= 6u ? 57 : DIAL_VX + DIAL_VW - 3); }
+static int dial_big(const char *s) { return str_len(s) * 16u - 2u <= (uint32_t)DIAL_CW; }   /* the large face fits */
+static int32_t dial_w(const char *s) { return dial_big(s) ? (int32_t)str_len(s) * 16 - 2 : (int32_t)str_len(s) * 8 - 1; }
+static int dial_wide(const char *s) { return DIAL_VX + dial_w(s) > DIAL_CW + 1; }
 static int32_t cv_text_tall_n(int32_t x, int32_t y, const char *s, uint16_t c, int32_t adv)   /* FONT_S x2 tall, adv a letter */
 {
     const felucca_font_t *f = &FONT_S;
@@ -378,6 +417,69 @@ static int32_t cv_text_tall_n(int32_t x, int32_t y, const char *s, uint16_t c, i
         x += adv;
     }
     return x;
+}
+static void dial_value(int32_t x, int32_t y, const char *s, uint16_t c)   /* the large face where it fits, else the tall one */
+{
+    if (dial_big(s))
+        cv_text(x, y, &FONT_L, s, c);
+    else
+        cv_text_tall_n(x, y, s, c, 8);
+}
+/* the bar: kind 1 a position (ratio 0..1000, from the left), 2 an amount either side of the middle (-64..64), 0 none (a choice
+ * with no position: its track alone). The part up to the value in c, the rest dark; a white end where the value is */
+static void dial_bar(int32_t x0, int32_t y, uint32_t kind, int32_t v, uint16_t c, uint16_t dim)
+{
+    int32_t w = DIAL_CW, m = x0 + w / 2;
+    cv_rect(x0, y, w, 2, dim);
+    if (kind == 1u) {
+        int32_t e = clamp(v, 0, 1000) * (w - 2) / 1000;
+        cv_rect(x0, y, e, 2, c);
+        cv_rect(x0 + e, y, 2, 2, C_WHITE);
+    } else if (kind == 2u) {
+        int32_t e = clamp(v, -64, 64) * (w / 2) / 64;
+        if (e > 0)
+            cv_rect(m, y, e, 2, c);
+        else if (e < 0)
+            cv_rect(m + e, y, -e, 2, c);
+        cv_rect(m + e - 1, y, 2, 2, C_WHITE);
+    }
+}
+/* (review of 1.0.15, Ben 4 Dec 2026: "red REC bar") the message bar is red, the record colour, while it says the voice records */
+static int msg_rec(void)
+{
+    return (song.rec || sr_on) && ui.msg[0] == 'R' && ui.msg[1] == 'E' && ui.msg[2] == 'C';
+}
+/* one column: the label (inverted when hot), the bar, the value (frame 1 inverted: locked; 2 boxed: a map set), the hot
+ * underline, the mapped mark */
+static void dial_col(int32_t x0, const char *lab, uint16_t lc, uint32_t hot, uint32_t kind, int32_t v, uint16_t bc,
+                     const char *val, uint16_t vc, uint32_t frame, uint32_t mark)
+{
+    int32_t vx = x0 + DIAL_VX, vw = dial_w(val);
+    if (hot) {
+        cv_rect(x0, 4, text_w(&FONT_S, lab) + 2, 16, lc);
+        cv_text(x0 + 1, 4, &FONT_S, lab, C_BLACK);
+    } else {
+        cv_text(x0 + 1, 4, &FONT_S, lab, lc);
+    }
+    dial_bar(x0, DIAL_BAR_Y, kind, v, bc, TE_G2);
+    dial_over += dial_wide(val);
+    if (frame == 1u) {                                  /* locked on the trig held: inverted (the Rytm's way) */
+        cv_rect(vx - 3, DIAL_VAL_Y + 1, vw + 6, 26, vc);
+        dial_value(vx, DIAL_VAL_Y, val, C_BLACK);
+    } else {
+        if (frame == 2u)
+            op_box(vx - 3, DIAL_VAL_Y + 1, vw + 6, 26, vc);
+        dial_value(vx, DIAL_VAL_Y, val, vc);
+    }
+    if (hot)
+        cv_rect(vx, DIAL_VAL_Y + 28, vw, 2, lc);
+    if (mark) {                                         /* (wave 11) mapped: a small wave, the voice's, at the column's right */
+        int32_t mx = x0 + DIAL_CW - 9, my = vw <= DIAL_CW - 12 ? DIAL_VAL_Y + 18 : 8;
+        if (my == 8 && text_w(&FONT_S, lab) > DIAL_CW - 12)
+            return;
+        cv_rect(mx, my + 2, 2, 2, bc), cv_rect(mx + 2, my, 2, 2, bc), cv_rect(mx + 4, my + 2, 2, 2, bc);
+        cv_rect(mx + 6, my + 4, 2, 2, bc), cv_rect(mx + 8, my + 2, 1, 2, bc);
+    }
 }
 /* the 27 keys as a piano (CHROMATIC's; review V8: ARP > KEY's too): white 15 px, black over them; the keys in on lit in col,
  * the unlit white ones grey; a dot on the keys in dot (CHROMATIC: the sound's own pitch; KEY: the root) */
@@ -420,39 +522,19 @@ static void op_dials(const char *const lab[4], const char *const val[4], const i
     cv_begin(240, 58, C_BLACK);
     cv_rect(0, 1, 240, 1, TE_G1);
     if (ui.msg_t) {                                     /* a message: a white bar */
-        cv_rect(0, 14, 240, 32, C_WHITE);
+        cv_rect(0, 14, 240, 32, msg_rec() ? TE_RED : C_WHITE);   /* (review of 1.0.15: red while recording) */
         cv_text((240 - text_w(&FONT_S, ui.msg)) / 2, 22, &FONT_S, ui.msg, C_BLACK);
         cv_blit(0, dials_y);
         return;
     }
     for (k = 0; k < 4u; k++) {
-        int32_t x0 = 2 + 60 * (int32_t)k, vx = x0 + dial_vx(val[k]), vw;
+        int32_t x0 = 2 + 60 * (int32_t)k;
         uint32_t hot = ui.hot_t && ui.hot_col == k, lk = (locked >> k) & 1u;
         uint16_t c = (dim >> k) & 1u ? TE_G3 : (dim >> (4u + k)) & 1u ? TE_G4 : dial_tint ? dial_tint[k] : col;   /* (wave 5: dim bits 4..7, a shared
                                                          * value on a voice's page: white-grey, not the voice's colour) */
         if (!lab[k][0])
             continue;
-        if (hot) {
-            cv_rect(x0, 4, text_w(&FONT_S, lab[k]) + 2, 16, c);
-            cv_text(x0 + 1, 4, &FONT_S, lab[k], C_BLACK);
-        } else {
-            cv_text(x0 + 1, 4, &FONT_S, lab[k], c);
-        }
-        te_dial(x0 + 7, 38, 6, ratio[k], c, TE_G2);
-        if ((dial_mark >> k) & 1u) {                    /* (wave 11) mapped: a small wave mark under the ring, the voice's */
-            cv_rect(x0 + 3, 49, 2, 2, c), cv_rect(x0 + 5, 47, 2, 2, c), cv_rect(x0 + 7, 49, 2, 2, c), cv_rect(x0 + 9, 51, 2, 2, c);
-            cv_rect(x0 + 11, 49, 2, 2, c);
-        }
-        vw = dial_w(val[k]);
-        dial_over += dial_wide(val[k]);                 /* (its ink and a clear gap: wave 3's 40 px "PITCH" touched the next ring) */
-        if (lk) {                                       /* locked on the trig held: inverted (the Rytm's way) */
-            cv_rect(vx - 3, 21, vw + 5, 34, c);
-            cv_text_tall_n(vx, 22, val[k], C_BLACK, dial_adv(val[k]));
-        } else {
-            cv_text_tall_n(vx, 22, val[k], c, dial_adv(val[k]));
-        }
-        if (hot)
-            cv_rect(vx - 1, 56, vw + 1, 2, c);
+        dial_col(x0, lab[k], c, hot, ratio[k] < 0 ? 0u : 1u, ratio[k], c, val[k], c, lk, (dial_mark >> k) & 1u);
     }
     cv_blit(0, dials_y);
 }
@@ -461,10 +543,10 @@ static void drum_dials(const char *const lab[4], const char *const val[4], const
 {
     op_dials(lab, val, ratio, locked, dim, TE_DRUM, sig, cache);
 }
-/* a value made to fit its column (40 px: six letters of the tall face at most, narrower) */
+/* a value made to fit its column (56 px: seven letters of the tall face at most) */
 static void dval_fit(char *b)
 {
-    while (str_len(b) > 6u)
+    while (str_len(b) > 7u)
         b[str_len(b) - 1u] = 0;
 }
 
@@ -882,16 +964,16 @@ static void drum_main_draw(void)
             if (xi >= 0)
                 c = dpat.x[xi];
             for (k = 0; k < 4u; k++) {
-                uint32_t sl = h * 4u + k;
+                uint32_t sl = DT_SLOT[(h * 4u + k) & 7u];
                 lab[k] = TL[sl];
-                if (first < 0 && sl == 4u) {            /* TRIG 2/2, nothing held: the drums' SPICE (spice.c) */
+                if (first < 0 && h == 1u && k == 0u) {  /* TRIG 2/2, nothing held: the drums' SPICE (spice.c) */
                     lab[k] = "SPICE";
                     fmt_int(v[k], drum_spice);
                     str_cpy(v[k] + str_len(v[k]), "%", 2);
                     ratio[k] = drum_spice * 10;
                     continue;
                 }
-                if (first < 0 && sl) {
+                if (first < 0 && sl) {                  /* (nothing held: only VEL, KNOB 3, the new hits') */
                     str_cpy(v[k], "--", 4);
                     dim |= 1u << k;
                     continue;
@@ -1068,8 +1150,8 @@ static void drum_grid_input(uint32_t pressed)
                 drum_trig_turn(k, s);
             else if (!k && dpg_half() == 1u)            /* TRIG 2/2: SPICE, 0..100 % (spice.c) */
                 drum_spice = (uint8_t)clamp(drum_spice + accel(EN_K1, s, 100), 0, 100);
-            else if (!k)
-                drum_newvel = (uint8_t)clamp(drum_newvel + accel(EN_K1, s, 126), 1, 127);
+            else if (k == 2u && dpg_half() == 0u)       /* (review of 1.0.15: VEL on KNOB 3, as the synth's) */
+                drum_newvel = (uint8_t)clamp(drum_newvel + accel(EN_K3, s, 126), 1, 127);
             else
                 ui_message("HOLD A STEP");             /* (wave 7: a key is a step) */
         } else if ((id = dpg_id(k)) != 0xFFu) {

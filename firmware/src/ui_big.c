@@ -221,7 +221,7 @@ static int lst_name(const lst_s *L, uint32_t i, char *b)
     } else if (L->sk == SK_SOUND) {
         str_cpy(b, KIND_NAME[lane_of_white_o(i, DG_SEL)], 24);
     } else if (!L->d) {                                 /* (a Type) */
-        str_cpy(b, VTYPES[i].name, 24);
+        str_cpy(b, VTYPES[i].big, 24);                  /* (review of 1.0.15: the long names) */
         return vtype_fits(TSEL, i) || i == L->cur;
     } else if (L->d->names == N_PROG) {
         str_cpy(b, N_PROG[i % NHPROG], 24);             /* (29 Nov 2026: the progression's whole name) */
@@ -311,8 +311,12 @@ static void lst_draw(uint32_t kind, int32_t cy, uint32_t rows, uint32_t top)
         }
     if (rows < 2u)
         return;
-    if (lst_cat(&L, L.cur, b))                          /* the chosen one's group, at the top: it changes as the list crosses */
-        big_text(4, 1u, b, 24u, L.col);
+    if (lst_cat(&L, L.cur, b)) {                        /* the chosen one's group, at the top: it changes as the list crosses;
+                                                         * (review of 1.0.15) a 1 px rule and 4 px under it, so the heading
+                                                         * never reads as one of the names below */
+        big_text(0, 1u, b, 24u, L.col);
+        cv_rect(4, 16, 232, 1, L.col);
+    }
     lst_foot(&L, at, nv, b);
     big_text(214, 1u, b, 28u, TE_G3);
 }

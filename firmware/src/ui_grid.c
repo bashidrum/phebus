@@ -98,7 +98,7 @@ static int32_t chain_next(uint32_t s);                  /* (28 Nov 2026, project
 static uint32_t chain_bars(void);                       /* the pattern playing's length in bars) */
 static void patt_vals(const track_t *t, uint32_t h, const char *lab[4], char v[4][12], int32_t ratio[4], uint32_t *dim)
 {
-    static const char *const L[4] = {"GATE", "DIV", "SWING", "STEPS"};
+    static const char *const L[4] = {"GATE", "DIVIDE", "SWING", "STEPS"};
     uint32_t k;
     if (h == 1u || h == 2u) {                           /* PATTERN 2/2: SHIFT; A-D: the pattern */
         for (k = 0; k < 4u; k++)
@@ -106,6 +106,9 @@ static void patt_vals(const track_t *t, uint32_t h, const char *lab[4], char v[4
         if (h == 1u) {
             lab[0] = "SHIFT";
             str_cpy(v[0], "--", 8);   /* (review V5: an action, as hold SEQ's SHIFT) */
+            lab[3] = "FILL";                            /* (4 Dec 2026) FILL MODE: AUTO (the library), STEPS (FILL / NOFL steps) */
+            str_cpy(v[3], fill_mode ? "STEPS" : "AUTO", 8);
+            ratio[3] = fill_mode ? 1000 : 0;
         } else {
             int32_t p = patt_shown();
             lab[0] = "PATT";
@@ -173,13 +176,13 @@ static void patt_tiles(int32_t y0)
                 next = (live_req == (int8_t)i || (live_req < 0 && cn == (int32_t)i)) && !on;   /* (CHAIN: its next, framed) */
         char b[2] = {(char)('A' + i), 0};
         uint16_t fg = used || next ? C_WHITE : TE_G4;
-        cv_rect(x, y, 58, 34, used ? TE_G2 : TE_G1);
+        cv_rect(x, y, 58, 36, used ? TE_G2 : TE_G1);   /* (review of 1.0.15: its two lines 18 px apart) */
         if (on)
             cv_rect(x, y, 58, 3, C_WHITE);
         else if (next)
-            op_box(x, y, 58, 34, C_WHITE);
-        te_text_c(x + 29, y + 3, b, fg);
-        te_text_c(x + 29, y + 18, on ? "PLAYING" : next && live_req < 0 ? "NEXT" : next ? "QUEUED" : used ? "STORED" :
+            op_box(x, y, 58, 36, C_WHITE);
+        te_text_c(x + 29, y + 1, b, fg);
+        te_text_c(x + 29, y + 19, on ? "PLAYING" : next && live_req < 0 ? "NEXT" : next ? "QUEUED" : used ? "STORED" :
                                   song.g[G_CHAIN] ? "SKIPPED" : "EMPTY", fg);
     }
 }
@@ -188,6 +191,10 @@ static void patt_turn(track_t *t, uint32_t h, uint32_t k, int32_t s)
     if (h == 1u) {
         if (k == 0u)
             pattern_rotate(t, s);
+        else if (k == 3u && (s > 0) != (fill_mode != 0)) {   /* (4 Dec 2026) FILL MODE: right STEPS, left AUTO */
+            fill_mode = (uint8_t)(s > 0);
+            ui_message(s > 0 ? "FILL STEPS: MARKED STEPS" : "FILL AUTO: BUILT-IN FILLS");
+        }
         return;
     }
     if (h == 2u) {
@@ -583,6 +590,7 @@ static void sg_rlen_str(char *b, uint32_t v)            /* a retrig's length in 
         b[str_len(b)] = '.';
     }
 }
+static uint8_t sg_dk_enc = EN_K1;                       /* (review of 1.0.15) the knob turned, for its acceleration */
 static void sg_drum_knob(uint32_t idx, uint32_t sl, int32_t s)
 {
     uint32_t l = drum_lane;
@@ -591,7 +599,7 @@ static void sg_drum_knob(uint32_t idx, uint32_t sl, int32_t s)
     if (!dt_has(idx, l) || sl == 7u)
         return;
     if (sl == 0u) {
-        dt_set(idx, l, (uint32_t)clamp((int32_t)dt_vel(idx, l) + accel(EN_K1, s, 126), 1, 127));
+        dt_set(idx, l, (uint32_t)clamp((int32_t)dt_vel(idx, l) + accel(sg_dk_enc, s, 126), 1, 127));
         return;
     }
     xi = dt_x(idx, l);
@@ -614,7 +622,7 @@ static void sg_drum_knob(uint32_t idx, uint32_t sl, int32_t s)
         int32_t i = c.rlen ? (int32_t)sg_near(SG_RLEN, sizeof SG_RLEN - 1u, c.rlen) : (int32_t)sizeof SG_RLEN - 1;
         c.rlen = SG_RLEN[clamp(i + (s > 0 ? 1 : -1), 0, (int32_t)sizeof SG_RLEN - 1)];
     } else if (sl == 6u) {
-        c.rfade = (int8_t)clamp(c.rfade + accel(EN_K3, s, 255), -128, 127);
+        c.rfade = (int8_t)clamp(c.rfade + accel(sg_dk_enc, s, 255), -128, 127);
     }
     if (xi < 0 && dt_x_plain(&c))
         return;                                         /* (still all defaults: no entry needed) */
@@ -1372,7 +1380,8 @@ static void sg_info_draw(uint32_t y, uint32_t h, uint32_t idx, uint32_t held)
     char ln[4][31], top[32], nm[20], pr[24];
     uint32_t i, n = (sg_lines_held = (uint8_t)held, sg_lines(t, idx, ln)), len = trk_len(t), b0 = sg_page() * 16u;
     const char *two = ln[0];
-    int32_t y2 = h < 34u ? 16 : 20, y1 = h < 34u ? 1 : 2;   /* (28 Nov 2026: under the page tiles, 31 px: closer) */
+    int32_t y2 = h < 34u ? 18 : 20, y1 = h < 34u ? 0 : 2;   /* (28 Nov 2026: under the page tiles, 31 px: closer; review of 1.0.15:
+                                                         * the lines 18 px apart there too) */
     cv_begin(240, h, C_BLACK);
     if (step_on(&t->step[idx]))
         sg_notes_str(nm, t->step[idx].note, t->step[idx].n, 20);

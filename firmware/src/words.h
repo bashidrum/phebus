@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* (review V2, Ben 26 Nov 2026: "One dictionary everywhere. Prefer UK english where space allows for it") THE WORDS the screens
- * use, one spelling each, six characters or fewer, and always VOICE, never TRACK. The labels in the parameter tables
+ * use, one spelling each, seven characters or fewer (review of 1.0.15: the knob's whole column), and always VOICE, never TRACK. The labels in the parameter tables
  * (params.c, drum_par.c, the engines) and the messages use these; GUIDE.md's DICTIONARY lists them for the reader. A dial
  * shows five letters comfortably and six at most (ui_drum.c dial_vx) */
 #ifndef PHEBUS_WORDS_H
@@ -19,14 +19,14 @@
 #define W_LFO1 "LFO 1"
 #define W_LFO2 "LFO 2"
 #define W_COLOUR "COLOUR"
-#define W_SUS "SUS"
-#define W_REL "REL"
+#define W_SUS "SUSTAIN"
+#define W_REL "RELEASE"
 #define W_NSLVL "NS LVL"
-#define W_NSHLD "NS HLD"
+#define W_NSHLD "NS HOLD"
 #define W_NSDEC "NS DEC"
-#define W_NSFRQ "NS FRQ"
+#define W_NSFRQ "NS FREQ"
 #define W_PAMT "P AMT"
-#define W_PDEC "P DEC"
+#define W_PDEC "P DECAY"
 #define W_SCALE "SCALE"
 #define W_QUANT "QUANT"
 #define W_DEPTH "DEPTH"

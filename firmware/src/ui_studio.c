@@ -26,10 +26,10 @@ static int on_drum_page(void) { return cur_page()->scope == SC_DRUM; }
 static int stl_shown(void);                            /* (ui_stut.c) */
 
 /* ---------------------------------------------------------------- style --- */
-#define TE_G1 RGB(26, 26, 30)            /* tiles */
-#define TE_G2 RGB(54, 54, 60)            /* empty steps, dial tracks */
-#define TE_G3 RGB(118, 118, 126)         /* labels */
-#define TE_G4 RGB(196, 196, 204)         /* secondary text */
+#define TE_G1 G_1                        /* tiles (gfx.c's one grey ramp) */
+#define TE_G2 G_2                        /* empty steps, dial tracks (never text) */
+#define TE_G3 G_3                        /* labels */
+#define TE_G4 G_4                        /* secondary text */
 #define TE_RED RGB(255, 44, 52)          /* recording, erasing */
 #define TE_MUTE RGB(255, 196, 40)        /* a muted track: a yellow M, as Ableton (SPEC.md, 20 Nov 2026) */
 #define TE_SOLO RGB(150, 215, 255)       /* a soloed track: an ice-blue S, as Ableton (review 15: never the alien's blue) */
@@ -39,6 +39,9 @@ static int stl_shown(void);                            /* (ui_stut.c) */
 static const uint16_t TE_COL[4] = {RGB(140, 118, 240), RGB(40, 160, 245), RGB(255, 128, 108), RGB(20, 196, 170)};
 static const uint16_t TE_MID[4] = {RGB(92, 78, 158), RGB(26, 106, 162), RGB(168, 84, 71), RGB(13, 129, 112)};
 static const uint16_t TE_DIM[4] = {RGB(48, 40, 82), RGB(14, 54, 83), RGB(87, 44, 37), RGB(7, 67, 58)};
+/* (review of 1.0.15, Ben 4 Dec 2026: "unselected tabs easy to read") a voice's colour for text that is not the one shown or
+ * touched (the unselected tabs, an unchosen name): 4.5:1 or more on black, where TE_MID (3:1 for the purple) is for fills */
+static const uint16_t TE_TXT[4] = {RGB(120, 102, 210), RGB(30, 130, 200), RGB(200, 100, 85), RGB(14, 140, 122)};
 #define TE_DRUM TE_COL[3]
 /* Ben's rule (SPEC.md, 20 Nov 2026): a voice's colour means "this acts on that voice". A knob strip is tinted by what
  * each knob acts on: 0..3 a track, 4 neutral (general or global controls). knob_tint[] is set by the screen that draws
@@ -48,7 +51,7 @@ static const uint16_t *const TE_TINTS[3] = {TE_COL, TE_MID, TE_DIM};
 static uint8_t knob_tint[4] = {0, 1, 2, 3};
 static uint16_t tint_col(uint32_t k, uint32_t shade)    /* shade 0 full, 1 mid, 2 dim */
 {
-    static const uint16_t NEU[3] = {RGB(196, 196, 204), RGB(118, 118, 126), RGB(54, 54, 60)};
+    static const uint16_t NEU[3] = {G_4, G_3, G_2};
     uint32_t v = knob_tint[k & 3u];
     return v < 4u ? TE_TINTS[shade][v] : NEU[shade];
 }

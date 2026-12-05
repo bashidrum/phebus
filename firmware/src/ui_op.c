@@ -10,8 +10,8 @@
 #define OP_KNOB_H 58
 #define OP_BAR_Y 212
 #define OP_BAR_H 28
-#define OP_PUR RGB(146, 152, 166)        /* line art: what is neither touched nor playing (a neutral cool grey: only */
-#define OP_PUR_D RGB(60, 64, 74)         /* the voices carry colour); stands, the floor, empty steps */
+#define OP_PUR G_3                       /* line art: what is neither touched nor playing (a neutral cool grey: only */
+#define OP_PUR_D G_2                     /* the voices carry colour); stands, the floor, empty steps */
 static int32_t batt_shown(void);         /* ui_draw.c */
 static int32_t batt_level(void);
 static int32_t meter_px(int32_t a);
@@ -80,7 +80,7 @@ static int32_t pm_draw(int32_t xr, int32_t y, const char *m, const char *p)   /*
  * screen that gives a black key a job: y 40, two rows, F#3 .. F#4 above, G#4 .. F#5 below, 37 x 12 a key. A key with a job
  * has its word (lit: white, filled); a key with none here is an empty outline: it does nothing */
 #define BK_Y 40
-#define BK_H 26
+#define BK_H 30                                 /* (review of 1.0.15: the rows 18 px apart, the chips never touch) */
 static uint16_t bk_drawn;                               /* (wave 11) the black keys with a job in the strip drawn this frame */
 static uint32_t bk_drawn_f;                             /* (the frame it was drawn: ui.frame; the lights read both) */
 static void bk_strip(const char *const lab[11], uint32_t on, uint32_t *cache)
@@ -97,7 +97,7 @@ static void bk_strip(const char *const lab[11], uint32_t on, uint32_t *cache)
     *cache = sig;
     cv_begin(240, BK_H, C_BLACK);
     for (i = 0; i < 11u; i++) {
-        int32_t r = i < 6u ? 0 : 1, c = i < 6u ? (int32_t)i : (int32_t)i - 6, x = 2 + c * 40, y = r * 13;
+        int32_t r = i < 6u ? 0 : 1, c = i < 6u ? (int32_t)i : (int32_t)i - 6, x = 2 + c * 40, y = r * 18;
         int32_t w = i == 10u && str_len(lab[i] ? lab[i] : "") > 4u ? 54 : 37;   /* (the last, a long word: the row's room) */
         if (!lab[i]) {
             continue;                                   /* (review V5: a key with no job here: not drawn, no empty row) */
@@ -139,7 +139,8 @@ static void op_header(const char *tag, uint16_t tc, const char *title, uint32_t 
     *cache = sig;
     cv_begin(240, OP_HEAD_H, C_BLACK);
     {   /* the tag in its box, one width for every tag (five characters: the title always starts at x 52; review 18) */
-        int32_t w = 46;
+        int32_t w = str_len(tag) <= 2u ? 22 : 46;       /* (review of 1.0.15: a voice's chip, one digit, 22 px: the title and the
+                                                         * sound's name get the room) */
         if (str_len(tag) > 5u)                          /* (ELEMENTS, PLAITS: their five-letter tags) */
             tag = tag[0] == 'E' ? "ELEM" : tag[0] == 'P' ? "PLTS" : "SYN";
         op_box(2, 1, w, 18, tc);
@@ -246,7 +247,8 @@ static void op_trackbar(uint32_t *cache)
 {
     static const char *const NAME[NTRK] = {"1", "2", "3", "DR"};
     uint32_t i, sig = 1u + song.sel + song.rec * 16u + song.solo * 256u + op_bar_home * 4099u + home_fx * 8191u;
-    int32_t pitch = op_bar_home ? 47 : 58, uw = pitch - 4;   /* (HOME: five places, FX the fifth; 29 Nov 2026) */
+    int32_t pitch = 58, uw = pitch - 4;                 /* (review of 1.0.15, Ben 4 Dec 2026: HOME at the same 58 px as every
+                                                         * page; its fifth place, FX, a small mixer's sliders at the right) */
     for (i = 0; i < NTRK; i++)
         sig = sig * 3u + (trk[i].p[P_MUTE] != 0);
     if (!ui.force && sig == *cache)
@@ -254,11 +256,16 @@ static void op_trackbar(uint32_t *cache)
     *cache = sig;
     cv_begin(240, OP_BAR_H, C_BLACK);
     cv_rect(0, 0, 240, 1, TE_G1);
-    if (op_bar_home) {                                  /* HOME's ALGORITHM past DR: FX, the whole mix's (white-grey, no head) */
-        int32_t x = 4 + pitch * NTRK;
-        cv_text(x + OP_HM_W + 4, 5, &FONT_S, "FX", home_fx ? C_WHITE : TE_G3);
+    if (op_bar_home) {                                  /* HOME's ALGORITHM past DR: FX, the whole mix's (white-grey, no head):
+                                                         * three sliders, 9 px, past DR's room */
+        uint16_t fc = home_fx ? C_WHITE : TE_G3;
+        int32_t k;
+        for (k = 0; k < 3; k++) {
+            cv_rect(227 + k * 4, 6, 1, 15, fc);
+            cv_rect(226 + k * 4, 8 + ((k * 5 + 3) % 9), 3, 3, fc);
+        }
         if (home_fx)
-            cv_rect(x, 24, uw, 3, TE_G4);
+            cv_rect(225, 24, 11, 3, TE_G4);
     }
     for (i = 0; i < NTRK; i++) {
         int32_t x = 4 + pitch * (int32_t)i, nx = x + OP_HM_W + 4, bx;
@@ -273,7 +280,7 @@ static void op_trackbar(uint32_t *cache)
         else if ((song.solo >> i) & 1u)
             op_badge(bx, 6, 'S', TE_SOLO);
         if (sel)
-            cv_rect(x, 24, uw, 3, TE_COL[i]);
+            cv_rect(x, 24, op_bar_home && i == TRK_DRUM ? 42 : uw, 3, TE_COL[i]);   /* (HOME: DR's clear of FX) */
     }
     cv_blit(0, OP_BAR_Y);
 }
@@ -788,7 +795,7 @@ static void op_mix_draw(const char *const val[4], const int32_t ratio[4], uint32
     op_band_tick();
     sig = studio_hash(lk * 3u + 5u, ui.msg_t ? ui.msg : "");
     if (ui.force || sig != line) {                      /* the line: what a key does; -/+; LOCK while it stays open */
-        int32_t x = 236;
+        int32_t x = 234;                                /* (review of 1.0.15: 4 px clear of the edge) */
         line = sig;
         cv_begin(240, BK_Y - OP_HEAD_H, C_BLACK);
         if (ui.msg_t) {                                 /* (a message: a white bar, as every layer's) */
@@ -817,7 +824,7 @@ static void op_mix_draw(const char *const val[4], const int32_t ratio[4], uint32
         for (i = 0; i < NTRK; i++) {
             int32_t x = 2 + 60 * (int32_t)i, w = 56, lv = ratio[i] < 0 ? 0 : ratio[i], m = (int32_t)mx[i];
             uint32_t mute = trk[i].p[P_MUTE] != 0, solo = (song.solo >> i) & 1u, quiet = trk_silent(&trk[i]) && !mute;
-            uint16_t c = TE_COL[i], bg = mute ? TE_MUTE : solo ? TE_SOLO : TE_G1, fg = mute || solo ? C_BLACK : quiet ? TE_G2 : c;
+            uint16_t c = TE_COL[i], bg = mute ? TE_MUTE : solo ? TE_SOLO : TE_G1, fg = mute || solo ? C_BLACK : quiet ? TE_G3 : c;
             if (flags & 16u)                            /* (the pans' page: the bar is the level still) */
                 lv = (int32_t)(i == TRK_DRUM ? song.g[G_DRLVL] : trk[i].p[P_LEVEL]) * 1000 / 127;
             cv_rect(x, 0, w, 31, bg);
@@ -855,7 +862,7 @@ static void op_mix_draw(const char *const val[4], const int32_t ratio[4], uint32
                 cv_text(x + 46, y + 1, &FONT_S, m ? "M" : "S", m ? TE_MUTE : TE_SOLO);
             } else {
                 cv_rect(x, y, 56, 18, TE_G1);
-                te_text_c(x + 28, y + 1, nm, quiet ? TE_G2 : TE_COL[TRK_DRUM]);
+                te_text_c(x + 28, y + 1, nm, quiet ? TE_G3 : TE_COL[TRK_DRUM]);
             }
         }
         cv_blit(0, BK_Y + 34);
@@ -954,7 +961,7 @@ static void op_home_body(void)
                 cv_rect(x, 1, 11, 16, C_WHITE);
             else
                 op_box(x, 1, 11, 16, next ? C_WHITE : used ? TE_G3 : TE_G1);
-            cv_text(x + 2, 1, &FONT_S, ch, on ? C_BLACK : used || next ? TE_G4 : TE_G2);
+            cv_text(x + 2, 1, &FONT_S, ch, on ? C_BLACK : used || next ? TE_G4 : TE_G3);
         }
         cv_blit(0, OP_BODY_Y);
     }
@@ -975,7 +982,7 @@ static void op_home_body(void)
         zsig[0] = sig;
         cv_begin(240, HZ_H, C_BLACK);
         cv_rect(0, 0, 240, 1, TE_G1);
-        cv_text(4, 1, &FONT_S, "SYNTH", TE_G3);
+        cv_text(4, 0, &FONT_S, "SYNTH", TE_G3);       /* (review of 1.0.15: the names 18 px under it) */
         for (i = 0; i < NPART; i++) {
             const track_t *t = &trk[i];
             uint32_t len = trk_len(t), pos = t->seq_idx % len, bank = playing ? pos / 16u : 0u, muted = t->p[P_MUTE] != 0;
@@ -988,13 +995,17 @@ static void op_home_body(void)
                                                          * the engine for an INIT": INIT JUNO reads JUNO here, whole) */
                 for (n = 0; (b[n] = b[n + 5u]) != 0; n++)
                     ;
+            } else if (b[0] == 'T' && b[1] == 'B' && b[2] == ' ' && b[3]) {   /* (review of 1.0.15: the ACID sounds without
+                                                         * their "TB ": TB SQUARE reads SQUARE, whole) */
+                for (n = 0; (b[n] = b[n + 3u]) != 0; n++)
+                    ;
             }
             if (muted || solo || rec)
                 room -= 12;
             for (n = str_len(b); n && text_w(&FONT_S, b) > room; n--)   /* (cut to its room: never into the next voice) */
                 b[n - 1u] = 0;
-            hz_label(x0, 16, b, col, (int)sel);
-            hz_badge(x0 + 2 + text_w(&FONT_S, b), 15, muted, solo, rec);
+            hz_label(x0, 18, b, col, (int)sel);
+            hz_badge(x0 + 2 + text_w(&FONT_S, b), 17, muted, solo, rec);
             for (j = 0; j < 16u; j++) {                 /* its steps in view: 4 px a step, a 4 px bar (review O1, Ben: "Give
                                                          * synths a 4 px step bar") */
                 uint32_t p = bank * 16u + j;
@@ -1004,7 +1015,7 @@ static void op_home_body(void)
                     continue;
                 c = playing && p == pos ? C_WHITE : step_on(&t->step[p]) ? col
                   : t->step[p].time == ST_TIE ? (muted ? TE_G3 : TE_DIM[i]) : TE_G2;   /* (O1: the empty ones too, a bar) */
-                cv_rect(x, 33, 3, 4, c);
+                cv_rect(x, 34, 3, 4, c);
             }
         }
         cv_blit(0, OP_BODY_Y + HZ_DECK);

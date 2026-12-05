@@ -234,6 +234,27 @@ static int32_t black_idx(uint32_t k)
 static int combo_live(uint32_t h, uint32_t c);          /* (wave 11, ui_lights.c) */
 #define HC_LY(l) (6u + (l))                             /* (ui_lights.c HC_LY0 + a layer) */
 #define HC_STEPS 2u                                     /* (ui_lights.c HC_STEP: a step held) */
+/* (review of 1.0.15, Ben 4 Dec 2026: "Solo in either order") the mixer key last pressed without OCT+ (it muted): -1 none, else
+ * its key | its target (0..15 a drum sound, 16..19 a voice) << 8; OCT+ pressed while it is still held makes that mute a solo */
+static int32_t glo_mkey = -1;
+static void glo_solo_late(void)
+{
+    uint32_t k = (uint32_t)glo_mkey & 0xFFu, tg = (uint32_t)glo_mkey >> 8;
+    if (glo_mkey < 0)
+        return;
+    glo_mkey = -1;
+    if (!((fm1_in.notes >> k) & 1u))
+        return;
+    if (tg < 16u) {
+        drum_mute ^= (uint16_t)(1u << tg);
+        drum_solo ^= (uint16_t)(1u << tg);
+    } else {
+        trk[tg - 16u].p[P_MUTE] = (int16_t)!trk[tg - 16u].p[P_MUTE];
+        song.solo ^= (uint8_t)(1u << (tg - 16u));
+    }
+    ui.force = 1;
+}
+static int glo_mkey_held(void) { return glo_mkey >= 0 && ((fm1_in.notes >> ((uint32_t)glo_mkey & 0xFFu)) & 1u); }
 static void layer_key(uint32_t layer, uint32_t k, uint32_t down)
 {
     int32_t w = punch_key(k), bi = black_idx(k);
@@ -269,11 +290,13 @@ static void layer_key(uint32_t layer, uint32_t k, uint32_t down)
             else
                 drum_mute ^= (uint16_t)(1u << l);
             drum_lane = (uint8_t)l;
+            glo_mkey = plus ? -1 : (int32_t)(k | l << 8);
         } else if (bi >= 0 && bi < 4) {
             if (plus)
                 song.solo ^= (uint8_t)(1u << bi);
             else
                 trk[bi].p[P_MUTE] = (int16_t)!trk[bi].p[P_MUTE];
+            glo_mkey = plus ? -1 : (int32_t)(k | (16u + (uint32_t)bi) << 8);
         }
         ui.force = 1;
         return;
@@ -396,9 +419,17 @@ static void layer_pm(uint32_t l, const char **m, const char **p)
         if (!is_drum(TSEL))
             *m = *p = "SEMITONE";
         break;
-    case LY_EDIT:
-        *m = W_CLEAR;
+    case LY_EDIT: {                                     /* (review of 1.0.15: what the next OCT- does) CLEAR, then RESET (a synth
+                                                         * voice), then nothing more */
+        uint32_t ti = song.sel % NTRK;
+        if (now_kind == NK_RESET || (ti >= NPART && (now_kind == NK_EMPTY || (now_kind == NK_CLR && now_holds(ti, NK_CLR)))))
+            *m = 0;
+        else if (now_kind == NK_EMPTY || (now_kind == NK_CLR && now_holds(ti, NK_CLR)))
+            *m = "RESET";
+        else
+            *m = W_CLEAR;
         break;
+    }
     case LY_SAVE:
         *m = "UNDO", *p = "REDO";
         break;
@@ -442,7 +473,7 @@ static void layer_title(const char *name, const char *sub, uint16_t col, uint32_
         cv_rect(0, 0, 240, 17, C_WHITE);
         te_text_c(120, 0, ui.msg, C_BLACK);
     } else {
-        int32_t x = 236;
+        int32_t x = 234;                                /* (review of 1.0.15: 4 px clear of the edge) */
         if (locked) {                                   /* locked open: any button lets it go */
             int32_t w = (int32_t)text_w(&FONT_S, "LOCK") + 6;
             cv_rect(x - w, 0, w, 16, C_WHITE);
@@ -511,17 +542,17 @@ static void save_body_draw(uint32_t *cache)
                 play = pl == (int32_t)i;
         char b[2] = {(char)('A' + i), 0};
         uint16_t bg = asked ? TE_RED : used ? TE_G2 : TE_G1, fg = asked ? C_BLACK : used ? C_WHITE : TE_G4;
-        cv_rect(x, 18, 58, 34, bg);
+        cv_rect(x, 18, 58, 36, bg);                    /* (review of 1.0.15: its two lines 18 px apart) */
         if (play && !asked)
             cv_rect(x, 18, 58, 3, C_WHITE);
-        te_text_c(x + 29, 21, b, fg);
-        te_text_c(x + 29, 36, play ? "PLAYING" : used ? "STORED" : "EMPTY", fg);
+        te_text_c(x + 29, 19, b, fg);
+        te_text_c(x + 29, 37, play ? "PLAYING" : used ? "STORED" : "EMPTY", fg);
     }
     str_cpy(ps, "PROJECT: ", sizeof ps);
     str_cpy(ps + 9, st, sizeof ps - 9u);
     cv_text(4, 60, &FONT_S, ps, proj_unsaved ? C_WHITE : TE_G4);
-    cv_text(4, 76, &FONT_S, "IT SAVES ITSELF WHEN YOU STOP", TE_G3);
-    cv_text(4, 94, &FONT_S, "COPY TO SPARE: SAVE > PROJECT", TE_G3);
+    cv_text(4, 78, &FONT_S, "IT SAVES ITSELF WHEN YOU STOP", TE_G3);
+    cv_text(4, 96, &FONT_S, "COPY TO SPARE: SAVE > PROJECT", TE_G3);
     cv_blit(0, LY_TILES_Y);
 }
 #include "ui_perf.c"                                    /* (wave 6) PERFORM, the FX layer */
@@ -562,7 +593,7 @@ static void layer_screen_draw(void)
     switch (layer) {
     case LY_SEQ: {                                      /* (wave 10) the rhythm: the keys ROLL (drums RETRIG), lit = held */
         uint32_t held = fm1_in.notes;
-        str_cpy(sub, fill_now ? "fill on" : "play: fill", sizeof sub);
+        str_cpy(sub, !fill_now ? "play: fill" : fill_mode ? "fill on: steps" : "fill on: auto", sizeof sub);
         for (i = 0; i < 16u; i++) {                     /* (the drums: tile i is the grid's place i, and its sound's key; review
                                                          * R2, Ben: "Rows from the bottom": a synth voice's white keys read as hand
                                                          * play, RETRIG and SELECT, the bottom row first) */
@@ -623,7 +654,8 @@ static void layer_screen_draw(void)
         col = C_WHITE;
         break;
     case LY_ARP:
-        str_cpy(sub, is_drum(t) ? "" : "pattern", sizeof sub);
+        str_cpy(sub, ui.layer_used ? "pattern" : song.sel ? "let go: follow" : "let go: prog", sizeof sub);   /* (review of 1.0.15:
+                                                         * held untouched, what letting go does: KEY's last page) */
         break;
     case LY_EDIT:
         str_cpy(sub, "the voice", sizeof sub);

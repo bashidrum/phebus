@@ -49,7 +49,7 @@ _Static_assert(sizeof N_XTYPE / sizeof N_XTYPE[0] == XT_N && sizeof N_XBIG / siz
 static const char *const N_MSRC[] = {W_LFO1, W_LFO2, "AENV", "FENV", "PENV", "VEL", "KEY"};
 static const char *const N_MDST[] = {"PIT", "M1", "M2", "M3", "CUT", "RES", "LVL", "PAN", W_FX1, W_FX2, W_FX3};
 _Static_assert(sizeof N_MSRC / sizeof N_MSRC[0] == MS_N && sizeof N_MDST / sizeof N_MDST[0] == MD_NFIX, "the grid's names");
-static const char *const N_AMODE[] = {"OFF", "UP", "DN", "UPDN", "RND", "ORD"};
+static const char *const N_AMODE[] = {"OFF", "UP", "DOWN", "UP DOWN", "RANDOM", "ORDER"};
 static const char *const N_MOUT[] = {"KEYS", "SEQ"};
 static const char *const N_MIN[] = {"NOTES", "CLOCK", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9",
                                      "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16"};  /* G_ROUTE: MIDI in, notes and clock, the clock only, or (2.6) one channel only, on the selected track (seq.c) */    /* G_MIDI: what goes to MIDI OUT (seq.c seq_out_on) */
@@ -76,8 +76,8 @@ static const char *const N_GO[] = {"--", "GO"};
 static const char *const N_KNOBS[] = {"GM", "70-77", "1-8", "AUTO", "PANEL"};
 /* HEX (hex_drums.c: the LXR's drum voices, lxr_dsp.c): HM_*, HW_*, HC_* (the transients), HF_* */
 static const char *const N_HXMODEL[] = {"DRUM", "SNARE", "CLAP", "CYM", "HAT"};
-static const char *const N_HXWAVE[] = {"SIN", "TRI", "SAW", "SQR", "NOIS", "P12", "P25", "P37"};
-static const char *const N_HXCLICK[] = {"SNAP", "OFFS", "CLK", "CK2", "TICK", "KICK", "RIM", "DRIP*", "HAT", "CLAP",
+static const char *const N_HXWAVE[] = {"SIN", "TRI", "SAW", "SQR", "NOISE", "P12", "P25", "P37"};
+static const char *const N_HXCLICK[] = {"SNAP", "OFFSET", "CLK", "CK2", "TICK", "KICK", "RIM", "DRIP*", "HAT", "CLAP",
                                         "KK2*", "SNR", "TOM", "SP2*"};   /* *: not in the flash, TICK KICK SNR play */
 static const char *const N_HXFILT[] = {"LP", "HP", "BP", "UBP", "NTCH", "PEAK", "LP2", "OFF"};
 static const char *const N_HXMODW[] = {"FMSIN", "FMTRI", "FMSAW", "FMSQR", "FMNOI", "FMPWM",   /* DRUM: the mod osc */
@@ -131,29 +131,29 @@ static const param_desc_t TP[P_COUNT] = {
     [P_ASWING] = PD("SWING", F_SWING, 0, 100, 0),
     [P_APROB] = PD("PROB", F_PCT, 0, 127, 127),
     [P_AHOLD] = PE("HOLD", N_ONOFF, 0),
-    [P_AORDER] = PE("ORD", N_ORDER, 0),
+    [P_AORDER] = PE("ORDER", N_ORDER, 0),
     [P_ROOT] = PD("ROOT", F_NOTE, 0, 11, 0),
     [P_SCALE] = PE(W_SCALE, N_SCALE, 0),
     [P_QUANT] = PE(W_QUANT, N_QUANT, 0),
-    [P_TRANS] = PD("TRN", F_SEMI, -24, 24, 0),
+    [P_TRANS] = PD("TRANS", F_SEMI, -24, 24, 0),
     [P_SLEN] = PD("STEPS", F_STEPS, 1, NSTEP, 16),
-    [P_SDIV] = PE("DIV", N_SDIV, 2),
+    [P_SDIV] = PE("DIVIDE", N_SDIV, 2),
     [P_SSWING] = PD("SWING", F_SWING, 0, 100, 0),
     [P_SGATE] = PD("GATE", F_PCT, 1, 127, 64),
-    [P_DIST] = PD("DIST", F_PCT, 0, 127, 0),
+    [P_DIST] = PD("DISTORT", F_PCT, 0, 127, 0),
     [P_CHOR] = PD("CHORUS", F_PCT, 0, 127, 0),
     [P_DLY] = PD("DELAY", F_PCT, 0, 127, 0),
     [P_REV] = PD("REVERB", F_PCT, 0, 127, 0),
     [P_VOICE] = PE("VOICE", N_VOICE, 0),
     [P_GLIDE] = PD("GLIDE", F_TIME, 0, 127, 0),
-    [P_GLMODE] = PE("GLMODE", N_GLMODE, 0),
+    [P_GLMODE] = PE("GL MODE", N_GLMODE, 0),
     [P_PRIO] = PE("PRIOR", N_PRIO, 0),
     [P_ALLOC] = PE("ALLOC", N_ALLOC, 0),
     [P_DETUNE] = PD(W_DETUNE, F_INT, 0, 127, 40),
     [P_PAN] = PD("PAN", F_BIPCT, -64, 63, 0),
     [P_MUTE] = PE("MUTE", N_ONOFF, 0),
     [P_SLCR] = PE(W_SLICE, N_SLCR, 0),
-    [P_SLPAT] = PD("PAT", F_INT, 1, 16, 1),        /* SL_PAT[] */
+    [P_SLPAT] = PD("PATTERN", F_INT, 1, 16, 1),        /* SL_PAT[] */
     [P_SLRATE] = PE("RATE", N_SLDIV, 1),
     [P_SLDEPTH] = PD("DEPTH", F_PCT, 0, 127, 127),
     [P_CHORD] = PE("CHORD", N_CHORD, 0),
@@ -256,7 +256,7 @@ static const param_desc_t GP[G_COUNT] = {
     [G_NAME] = PE("NAME", N_DASH, 0),
     [G_LOAD] = PE("LOAD", N_GO, 0),
     [G_SAVE] = PE("SAVE", N_GO, 0),
-    [G_ENGSEL] = PE("ENG", N_ENGNAME, 0),
+    [G_ENGSEL] = PE("ENGINE", N_ENGNAME, 0),
     [G_ENGGO] = PE("SET", N_GO, 0),
     [G_CLRSEQ] = PE(W_CLEAR, N_GO, 0),
     [G_INITSND] = PE("INIT", N_GO, 0),
@@ -276,18 +276,18 @@ static const param_desc_t GP[G_COUNT] = {
     [G_HXMODEL] = PE("MODEL", N_HXMODEL, 0),     /* EDIT on the drum track: the HEX sound (ui_studio.c hex_ui_sync); */
     [G_HXWAVE] = PE("WAVE", N_HXWAVE, 0),        /* the LXR's 0..127 values. These are the DRUM model's: the pages */
     [G_HXTUNE] = PD("TUNE", F_INT, 0, 127, 36),  /* show each model's own (hex_desc) */
-    [G_HXFINE] = PD("PSLOPE", F_INT, -64, 62, 0),
-    [G_HXATK] = PD("ATK", F_INT, 0, 127, 0),
-    [G_HXDEC] = PD("DEC", F_INT, 0, 127, 30),
+    [G_HXFINE] = PD("P SLOPE", F_INT, -64, 62, 0),
+    [G_HXATK] = PD("ATTACK", F_INT, 0, 127, 0),
+    [G_HXDEC] = PD("DECAY", F_INT, 0, 127, 30),
     [G_HXSLOPE] = PD("SLOPE", F_INT, 0, 127, 40),
     [G_HXLVL] = PD("LEVEL", F_INT, 0, 127, 110),
     [G_HXPAMT] = PD(W_PAMT, F_INT, 0, 127, 0),
     [G_HXPDEC] = PD(W_PDEC, F_INT, 0, 127, 30),
-    [G_HXRATIO] = PD("M PIT", F_INT, 0, 127, 48),
+    [G_HXRATIO] = PD("M PITCH", F_INT, 0, 127, 48),
     [G_HXFM] = PD("FM", F_INT, 0, 127, 0),
     [G_HXCLICK] = PE("TRANS", N_HXCLICK, 0),
-    [G_HXCLVL] = PD("T LVL", F_INT, 0, 127, 60),
-    [G_HXCTONE] = PD("T PIT", F_INT, 0, 127, 25),
+    [G_HXCLVL] = PD("T LEVEL", F_INT, 0, 127, 60),
+    [G_HXCTONE] = PD("T PITCH", F_INT, 0, 127, 25),
     [G_HXFTYPE] = PE("TYPE", N_HXFILT, 0),       /* (wave 8: the filter page's words, CUTOFF RESO TYPE, */
     [G_HXCUT] = PD("CUTOFF", F_INT, 0, 127, 110),  /* as the synth voice's FILT) */
     [G_HXRES] = PD("RESO", F_INT, 0, 127, 0),
@@ -487,7 +487,7 @@ static void param_format(const param_desc_t *d, int32_t v, char *val, const char
         *unit = "st";
         break;
     case F_ENUM:
-        str_cpy(val, d->names[v < d->min ? d->min : v > d->max ? d->max : v], 7);   /* (review V2: six letters) */
+        str_cpy(val, d->names[v < d->min ? d->min : v > d->max ? d->max : v], 8);   /* (review of 1.0.15: seven letters) */
         if (d->unit)
             *unit = d->unit;
         break;

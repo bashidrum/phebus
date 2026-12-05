@@ -108,6 +108,9 @@ _Static_assert(PROJ_KX + 2u * NPART <= PROJ_NG8 && PROJ_KX >= PROJ_NG, "the chor
  * chord tools' FOLLOW of voices 2 and 3, above) */
 #define PROJ_SPACE (PROJ_KX + 2u * NPART)
 _Static_assert(PROJ_SPACE < PROJ_NG8, "SPACE in the spare globals");
+/* (4 Dec 2026) FILL MODE (seq.c fill_mode: 0 AUTO, 1 STEPS) in the last spare global: a project saved before has 0 there, AUTO */
+#define PROJ_FILLM (PROJ_SPACE + 1u)
+_Static_assert(PROJ_FILLM < PROJ_NG8, "FILL MODE in the spare globals");
 static void kx_pack(int16_t *g, uint32_t i)
 {
     const int16_t *x = kx[i % NPART];
@@ -543,6 +546,7 @@ static void proj_capture_raw(proj_core_t *c)   /* what is playing now, as a proj
     for (i = 0; i < NPART; i++)
         kx_pack(&c->g[PROJ_KX + 2u * i], i);            /* (29 Nov 2026) the chord tools */
     c->g[PROJ_SPACE] = (int16_t)fx_space;               /* (29 Nov 2026) HOME's FX SPACE */
+    c->g[PROJ_FILLM] = (int16_t)(fill_mode != 0);       /* (4 Dec 2026) FILL MODE */
 }
 static void proj_capture_core(proj_core_t *c)  /* what is playing now, as a project's core */
 {
@@ -721,6 +725,8 @@ static void proj_apply(const proj_core_t *p, int all)
         song.g[G_FILT] = 0;
     if (all)                                            /* (29 Nov 2026) HOME's FX SPACE (saved before: 0, none) */
         fx_space = (uint8_t)clamp(p->g[PROJ_SPACE], 0, 100);
+    if (all)                                            /* (4 Dec 2026) FILL MODE (saved before: 0, AUTO) */
+        fill_mode = (uint8_t)(p->g[PROJ_FILLM] == 1);
     /* (wave 12) each drum sound's own sends are its slot's: the kit is the project's (proj_kit_take), a section never
      * changes it (its dsend and P_E0 only say what they were) */
     proj_lane_in(p);

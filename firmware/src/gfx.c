@@ -25,12 +25,20 @@ static int32_t cv_oy;            /* y offset for graph drawing */
 #define RGB(r, g, b) ((uint16_t)((((r) >> 3) << 11) | (((g) >> 2) << 5) | ((b) >> 3)))
 #define C_BLACK 0x0000u
 #define C_WHITE 0xFFFFu              /* accent only: what is being touched / where we are */
-/* The screen is five steps of grey, darkest to brightest, plus white (the voices' colours are their own) */
-#define C_LINE RGB(40, 40, 40)       /* 1 rules, separators */
-#define C_DIM RGB(80, 80, 80)        /* 2 inactive, empty steps, units */
-#define C_GRAY RGB(130, 130, 130)    /* 3 labels */
-#define C_AMB RGB(186, 186, 186)     /* 4 secondary text */
-#define C_HI RGB(226, 226, 226)      /* 5 values, curves */
+/* The screen is five steps of grey, darkest to brightest, plus white (the voices' colours are their own): one ramp for every
+ * screen (review of 1.0.15, Ben 4 Dec 2026: "one 5-step grey ramp"; ui_studio.c's TE_G1..TE_G4 and ui_op.c's line-art greys
+ * are these). Steps 1 and 2 are for boxes, rules and tracks only, never for text: text is step 3 or brighter (4.5:1 or more on
+ * black; the label grey 7:1) */
+#define G_1 RGB(32, 32, 36)          /* 1 rules, tiles, separators */
+#define G_2 RGB(60, 60, 66)          /* 2 empty steps, dial tracks, outlines of what is off (never text) */
+#define G_3 RGB(150, 150, 158)       /* 3 labels, what is off or unused (the dimmest text) */
+#define G_4 RGB(196, 196, 204)       /* 4 secondary text */
+#define G_5 RGB(232, 232, 238)       /* 5 values, curves */
+#define C_LINE G_1
+#define C_DIM G_2
+#define C_GRAY G_3
+#define C_AMB G_4
+#define C_HI G_5
 
 static inline uint16_t swap16(uint32_t c) { return (uint16_t)(((c >> 8) & 0xFFu) | ((c & 0xFFu) << 8)); }
 

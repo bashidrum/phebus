@@ -159,7 +159,11 @@ static volatile uint8_t ly_lock = LY_PLAY;
 static volatile uint8_t sr_on;
 static volatile uint32_t ly_off;
 static volatile uint32_t ly_eatm;          /* (wave 11) layer buttons the UI ate (pressed with nothing to do with what is held) */
-static uint32_t layer_buttons(void) { return (fm1_in.buttons & ~ly_off & ~ly_eatm) | (ly_lock != LY_PLAY ? ly_bit[ly_lock % LY_COUNT] : 0u); }
+static uint32_t layer_buttons(void)                /* (review of 1.0.15: the drums' ARP held is no layer, its keys play) */
+{
+    return (fm1_in.buttons & ~ly_off & ~ly_eatm & ~(song.sel == TRK_DRUM ? ly_bit[LY_ARP] : 0u)) |
+           (ly_lock != LY_PLAY ? ly_bit[ly_lock % LY_COUNT] : 0u);
+}
 /* the layer the keys are in: the held function button (FX, EDIT, ARP, SEQ, SEL, GLO in that order),
  * else the locked one */
 static uint32_t layer_now(void)
@@ -913,6 +917,10 @@ static uint8_t fill_bar_on;                  /* that bar, while it plays (the IS
 static volatile uint8_t fill_lat;            /* (PHEBUS wave 3) a latched fill: on until it is unlatched or STOP (the UI) */
 static uint8_t fill_now;                     /* this block is a fill: fill_held || fill_lat || fill_bar_on, read once a block */
 static uint32_t fill_last_bar = 0xFFFFFFFFu; /* clk_beat / 4 of the last bar seen (events_block) */
+/* (Ben, 4 Dec 2026) FILL MODE: 0 AUTO, a fill from the library on the last 1 or 2 beats of the bar (fills.c; new and old projects);
+ * 1 STEPS, the steps marked FILL / NOFL only (the Analog Rytm's way, as before). SEQ > PATTERN 2/2 KNOB 4; the project's */
+static uint8_t fill_mode;
+static void fl_stop(void);                   /* (fills.c) */
 /* a step's condition holds now. CHNC (FC_CHANCE): a synth step's is a fixed chance, 64 in 127 (about 50 %, what SEQ >
  * PLAY's CHANCE started at; PLAY is cut, PHEBUS wave 1); a drum trig has its own (dt_plays) */
 #define STEP_CHANCE 64u
@@ -1946,6 +1954,7 @@ static void seq_reset_tracks(uint32_t pos)
     live_bar = 0xFFFFFFFFu;                        /* (bar 0 is a new bar) */
 #endif
     fill_last_bar = 0xFFFFFFFFu;                   /* (the same for an armed fill bar) */
+    fl_stop();                                     /* (a library fill: from the bar it starts on) */
     click_last = SEQ_NONE;
     rep_l16 = 0;                                   /* (wave 6) a 1/1 or 1/2 replay held over: from this step on */
     song.tick = 0;
@@ -1988,6 +1997,7 @@ static void seq_stop(void)
     fill_lat = 0;
     fill_arm = 0;
     fill_bar_on = 0;
+    fl_stop();                                      /* (a library fill's notes with it) */
     song.playing = 0;
     for (i = 0; i < NTRK; i++) {
         seq_release(&trk[i]);
@@ -2010,6 +2020,7 @@ static uint32_t step_vel(const step_t *s, uint32_t i)
 /* ---- SPICE (spice.c): the step playing on each synth voice as SPICE varies it, and its length factor */
 static step_t sp_cur[NPART];                           /* the step playing, as SPICE varies it (seq_ratchets) */
 static uint8_t sp_on[NPART], sp_gate[NPART] = {128, 128, 128};   /* .. varied; its length factor (128: x1, spice.c SP_G1) */
+static uint8_t fl_in_step;                             /* (fills.c) a fill's notes for the arp: no pattern step after it */
 
 /* play one synth step: TIE extends, REST releases, NOTE (re)triggers; a SLIDE on the previous
  * step makes this one legato with a glide (acid style). skip: bit k = note k already sounds
@@ -2020,7 +2031,7 @@ static void seq_step(track_t *t, const step_t *s, uint32_t slen, uint32_t skip)
     if (trk_index(t) < NPART && sp_gate[trk_index(t)] != 128u)  /* SPICE: this step's length */
         gate = gate / 128u * sp_gate[trk_index(t)];
     uint32_t slide_in = t->seq_hold && t->seq_n;
-    uint32_t next_tie = t->step[(t->seq_idx + 1u) % trk_len(t)].time == ST_TIE;
+    uint32_t next_tie = !fl_in_step && t->step[(t->seq_idx + 1u) % trk_len(t)].time == ST_TIE;
     if (s->time == ST_TIE) {
         if (t->seq_n) {
             t->seq_off = gate + slen / 2u;
@@ -2191,6 +2202,7 @@ static uint32_t rt_vel(uint32_t vel, int32_t fade, uint32_t at, uint32_t len)
     return (uint32_t)(v < 1 ? 1 : v > 127 ? 127 : v);
 }
 #include "spice.c"                                      /* SPICE: the steps as it varies them */
+#include "fills.c"                                      /* (4 Dec 2026) the fills from the library (FILL MODE AUTO) */
 /* trig (i, l) plays now, late units after it was due (a step of slen units): its hit, its retrig started (the sound's
  * last one ends) */
 static void dtrig(track_t *t, uint32_t i, uint32_t l, uint32_t slen, uint32_t late)
@@ -2449,16 +2461,19 @@ static void seq_tick(track_t *t, uint32_t adv)
         }
         if (erasing(t))
             erase_step(t, idx);                      /* EDIT + key held: gone as it passes */
-        t->seq_skip = (uint8_t)!step_plays(t, idx);
+        uint32_t fls = (uint32_t)fl_skips(t, nabs, abs);   /* (4 Dec 2026) a library fill plays instead (fills.c) */
+        t->seq_skip = (uint8_t)(fls || !step_plays(t, idx));
         if (t->seq_skip) {                           /* its fill condition fails: as a REST with no lock */
             lock_step(t, NSTEP);                     /* (no step has locks there: the bases are back) */
             t->rskip_lanes = 0;
             t->rskip_n = 0;
             if (is_drum(t)) {
-                seq_out_track_off(t);
+                if (!fls)
+                    seq_out_track_off(t);
             } else {
                 rec_hold(t, idx, len, nabs);
-                seq_release(t);
+                if (!fls)
+                    seq_release(t);                  /* (the fill's notes for the arp are the fill's) */
             }
         } else if (is_drum(t)) {
             uint32_t skip = t->rskip_abs == nabs ? t->rskip_lanes : 0u;
@@ -3050,6 +3065,8 @@ static void events_block(uint32_t n)
             t->arp_phys = 0;
             t->arp_note = 0;
             t->seq_arp = 0;
+            if (i < NPART)
+                fln[i].n = 0;                         /* (a library fill's notes: gone with the rest) */
         }
         if (i < NPART)
             engine_block(t);                          /* engine switch: fade, then switch (voice.c) */
@@ -3177,6 +3194,7 @@ static void events_block(uint32_t n)
     }
     PC_MARK(PC_EV_MIDI);
     stl_seq();                                        /* (PHEBUS) a 1/2 or 1/1 STUTTER run: the tracks replay (punch.c) */
+    fl_block(adv);                                    /* (4 Dec 2026) FILL MODE AUTO: the library's fill, before the steps */
     for (i = 0; i < NTRK; i++)
         seq_tick(&trk[i], adv);
     stl_tick();                                       /* (PHEBUS) the STUTTER lane's step (punch.c) */

@@ -127,6 +127,8 @@ $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w19_test" 
 run "HOME's knobs: 1, 2, 3, DR then FX on ALGORITHM; CUTOFF, DECAY (heard: every voice, every drum sound), ENV LENGTH on the drums (heard, all 16), SLICER, SPICE; FX's LANE, FILTER and SPACE (heard), FOLLOW, FX tapped; colours; projects; SPICE on the chord's tones under FOLLOW" "$OUT/w19_test" "$OUT"
 $CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w20_test" tests/w20_test.c $PLX -lm
 run "30 Nov: the arp over KEYS PROG (no stray note 0, nothing stuck on ARP off or STOP), recorded chords arpeggiating over their steps, FOLLOW reading the chord" "$OUT/w20_test" "$OUT"
+$CC -O1 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Itests -o "$OUT/w21_test" tests/w21_test.c $PLX -lm
+run "4 Dec: the fills: FILL MODE AUTO by default (old projects too), the last 1 or 2 beats of the bar on all four parts from the library, in the key and on the chords, the pattern back on the one, a fill every bar latched, STEPS as before, a voice's own FILL steps win, no SPICE in a fill, mute, ARP, nothing stuck" "$OUT/w21_test" "$OUT"
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -o "$OUT/ui_pages_test" tests/ui_pages_test.c $PLX -lm
 run "live UI: pages, layers (punch, steps, erase, roll, key, mix), holds, drums, REC, fuzz" "$OUT/ui_pages_test" "$OUT"
 # no divide by 0 (the FM-1 runs with the div0 trap off, hal/fm1_irq.h: a real one would give a wrong value

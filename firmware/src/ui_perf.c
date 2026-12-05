@@ -212,7 +212,7 @@ static void perf_screen_draw(void)
         if (ui.msg_t)
             sig = studio_hash(sig * 3u + 1u, ui.msg);
         if (ui.force || sig != cap) {
-            int32_t x = 236;
+            int32_t x = 234;                            /* (review of 1.0.15: 4 px clear of the edge) */
             cap = sig;
             cv_begin(240, PF_Y - PF_CAP_Y, C_BLACK);
             if (ui.msg_t) {

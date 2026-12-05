@@ -92,8 +92,8 @@ static void draw_column(uint32_t c, const char *label, const char *val, const ch
 {
     char l[8], v[10], u[8];
     (void)icon;
-    fit(l, label, &FONT_S, 54);
-    fit(v, val, &FONT_S, is_eng_name(val) ? 56 : 54);   /* engine names whole; (review V2) six letters */
+    fit(l, label, &FONT_S, 56);                         /* (review of 1.0.15: seven letters, the bar's column) */
+    fit(v, val, &FONT_S, 56);   /* engine names whole; (review V2) six letters */
     fit(u, unit, &FONT_S, 54 - text_w(&FONT_S, v) - 3);
     if (c < 4u) {                                       /* (the big values: their own fit) */
         str_cpy(ui.big_l[c], l, 8);
@@ -186,7 +186,7 @@ static void graph_user(void)
         if (sel)
             cv_rect(4, y + 6, 3, 3, C_WHITE);
         cv_text(14, y, &FONT_S, tag, sel ? C_WHITE : C_GRAY);
-        cv_text(54, y, &FONT_S, nm, used ? (sel ? C_WHITE : C_HI) : C_DIM);
+        cv_text(54, y, &FONT_S, nm, used ? (sel ? C_WHITE : C_HI) : C_GRAY);
     }
 }
 
@@ -204,7 +204,7 @@ static void graph_spatt(void)
         if (sel)
             cv_rect(4, y + 6, 3, 3, C_WHITE);
         cv_text(14, y, &FONT_S, b, sel ? C_WHITE : C_GRAY);
-        cv_text(40, y, &FONT_S, used ? "STORED" : "EMPTY", used ? (sel ? C_WHITE : C_HI) : C_DIM);
+        cv_text(40, y, &FONT_S, used ? "STORED" : "EMPTY", used ? (sel ? C_WHITE : C_HI) : C_GRAY);
         if (pl == (int32_t)i)
             cv_text(130, y, &FONT_S, "PLAYING", TE_G4);
     }
@@ -272,7 +272,7 @@ static void graph_proj(void)
         cv_text(4, 69, &FONT_S, a, C_HI);
         cv_text(4, 85, &FONT_S, b, C_HI);
     } else {
-        cv_text(4, 69, &FONT_S, "EMPTY", C_DIM);
+        cv_text(4, 69, &FONT_S, "EMPTY", C_GRAY);
     }
 }
 
@@ -368,7 +368,7 @@ static void graph_menu(const track_t *t)
     for (c = 0; c < 4u; c++) {
         int32_t y = 2 + (int32_t)c * 26, xv;
         uint32_t id = cur_page()->id[c];
-        uint16_t vc = ui.big_c[c] == C_DIM ? C_DIM : C_WHITE;
+        uint16_t vc = ui.big_c[c] == C_DIM ? C_GRAY : C_WHITE;
         char n[2] = {(char)('1' + c), 0}, v[16];
         if (!ui.big_l[c][0])
             continue;
@@ -441,21 +441,33 @@ static void graph_mix(const page_t *pg)
         cv_text(6, 0, &FONT_S, "OUT", TE_G3);
         for (x = 0; x < 57; x++)                        /* 57 segments of 4 px */
             cv_rect(6 + x * 4, 16, 3, 12, x * 4 < op_lvl ? (x >= 52 ? C_WHITE : TE_G4) : TE_G2);
-        cv_text(6, 34, &FONT_S, "DUCK", TE_G3);
-        w = song.g[G_DUCK] * 22 / 127;                  /* a beat's dip: down by DUCK, back up over the beat */
-        for (k = 0; k < 4u; k++) {
-            int32_t x0 = 6 + (int32_t)k * 57, j, py = 52;
-            for (j = 0; j < 57; j += 3) {
-                int32_t y = 52 + w - w * j / 56;
-                if (j)
-                    cv_line(x0 + j - 3, py, x0 + j, y, song.g[G_DUCK] ? C_WHITE : TE_G3);
-                py = y;
+        {   /* (review of 1.0.15, Ben 4 Dec 2026: "fill the empty areas") DUCK and DUST each their amount large at the right (the
+             * knobs' %), their picture beside it: a beat's dip a beat, filled; the dust as specks */
+            int32_t dk = song.g[G_DUCK], ds = song.g[G_DUST];
+            char v[8];
+            cv_text(6, 34, &FONT_S, "DUCK", TE_G3);
+            w = dk * 26 / 127;                          /* a beat's dip: down by DUCK, back up over the beat */
+            for (k = 0; k < 4u; k++) {
+                int32_t x0 = 6 + (int32_t)k * 40, j;
+                for (j = 0; j < 38; j++) {
+                    int32_t d = w - w * j / 37;
+                    cv_rect(x0 + j, 50, 1, d + 1, dk ? TE_G2 : TE_G1);
+                    cv_rect(x0 + j, 50 + d, 1, 1, dk ? C_WHITE : TE_G3);
+                }
             }
-        }
-        cv_text(6, 78, &FONT_S, "DUST", TE_G3);
-        for (k = 0; k < (uint32_t)song.g[G_DUST] * 2u; k++) {
-            r = r * 1664525u + 1013904223u;
-            cv_rect(50 + (int32_t)((r >> 8) % 182u), 80 + (int32_t)((r >> 20) % 16u), 1, 1, TE_G4);
+            fmt_int(v, (dk * 100 + 63) / 127);
+            str_cpy(v + str_len(v), "%", 2);
+            cv_text(236 - text_w(&FONT_L, v), 40, &FONT_L, v, dk ? C_WHITE : TE_G3);
+            cv_text(6, 78, &FONT_S, "DUST", TE_G3);
+            for (k = 0; k < (uint32_t)ds * 2u; k++) {
+                r = r * 1664525u + 1013904223u;
+                cv_rect(6 + (int32_t)((r >> 8) % 156u), 94 + (int32_t)((r >> 20) % 14u), 2, 2, TE_G4);
+            }
+            if (!ds)
+                cv_rect(6, 101, 156, 1, TE_G2);
+            fmt_int(v, (ds * 100 + 63) / 127);
+            str_cpy(v + str_len(v), "%", 2);
+            cv_text(236 - text_w(&FONT_L, v), 80, &FONT_L, v, ds ? C_WHITE : TE_G3);
         }
         (void)base;
     }
@@ -485,7 +497,7 @@ static void draw_graph(void)
     if (drum_note) {                          /* a page the drum track has no use for */
         static const char *const L[2] = {"DRUM VOICE", "NOT ON THIS VOICE"};
         cv_text((240 - text_w(&FONT_S, L[0])) / 2, 26, &FONT_S, L[0], C_HI);
-        cv_text((240 - text_w(&FONT_S, L[1])) / 2, 52, &FONT_S, L[1], C_DIM);
+        cv_text((240 - text_w(&FONT_S, L[1])) / 2, 52, &FONT_S, L[1], C_GRAY);
     } else {
         switch (pg->graph) {
         case GR_SCALE:

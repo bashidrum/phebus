@@ -165,7 +165,7 @@ static int sel_chip(char *v, int32_t *ratio, uint16_t *col)
         *col = TE_DRUM;
     } else if (id == V_TYPE) {
         uint32_t ty = vtype_of(TSEL);
-        str_cpy(v, ty < NVTYPE ? VTYPES[ty].name : "--", 8);
+        str_cpy(v, vtype_word(ty), 8);
         *ratio = (int32_t)(ty < NVTYPE ? ty : 0u) * 1000 / (int32_t)(NVTYPE - 1u);
     } else {
         const param_desc_t *d = pg->scope == SC_GLOBAL ? &GP[id] : track_desc(TSEL, id);

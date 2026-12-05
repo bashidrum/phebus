@@ -205,7 +205,7 @@ static void graph_follow(const track_t *t)
     x = hm_text(x, 22, 1, num, TE_G3);
     hm_text(x, 22, 1, ")", TE_G3);
     chord_words(&trk[0], hc.tones, hc.root, num, nm);
-    chord_line(120, 46, 2, num, nm, ch_on[0] ? TE_COL[0] : te_dim_of(TE_COL[0]));
+    chord_line(120, 46, 2, num, nm, ch_on[0] ? TE_COL[0] : TE_TXT[0]);
     ok = fol_ok(t, ti);
     bass = kx[ti][KX_BASS] ? fol_bass(t, ti) : 12u;
     for (j = 0; j < 12u; j++) {

@@ -239,6 +239,7 @@ static struct {
     uint16_t rtones;                                    /* .. and that chord's notes */
     uint8_t ped[3];                                     /* the pedal notes: COMMON, 5TH, 3RD */
 } hc;
+static uint8_t hc_frozen;                               /* (4 Dec 2026) a library fill plays: voice 1's chord stays as it was (fills.c) */
 static int hc_wanted(void) { return kx[1][KX_FOLLOW] || kx[2][KX_FOLLOW]; }
 /* the triad of the key on root r: one note sounding (a MONO voice 1) still names a chord */
 static uint32_t hc_triad(const track_t *t, uint32_t r)
@@ -289,6 +290,8 @@ static void hc_resolve(void)
     uint8_t nt[NVOICE + 16];
     uint32_t n = 0, i, root, pcs, tp = (uint32_t)t->p[P_ROOT] % 12u, m = scale_mask(t);
     uint16_t cnt[12];
+    if (hc_frozen)
+        return;                                         /* (looked at when the fill is over: still dirty) */
     hc.dirty = 0;
     if (t->p[P_AMODE] && t->nheld) {
         for (i = 0; i < t->nheld && i < 16u; i++)

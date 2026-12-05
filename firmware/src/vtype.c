@@ -21,17 +21,17 @@ static const vtype_t VTYPES[] = {
     {ENGI_ACID, 0xFF, "ACID", "ACID 303", {0, 5, 7, 0xFF, 0xFF}, {"WAVE", "ACCENT", "SLIDE", 0, 0}},
     {ENGI_JUNO, 0xFF, "JUNO", "JUNO DCO", {0, 1, 2, 3, 7}, {"WAVE", "PW", "SUB", "NOISE", "CHORUS"}},
     VT_PL(VT_PLX(0), "VA", "VA", "DETUNE", "SQUARE", "SAW"),
-    VT_PL(VT_PLX(1), "VCF", "VA VCF", "F RES", "F CUT", "WAVE"),
+    VT_PL(VT_PLX(1), "VCF", "VA VCF", "F RESO", "F CUT", "WAVE"),
     VT_PL(PRM_FOLD, "FOLD", "FOLD", "SHAPE", "FOLD", "SKEW"),
     VT_PL(VT_PLX(2), "PHDIS", "PHASE D", "FREQ", "AMOUNT", "ASYM"),
     VT_PL(VT_PLX(3), "FM", "2-OP FM", "RATIO", "INDEX", "FDBK"),
     VT_PL(PRM_WAVE, "WAVE", "WAVETABLE", "BANK", "ROW", "COLUMN"),
-    VT_PL(VT_PLX(8), "TERRN", "TERRAIN", "TERRN", "SIZE", "OFFSET"),
+    VT_PL(VT_PLX(8), "TERRN", "TERRAIN", "TERRAIN", "SIZE", "OFFSET"),
     VT_PL(PRM_HARM, "HARM", "ADDITIVE", "BUMPS", "CENTRE", "WIDTH"),
-    VT_PL(PRM_CHORD, "CHORD", "CHORD", "CHORD", "INVRT", "SOUND"),
+    VT_PL(PRM_CHORD, "CHORD", "CHORD", "CHORD", "INVERT", "SOUND"),
     VT_PL(VT_PLX(9), "STRMC", "STR MACH", "CHORD", "COLOUR", "WAVE"),
     VT_PL(PRM_SWARM, "SWARM", "SWARM", "SPREAD", "RATE", "SIZE"),
-    VT_PL(VT_PLX(7), "FRMNT", "FORMANT", "RATIO", "FORMNT", "WIDTH"),
+    VT_PL(VT_PLX(7), "FRMNT", "FORMANT", "RATIO", "FORMANT", "WIDTH"),
     VT_PL(VT_PLX(10), "CHIP", "CHIPTUNE", "CHORD", "ARP", "PW"),
     VT_PL(VT_PLX(11), "STRNG", "STRING", "INHARM", "BRIGHT", "DECAY"),
     VT_PL(VT_PLX(12), "MODAL", "MODAL", "MATERL", "BRIGHT", "DECAY"),
@@ -50,6 +50,12 @@ _Static_assert(NELEM(VTYPES) == 2u + PRM_COUNT - 5u + EM_COUNT,
                "a Type a model: ACID, JUNO, every PLAITS model built (not 6OP A B C, SPECH, PARTC) and every ELEMENTS model");
 #undef VT_PL
 #undef VT_EL
+/* (review of 1.0.15, Ben 4 Dec 2026: "Spell out where it fits") Type ty's word on a knob or SELECT's chip: its long name where it
+ * has seven letters or fewer (PHASE D, TERRAIN, FORMANT), else its short one (STRMC, not STR MACH) */
+static const char *vtype_word(uint32_t ty)
+{
+    return ty >= NVTYPE ? "--" : str_len(VTYPES[ty].big) <= 7u ? VTYPES[ty].big : VTYPES[ty].name;
+}
 /* the Type a track plays (the engine it asked for, its MODEL), NVTYPE: none (the drum track, an engine gone) */
 static uint32_t vtype_find(uint32_t e, uint32_t md)   /* (wave 5) .. of engine e, MODEL md */
 {

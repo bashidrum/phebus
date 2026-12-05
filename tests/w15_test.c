@@ -903,7 +903,7 @@ static void t_chain(void)
 /* ---- 8. the STUTTER lane with the page tiles (one rule everywhere: black keys 1 to 4 pick the page, it stays put), 64 steps
  * by default; HOME's PERFORM strip with a 64-step lane; CHAIN bringing in the next pattern's lane under a held step; the REC
  * screen's words on the lane ---- */
-static uint32_t lane_tile_px(uint32_t j, uint16_t c) { return px_count(158 + j * 20, SG_BODY_Y + 14, 18, 12, c); }
+static uint32_t lane_tile_px(uint32_t j, uint16_t c) { return px_count(158 + j * 20, SG_BODY_Y + 19, 18, 12, c); }   /* (1.0.15 review: 5 px lower) */
 static void t_lane(void)
 {
     uint32_t j, ok, sel, saw_other;
@@ -931,7 +931,7 @@ static void t_lane(void)
     while (stl_pos / 16u != 1u) frame();
     frames(2); ui.force = 1; frame();
     j = stl_pos / 16u;
-    check(stl_pg == 3u && !saw_other && j != 3u && px_count(158 + j * 20, SG_BODY_Y + 27, 18, 2, C_WHITE) == 36u,
+    check(stl_pg == 3u && !saw_other && j != 3u && px_count(158 + j * 20, SG_BODY_Y + 31, 18, 2, C_WHITE) == 36u,
           "lane, playing: bar 4 picked stays in view; the playhead's bar marked under its tile");
     while (stl_pos / 16u != 3u) frame();
     go_home(); frames(3); ui.force = 1; frame();

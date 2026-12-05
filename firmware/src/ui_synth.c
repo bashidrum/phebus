@@ -19,31 +19,39 @@
  *                  RETRIG NUDGE), the locked value inverted; OCT- the lock of the knob last turned, again every lock */
 #include "ui_map.c"                                      /* (wave 11) hold LFO / ENV to map */
 /* ---- the values */
-static void syn_fmt_type(char *b, uint32_t ty) { str_cpy(b, ty < NVTYPE ? VTYPES[ty].name : "--", 8); }
+static void syn_fmt_type(char *b, uint32_t ty) { str_cpy(b, vtype_word(ty), 8); }
 /* page pg's four knobs on the selected synth track: labels, values (a step held, first: its lock, inverted), dials */
 /* (review V8, Ben: "Fix all three") OSC 3/4 and 4/4: the voice's voices, not page 1's wave again: POLY eight dots, the ones
  * sounding filled; UNISON the eight stacked on one note, fanned out as far as DETUNE spreads them; MONO and LEGATO one; the
  * line under says how they are taken (PRIOR on 3/4, ALLOC on 4/4: ROT goes round, REUSE takes the first free) */
 static void syn_voices(const track_t *t, uint16_t c, uint16_t cd)
 {
-    int32_t vm = clamp(t->p[P_VOICE], 0, 3), i, cy = 76, spread = t->p[P_DETUNE] * 24 / 127;
+    /* (review of 1.0.15, Ben 4 Dec 2026: "fill the empty areas") the eight voices as eight tall cards across the width, as the
+     * pattern tiles: those the mode plays outlined in the voice's colour, the ones sounding filled, the rest dark; UNISON's
+     * eight joined into one card, fanned by DETUNE; under them, white, what ALLOC takes next: ROT the next card round, REUSE
+     * the free ones that have played (the nearest pitch of those) */
+    int32_t vm = clamp(t->p[P_VOICE], 0, 3), i, y0 = 54, h = 30, spread = t->p[P_DETUNE] * 24 / 127, nxt = -1;
     char b[28];
-    for (i = 0; i < NVOICE; i++) {
-        int on = t->v[i].active != 0, x;
-        if (vm == V_UNISON) {
-            x = 120 + (2 * i - (NVOICE - 1)) * spread / 2;
-            cv_rect(x - 1, cy - 12, 3, 24, on ? c : cd);
-        } else if (vm == V_POLY) {
-            x = 22 + i * 28;
-            if (on)
-                te_disc(x, cy, 7, c);
+    if (!t->p[P_ALLOC] && vm == V_POLY)
+        for (i = 0; i < NVOICE && nxt < 0; i++)
+            if (!t->v[(t->rr + (uint32_t)i) % NVOICE].active)
+                nxt = (int32_t)((t->rr + (uint32_t)i) % NVOICE);
+    if (vm == V_UNISON) {
+        op_box(6, y0, 228, h, c);
+        for (i = 0; i < NVOICE; i++) {
+            int32_t x = 120 + (2 * i - (NVOICE - 1)) * spread / 2;
+            cv_rect(x - 1, y0 + 4, 3, h - 8, t->v[i].active ? c : cd);
+        }
+    } else {
+        for (i = 0; i < NVOICE; i++) {
+            int32_t x = 6 + i * 29;
+            int plays = vm == V_POLY || !i, on = t->v[i].active != 0;
+            if (on && plays)
+                cv_rect(x, y0, 25, h, c);
             else
-                op_box(x - 7, cy - 7, 15, 15, cd);
-        } else if (!i) {
-            if (on)
-                te_disc(120, cy, 9, c);
-            else
-                op_box(111, cy - 9, 19, 19, cd);
+                op_box(x, y0, 25, h, plays ? c : TE_G2);
+            if (vm == V_POLY && (t->p[P_ALLOC] ? !on && t->v[i].pitch_cur : i == nxt))
+                cv_rect(x, y0 + h + 2, 25, 2, C_WHITE);
         }
     }
     str_cpy(b, vm == V_POLY ? "POLY: 8 VOICES" : vm == V_UNISON ? "UNISON: 8 ON ONE NOTE" : vm == V_MONO ? "MONO: ONE VOICE"
@@ -153,7 +161,7 @@ static void syn_vals(const page_t *pg, int32_t first, const char *lab[4], char v
 /* TRIG's knobs: a step held, its NOTE LEN VEL COND (half 2: FLAG RETRIG NUDGE); nothing held, NOTE (the pen) STEP HIT VEL */
 static void syn_trig_vals(int32_t first, uint32_t half, const char *lab[4], char v[4][12], int32_t ratio[4], uint32_t *dim)
 {
-    static const char *const LA[4] = {"NOTE", "LEN", "VEL", "COND"}, *const LB[4] = {"FLAG", "RETRIG", "NUDGE", ""};   /* (wave 8: one repeat word, RETRIG, as the drum trig's) */
+    static const char *const LA[4] = {"NOTE", "LENGTH", "VEL", "COND"}, *const LB[4] = {"FLAG", "RETRIG", "NUDGE", ""};   /* (wave 8: one repeat word, RETRIG, as the drum trig's) */
     static const char *const LF[4] = {"NOTE", "STEP", "HIT", "VEL"};
     const track_t *t = TSEL;
     uint32_t k, len = trk_len(t), c = first >= 0 ? (uint32_t)first : sg_cur();
@@ -467,7 +475,7 @@ static void syn_matrix(const track_t *t, uint16_t c)
     uint8_t cols[MD_N];
     uint32_t ti = (uint32_t)(t - trk) % NPART, r, j, n = mx_vis(ti, cols), cp = mx_vis_pos(ti, (uint32_t)mx_col);
     uint32_t j0 = (uint32_t)clamp((int32_t)cp - 5, 0, (int32_t)n - 6);
-    uint16_t cm = TE_MID[song.sel & 3u];                /* (review V8) the voice's colour, dim: the heads not at the cursor */
+    uint16_t cm = TE_TXT[song.sel & 3u];                /* (review V8) the voice's colour, dim: the heads not at the cursor */
     char nm[8];
     for (j = j0; j < j0 + 6u && j < n; j++) {           /* (wave 11: an assignable column is named by its parameter, white-grey
                                                          * as every head; "+" the empty one that makes another) */
@@ -479,8 +487,15 @@ static void syn_matrix(const track_t *t, uint16_t c)
         cv_text(31, 0, &FONT_S, "<", cm);
     if (j0 + 6u < n)
         cv_text(232, 0, &FONT_S, ">", cm);
-    for (r = 0; r < MS_N; r++) {
-        int32_t y = 16 + (int32_t)r * 13;
+    {   /* (review of 1.0.15, Ben 4 Dec 2026: rows 18 px apart) five of the seven sources at a time, the cursor's: the view slides,
+         * a small arrow at the left where there are more */
+        uint32_t r0 = (uint32_t)clamp(mx_row - 2, 0, MS_N - 5), i;
+        for (i = 0; i < 4u && r0; i++)
+            cv_rect(14 - (int32_t)i, 3 + (int32_t)i, 1 + 2 * (int32_t)i, 1, cm);
+        for (i = 0; i < 4u && r0 + 5u < MS_N; i++)
+            cv_rect(11 + (int32_t)i, 103 + (int32_t)i, 7 - 2 * (int32_t)i, 1, cm);
+    for (r = r0; r < r0 + 5u; r++) {
+        int32_t y = 18 + (int32_t)(r - r0) * 18;
         cv_text_tight(2, y - 2, N_MSRC[r], r == (uint32_t)mx_row ? c : cm, 1);
         for (j = j0; j < j0 + 6u && j < n; j++) {
             uint32_t d = cols[j];
@@ -495,8 +510,9 @@ static void syn_matrix(const track_t *t, uint16_t c)
             else
                 op_box(x - rad, cy - rad, 2 * rad + 1, 2 * rad + 1, c);
             if (r == (uint32_t)mx_row && j == cp)
-                op_box(x - 13, y - 1, 27, 13, c);
+                op_box(x - 13, y - 2, 27, 15, c);
         }
+    }
     }
 }
 

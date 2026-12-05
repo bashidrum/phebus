@@ -217,6 +217,7 @@ static void project_new(void)
     memset((void *)mac_dep, 0, sizeof mac_dep);
     fx_wet = 100;
     fx_space = 0;                                       /* (29 Nov 2026) HOME's FX SPACE: none (FILTER: G_FILT, below) */
+    fill_mode = 0;                                      /* (4 Dec 2026) FILL MODE: AUTO */
     for (i = 0; i < G_COUNT; i++)
         if (i != G_SLOT && i != G_DRCH && i != G_SYNC && i != G_MIDI && i != G_ROUTE && (i < G_CH1 || i > G_CHOTH) &&
             i != G_BEND)                                                                                   /* (the
@@ -671,20 +672,27 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
     if (ui.ask || ui.hold_kind)                           /* (wave 10: SAVE down with a question: the confirm's, not a layer) */
         ly_eat |= ly_bit[LY_SAVE] & fm1_in.buttons;
     if (ly_lock != LY_PLAY) {
+        uint32_t ly_lock_was = ly_lock;
         uint32_t keep = 1u << panel.btn[B_PLAY] | 1u << panel.btn[B_REC] | 1u << panel.btn[B_OCTDN] | 1u << panel.btn[B_OCTUP] |
-                        (map_lyr ? 1u << panel.btn[B_SCL] : 0u);   /* (wave 11: kept open mapping, SEL flips the source) */
-        eat = *pressed & ~keep;
-        if (eat) {
-            if (eat & 1u << panel.btn[B_HOME])
+                        (map_lyr || ly_lock == LY_GLO ? 1u << panel.btn[B_SCL] : 0u);   /* (wave 11: kept open mapping, SEL
+                                                          * flips the source; review of 1.0.15: the kept mixer's SEL its pans, as
+                                                          * with GLO held) */
+        uint32_t close = *pressed & ~keep;
+        if (close) {
+            if (close & 1u << panel.btn[B_HOME])
                 home_ret_take();                          /* (HOME's run begins with the layer still kept open: the
                                                            * screensaver, opened next, comes back to it) */
             layer_unlock();
-            if (eat & 1u << panel.btn[B_HOME])
+            if (close & 1u << panel.btn[B_HOME])
                 home_eat = 1;
+            eat = close & (ly_bit[ly_lock_was % LY_COUNT] | 1u << panel.btn[B_HOME]);   /* (review of 1.0.15, Ben 4 Dec 2026:
+                                                          * "the closing press also does its job": any other button closes the
+                                                          * kept layer and does what it does; only the layer's own button and
+                                                          * HOME just close it) */
             *pressed &= ~eat;
         }
     }
-    for (l = LY_FX; l < LY_COUNT && !down[l]; l++)
+    for (l = LY_FX; l < LY_COUNT && (!down[l] || (l == LY_ARP && is_drum(TSEL))); l++)
         ;
     prevh = l < LY_COUNT ? l : LY_PLAY;                   /* (the layer held last frame, if any) */
     for (l = LY_FX; l < LY_COUNT; l++) {
@@ -719,14 +727,15 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
                                                            * momentary as ever. The drums' ARP hold stays open as before) */
             ui.force = 1;
         } else if (!d && down[l] && !used[l] && now - t0[l] >= HOLD_MS && ly_lock == LY_PLAY && !ui.menu &&
-            !ui.hold_kind) {
+            !ui.hold_kind && !(l == LY_ARP && is_drum(TSEL))) {
             ly_lock = (uint8_t)l;                      /* held until its screen showed, nothing touched: it stays (Ben,
                                                            * 28 Nov 2026: the screen is the cue, so it is true then); any
                                                            * other button, or the same again, lets it go */
             ui.force = 1;
         }
         down[l] = (uint8_t)d;
-        if (d && held == LY_PLAY)
+        if (d && held == LY_PLAY && !(l == LY_ARP && is_drum(TSEL)))   /* (review of 1.0.15, Ben 4 Dec 2026: the drums' ARP
+                                                          * held does nothing, no empty layer; tapped it is its page as ever) */
             held = l;
     }
     if (held == LY_PLAY && ly_lock != LY_PLAY) {
@@ -748,7 +757,7 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
     if (held != LY_PLAY && held != ui.layer && ui.layer != LY_PLAY)
         ui.layer = (uint8_t)held;                         /* (from one layer straight to another) */
     for (l = LY_FX; l < LY_COUNT; l++)
-        if (down[l] && l != held)
+        if (down[l] && l != held && held != LY_PLAY)
             used[l] = used[held] = 1;                     /* (two layer buttons down at once: neither is a tap) */
     ly_held_now = LY_PLAY;
     if (held == LY_PLAY) {
@@ -806,7 +815,7 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
          * plus (layer_pm names them on its screen); PLAY with SEQ held: the FILL */
         uint32_t ob = 1u << panel.btn[B_OCTDN], pb = 1u << panel.btn[B_OCTUP], yb = 1u << panel.btn[B_PLAY];
         uint32_t sb = 1u << panel.btn[B_SCL];
-        uint32_t b = fm1_in.buttons & (ob | pb | yb | sb), press = b & ~ly_prev_b;
+        uint32_t b = fm1_in.buttons & (ob | pb | yb | sb), press = b & ~ly_prev_b, seq_down = (fm1_in.buttons & ly_bit[LY_SEQ]) != 0u;
         ly_prev_b = b;                                    /* (wave 11: kept every frame, a layer held or not: OCT- already
                                                            * down when a layer starts is no press of it) */
         if (press & sb)
@@ -836,7 +845,8 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
         case LY_SEQ:                                      /* PLAY: FILL while held (a latched one: off); OCT+ with PLAY held
                                                            * latches it, OCT- lets it go; else OCT- clears the voice's
                                                            * steps (EDIT + OCT-'s question; 28 Nov 2026), OCT+ doubles */
-            if (press & yb) {
+            if ((press & yb) && seq_down) {             /* (review of 1.0.15: the FILL only while SEQ is held; kept open, PLAY
+                                                           * starts and stops) */
                 used[held] = 1;
                 if (fill_lat) {
                     fill_lat = 0;
@@ -849,7 +859,7 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
                 seq_fill = 0;
                 fill_held = 0;
             }
-            if (b & yb) {
+            if ((b & yb) && seq_down) {
                 if ((press & pb) && combo_live(HC_LY(LY_SEQ), B_OCTUP)) {
                     fill_lat = 1;
                     ui_message("FILL LATCHED");
@@ -899,6 +909,9 @@ static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_t home)
                 mix_pan = (uint8_t)!mix_pan;
                 ui.force = 1;
             }
+            if ((press & pb) && glo_mkey_held())        /* (review of 1.0.15: a key held, then OCT+: its mute a solo, as OCT+
+                                                           * then the key; either order) */
+                glo_solo_late();
             if ((press & ob) && combo_live(HC_LY(LY_GLO), B_OCTDN)) {
                 uint32_t i;
                 fm1_irq_off();
@@ -1211,7 +1224,7 @@ static void pm_words(const char **m, const char **p)
             return;
         }
         if (sg_held) {
-            *m = "ERASE";
+            *m = sg_oct_word();                         /* (review of 1.0.15: what the next OCT- does) */
             return;
         }
         if (is_drum(TSEL) && drum_keys == DK_CHROM) {
@@ -1383,6 +1396,11 @@ static void ui_input(void)
     if (ui.menu) {                                      /* (review U5) ABOUT (and LOAD), over GLO > DEVICE > TOOLS: OCT- back to TOOLS;
                                                          * another button closes it and does what it does; knobs nothing */
         if (!pressed && home != BT_TAP) {
+            if (ui.menu == 2u) {                        /* (review of 1.0.15) ABOUT's two pages: KNOB 2 right, left */
+                int32_t s2 = panel_enc(EN_K2);
+                if (s2 && about_pg != (s2 > 0))
+                    about_pg = (uint8_t)(s2 > 0), ui.force = 1;
+            }
             enc_drop();
             return;
         }
@@ -1415,8 +1433,9 @@ static void ui_input(void)
             for (k = 0; k < 4u; k++)
                 panel_enc(EN_K1 + k);
         pressed &= ~((1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]));   /* (undo, pages, ghost / hard) */
-        if (!(pressed & (1u << panel.btn[B_PLAY])) || ly_held_now == LY_SEQ)
-            return;                                     /* (wave 10: with SEQ held PLAY is the FILL) */
+        if (!(pressed & (1u << panel.btn[B_PLAY])) || (ly_held_now == LY_SEQ && (fm1_in.buttons & ly_bit[LY_SEQ])))
+            return;                                     /* (wave 10: with SEQ held PLAY is the FILL; review of 1.0.15: held, not
+                                                         * kept open) */
         pressed &= 1u << panel.btn[B_PLAY];             /* PLAY still plays */
         enc_hold = (1u << NE) - 1u;                     /* #102: the knobs the layer took are not read again this
                                                          * pass (a detent counted since went to the page too) */
@@ -1465,10 +1484,10 @@ static void ui_input(void)
         }
     }
 
-    if ((s = panel_enc(EN_PRESET)) != 0 && (cur_page()->graph == GR_BROWSE || cur_fam() == FAM_TRK)) {
-        /* PRESETS browses the selected part's presets (all engines, then user presets) on HOME, the PRESETS
-         * page and TRACKS only (the drum track: its kits); elsewhere a stray turn would throw away the sound
-         * being edited. Every detent counts */
+    if ((s = panel_enc(EN_PRESET)) != 0) {
+        /* PRESETS browses the selected part's presets (all engines, then user presets; the drum track: its kits). (Review of
+         * 1.0.15, Ben 4 Dec 2026, "Everywhere": on every screen of the voice, its sound and FX pages, MIX and STUT too, not
+         * only HOME and PRESETS; a turn is undone as anywhere, SAVE + OCT-.) Every detent counts */
         if (is_drum(TSEL))
             kit_browse(s);                              /* (wave 12, Ben: "Kits on HOME") the whole kit */
         else

@@ -10,9 +10,10 @@
  *   budget   no voice given up (voice_kills 0)
  * alone and together, with FOLLOW on voices 2 and 3 too. (On the FM-1 the overload guard, audio.c / voice.c shed_voice,
  * can still thin a chord when a block takes too long: that is the processor's limit, not tested here.)
- *   rest     the effect buses at rest (fx.c fx_buses: nothing sent, every line silent) give exactly the output of the
- *            buses run in full, before, during and after a throw; they come to rest in a dry project, and again after an
- *            ECHO and VERB throw (the tails die out to exact silence)
+ *   rest     the effect buses at rest (fx.c fx_buses: each bus with nothing sent and its lines silent) give exactly the
+ *            output of the buses run in full, before, during and after a throw; they come to rest in a dry project, and
+ *            again after an ECHO and VERB throw (the tails die out to exact silence); each bus rests by itself (the chorus
+ *            and reverb with only the delay sent to)
  *   iso      ISO with one band works out only that band's filters (the others' cleared); a band pressed later fades in
  *            from rest, no jump
  *   guard    under overload (voice.c shed_voice) PERFORM's ISO, then PHASER, are thinned first (a crossfade of 256 samples
@@ -165,34 +166,52 @@ static void play(uint32_t parts, int follow, const char *name)
     check(voice_kills == kills0, w);
 }
 
-/* ---- rest: the same output with the buses forced to run in full every block (fx_quiet cleared) */
-static uint64_t rest_render_(int force, uint32_t *rest_blocks)
+/* ---- rest: the same output with the buses forced to run in full every block (fx_rest_off)
+ * scene 0: a dry project, an ECHO and VERB throw at 5 s: all three rest, run through the throw, rest again after it
+ * scene 1: voice 2 sends to the delay all along, a VERB throw at 5 s, voice 3 sends to the chorus from 9 to 10 s: the chorus
+ *          and the reverb rest while the delay runs, the reverb runs for the throw and rests again after it, the chorus
+ *          wakes for its send and rests again (rest_blocks: bit 0 all three rested in scene 0's dry start, bit 1 rested
+ *          again after its throw; scene 1: bit 2 the chorus and reverb rested with the delay running, bit 3 the reverb
+ *          rested again after the throw, bit 4 the chorus ran for its send and rested again after it) */
+static uint64_t rest_render_(int force, int scene, uint32_t *rest_blocks)
 {
     static int32_t o[2u * CTL];
     uint64_t h = 1469598103934665603ull;
-    uint32_t nb = 16u * FS / CTL, b, i, after = 0;
+    uint32_t nb = 16u * FS / CTL, b, i, all = 0, after = 0, split = 0, rev_after = 0, cho_ran = 0, cho_after = 0;
     setup(15u, 0);
     *rest_blocks = 0;
+    fx_rest_off = (uint8_t)force;
+    if (scene)
+        trk[1].p[P_DLY] = 40;
     transport_req = 1;
     for (b = 0; b < nb; b++) {
         uint32_t t = b * CTL / FS;
-        perf.lat = t == 5u ? PFB(PF_VERB) | PFB(PF_ECHO) : 0u;   /* a throw at 5 s, after the buses came to rest */
-        if (force)
-            fx_quiet = 0;
+        if (scene) {
+            perf.lat = t == 5u ? PFB(PF_VERB) : 0u;     /* a throw at 5 s, after the reverb came to rest */
+            trk[2].p[P_CHOR] = t == 9u ? 60 : 0;
+        } else
+            perf.lat = t == 5u ? PFB(PF_VERB) | PFB(PF_ECHO) : 0u;   /* a throw at 5 s, after the buses came to rest */
         mix_block(o, CTL);
-        *rest_blocks += fx_quiet >= FX_QUIET_N;
-        after += t >= 6u && fx_quiet >= FX_QUIET_N;
+        if (force && fx_rest_mask)
+            all |= 0x80000000u;                         /* (forced, yet a bus rested) */
+        all += !scene && t < 5u && fx_rest_mask == 7u;
+        after += !scene && t >= 6u && fx_rest_mask == 7u;
+        split += scene && t < 5u && fx_rest_mask == 5u;
+        rev_after += scene && t >= 8u && (fx_rest_mask & 4u) && !(fx_rest_mask & 2u);
+        cho_ran += scene && t == 9u && !(fx_rest_mask & 1u);
+        cho_after += scene && t >= 11u && (fx_rest_mask & 1u);
         for (i = 0; i < 2u * CTL; i++)
             h = (h ^ (uint32_t)o[i]) * 1099511628211ull;
     }
     transport_req = 2;
     mix_block(o, CTL);
     mix_block(o, CTL);
-    if (!force && !after)
-        *rest_blocks |= 0x80000000u;                    /* (never at rest after the throw) */
+    fx_rest_off = 0;
+    *rest_blocks = (all >> 31) ? 0x80000000u
+                               : (all > 0u) | (after > 0u) << 1 | (split > 0u) << 2 | (rev_after > 0u) << 3 |
+                                     (cho_ran > 0u && cho_after > 0u) << 4;
     return h;
 }
-
 
 /* ---- iso: ISO MID alone, then LOW pressed too */
 static void t_iso(void)
@@ -397,7 +416,7 @@ static void t_px_hash(void)
 #endif
 }
 
-static uint64_t rest_render(int force, uint32_t *rest_blocks)   /* (in a child: from power-on's state, every line empty) */
+static uint64_t rest_render(int force, int scene, uint32_t *rest_blocks)   /* (in a child: from power-on's state, every line empty) */
 {
     struct { uint64_t h; uint32_t r; } res = {0, 0};
     int fd[2];
@@ -406,7 +425,7 @@ static uint64_t rest_render(int force, uint32_t *rest_blocks)   /* (in a child: 
         return 0;
     pid = fork();
     if (!pid) {
-        res.h = rest_render_(force, &res.r);
+        res.h = rest_render_(force, scene, &res.r);
         if (write(fd[1], &res, sizeof res) != (ssize_t)sizeof res)
             _exit(1);
         _exit(0);
@@ -585,7 +604,7 @@ static void t_balance(void)
     int32_t c1[NPART] = {blk * 18 / 100, blk * 10 / 100, blk * 4 / 100}, m0 = blk * 50 / 100, m1 = blk * 14 / 100;
     uint32_t k, p, p2, p3, p4;
     for (k = 0; k < (1u << NPART); k++)
-        bal_age[k] = 255, bal_seen[k] = 0;
+        bal_age[k] = 255, bal_seen[k] = 0, bal_hold[k] = 0;
     p = bal_pick(6u, m0, m1, c1);
     bal_age[p] = 0, bal_seen[p] = (uint32_t)m0;         /* (that split measured as slow as before) */
     p2 = bal_pick(6u, m0, m1, c1);
@@ -598,23 +617,74 @@ static void t_balance(void)
     check(p2 != p, "balance: a split measured no better when last used is not taken again");
     check(p3 == 6u, "balance: cores already even: the split stays");
     check(p4 == 6u, "balance: a gain under 40 us a block moves nothing");
+    {   /* back-off: Ben's case, voice 1's move to CPU1 measured no faster each time it is tried: the waits double (1, 2, 4
+         * minutes of windows), then a part's cost moving by more than an 8th, or a sound changing, starts them again */
+        uint32_t cur = 6u, tries = 0, w, hold[4] = {0, 0, 0, 0}, gap[4] = {0, 0, 0, 0}, h_cost, h_sig, last = 0;
+        for (k = 0; k < (1u << NPART); k++)
+            bal_age[k] = 65535u, bal_seen[k] = 0, bal_hold[k] = 0;
+        bal_from = bal_ref_mask = 0xFFu, bal_ref_due = 0, bal_sig = 7u;
+        for (w = 0; w < 16u * BAL_KEEP && tries < 4u; w++) {   /* (on 6 the cores measure m0, m1; every other split is
+                                                         * tried for a window, measures slower, and the cores go back to 6) */
+            uint32_t next = cur == 6u ? bal_window(6u, m0, m1, c1, 7u) : bal_window(cur, m0 + blk / 50, m1, c1, 7u);
+            if (cur == p)
+                hold[tries - 1u] = bal_hold[p];         /* (the wait after that try) */
+            if (cur == 6u && next == p) {
+                if (tries)
+                    gap[tries - 1u] = w - last;
+                last = w;
+                tries++;
+            }
+            if (cur != 6u)
+                bal_from = (uint8_t)cur;                /* (back to 6: the move that left the split tried) */
+            cur = cur == 6u ? next : 6u;
+        }
+        bal_window(p, m0 + blk / 50, m1, c1, 7u);      /* (the 4th try measured slower: back on 6 a window, the costs */
+        bal_from = p;                                   /* to watch taken there) */
+        bal_window(6u, m0, m1, c1, 7u);
+        {
+            int32_t c2[NPART] = {c1[0] + c1[0] / 4, c1[1], c1[2]};
+            uint32_t h_before = bal_hold[p];
+            bal_from = 0xFFu;
+            bal_window(6u, m0, m1, c1, 7u);             /* (the same costs: the waits kept) */
+            h_cost = bal_hold[p] == h_before && h_before == 8u * BAL_KEEP ? 0u : 1u;
+            bal_from = 0xFFu;
+            bal_window(6u, m0, m1, c2, 7u);             /* voice 1 a quarter dearer */
+            h_cost |= bal_hold[p];
+        }
+        bal_hold[p] = 4u * BAL_KEEP;
+        bal_from = 0xFFu;
+        bal_window(6u, m0, m1, c1, 8u);                 /* a sound changed */
+        h_sig = bal_hold[p];
+        printf("voices together: balance back-off: split %u tried %u times, waits %u %u %u, apart %u %u %u windows; after a "
+               "cost change %u, a sound %u\n", p, tries, hold[0], hold[1], hold[2], gap[0], gap[1], gap[2], h_cost, h_sig);
+        check(tries == 4u && hold[0] == BAL_KEEP && hold[1] == 2u * BAL_KEEP && hold[2] == 4u * BAL_KEEP &&
+                  gap[0] > hold[0] && gap[1] > hold[1] && gap[2] > hold[2] && gap[1] > gap[0] && gap[2] > gap[1],
+              "balance: a split confirmed slower waits twice as long before each new try (1, 2, 4 minutes)");
+        check(h_cost == 0u && h_sig == 0u, "balance: the waits kept while nothing changes, from a minute again when a part's cost "
+                                           "moves by an 8th or a sound changes");
+    }
 #endif
 }
 
 int main(void)
 {
-    uint32_t r0, r1;
-    uint64_t h0, h1;
-    h0 = rest_render(1, &r0);                           /* (first: from power-on's state) */
-    h1 = rest_render(0, &r1);
+    uint32_t r0, r1, r2, r3;
+    uint64_t h0, h1, h2, h3;
+    h0 = rest_render(1, 0, &r0);                        /* (first: from power-on's state) */
+    h1 = rest_render(0, 0, &r1);
+    h2 = rest_render(1, 1, &r2);
+    h3 = rest_render(0, 1, &r3);
     play(1u, 0, "chords alone");
     play(9u, 0, "drums + chords");
     play(10u, 0, "drums + bass");
     play(11u, 0, "drums + bass + chords");
     play(15u, 0, "drums + bass + chords + lead");
     play(15u, 1, "all four, FOLLOW on voices 2 and 3");
-    check(r0 == 0u && r1 > 3u * FS / CTL && !(r1 >> 31), "rest: the buses come to rest in a dry project, and again after an ECHO and VERB throw");
+    check(r0 == 0u && r2 == 0u, "rest: forced to run in full, no bus rests");
+    check(r1 == 3u, "rest: the buses come to rest in a dry project, and again after an ECHO and VERB throw");
     check(h0 == h1, "rest: the output at rest, through a throw and after, the same as the buses run in full");
+    check(r3 == 0x1cu, "rest: each bus by itself: chorus and reverb rest while the delay runs, each wakes for its send and rests again");
+    check(h2 == h3, "rest: each bus resting by itself, the same output as all three run in full");
     t_iso();
     t_guard();
     t_heard(0);

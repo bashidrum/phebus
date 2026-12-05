@@ -183,8 +183,8 @@ static void mixer_screen(void)
     /* (the drum grid: OP HAT top row, second column; KICK bottom left; SNARE bottom right) */
     check(px_count(1 + 60, BK_Y + 34, 58, 18, TE_MUTE) > 400u, "mixer screen: OP HAT's tile yellow (muted), its M in a black tab");
     check(px_count(1, BK_Y + 34 + 60, 58, 18, TE_SOLO) > 400u, "mixer screen: KICK's tile ice blue (soloed)");
-    check(px_count(1 + 180, BK_Y + 34 + 60, 58, 18, TE_COL[TRK_DRUM]) == 0u && px_count(1 + 180, BK_Y + 34 + 60, 58, 18, TE_G2) > 20u,
-          "mixer screen: SNARE silenced by the solo: dark grey, no teal");
+    check(px_count(1 + 180, BK_Y + 34 + 60, 58, 18, TE_COL[TRK_DRUM]) == 0u && px_count(1 + 180, BK_Y + 34 + 60, 58, 18, TE_G3) > 20u,   /* (1.0.15 review: the label grey, never the dark one, for text) */
+          "mixer screen: SNARE silenced by the solo: the label grey, no teal");
     check(px_count(121, BK_Y, 58, 31, TE_MUTE) > 600u && px_count(1, BK_Y, 58, 31, TE_COL[0]) == 0u,
           "mixer screen: voice 3's cell yellow (muted); voice 1 dark (silenced by the kick's solo)");
     for (c = 0, ok = 1; c < 11u; c++)                  /* F#3 .. C#4 lit (live), the rest dark */

@@ -6,6 +6,11 @@
  *     ladder runs per sample (jn_vcf_run): FM-106 did both per sample for a cutoff that moves at control rate;
  *   - the chorus keeps its left channel only (a SLOOP part is mono): the dry signal and one BBD tap, as the
  *     Juno-106's mono output.
+ * (4 Dec 2026, Ben: "who cares, 32-bit is plenty") 32-bit arithmetic only, no 64-bit product anywhere, and still FM-106's
+ * samples exactly: each product that needs more than 32 bits is split in two (jn_mul15, jn_mul15w, the DC coupling's
+ * state as a whole part and a fraction). A rounded 32-bit filter was tried and measured: it moved where the filter starts
+ * and stops self-oscillating at the ends of the cutoff's range, so the exact split was kept (fewer instructions than the
+ * 64-bit products on a 32-bit core all the same).
  * tests/juno_test.c checks them against FM-106's own code, sample for sample. */
 #include "juno_tables.h"
 
@@ -79,18 +84,21 @@ static inline int32_t jn_dco(jn_dco_t *d, uint32_t inc, int saw_on, int pulse_on
         d->noise_seed = s;
         raw = (int32_t)(s >> 16) - 32768;
         d->noise_lpf += (9300 * (raw - d->noise_lpf)) >> 15;
-        total += (int32_t)(((int64_t)((d->noise_lpf * (int32_t)JN_NOISE_LEVEL_J106[noise_level > 127u ? 127u : noise_level]) >> 15) *
-                            91000LL) >> 15);
+        total += (((d->noise_lpf * (int32_t)JN_NOISE_LEVEL_J106[noise_level > 127u ? 127u : noise_level]) >> 15) * 45500) >>
+                 14;                                    /* (x 91000 >> 15 exactly: |x| <= 32768, in 32 bits) */
     }
     return total;
 }
 
-/* 1.59 Hz coupling (FM-106 fm106_dc_block) */
-static inline int32_t jn_dc_block(int32_t in, int64_t *state)
+/* 1.59 Hz coupling (FM-106 fm106_dc_block: a 64-bit state of the input x 65536, stepping (in x 65536 - state) x 3800 >> 24).
+ * The same values in 32 bits: the state as its whole part st[0] and its 16-bit fraction st[1]. The step is
+ * ((in - whole) x 3800 - ceil(fraction x 3800 / 65536)) >> 8, exactly the 64-bit one's floor (|in - whole| < 2^19) */
+static inline int32_t jn_dc_block(int32_t in, int32_t *st)
 {
-    int64_t diff = ((int64_t)in << 16) - *state;
-    *state += (diff * 3800LL) >> 24;
-    return in - (int32_t)(*state >> 16);
+    int32_t step = ((in - st[0]) * 3800 - (int32_t)(((uint32_t)st[1] * 3800u + 65535u) >> 16)) >> 8, t = st[1] + step;
+    st[0] += t >> 16;
+    st[1] = t & 65535;
+    return in - st[0];
 }
 
 /* ------------------------------------------------------------- VCF --- */
@@ -104,7 +112,7 @@ static inline int32_t jn_soft_limit(int32_t x)
     return x < 0 ? -ax : ax;
 }
 /* (FM-106's a / 384 and its interpolation / 384 as multiplies: exact over the range they meet, a < 98304 and
- * |t| < 12.6 M; checked by tests/juno_test.c) */
+ * |t| < 12.5 M; checked by tests/juno_test.c) */
 static inline int32_t jn_ota_sat(int32_t x)
 {
     int32_t a = x < 0 ? -x : x, i, y;
@@ -115,7 +123,8 @@ static inline int32_t jn_ota_sat(int32_t x)
         i = (int32_t)(((uint32_t)a * 43691u) >> 24);
         rem = a - i * 384;
         t = (int32_t)(JN_OTA_SAT[i + 1] - JN_OTA_SAT[i]) * rem;
-        q = t >= 0 ? (int32_t)(((uint64_t)t * 11184811u) >> 32) : -(int32_t)(((uint64_t)-t * 11184811u) >> 32);
+        q = t >= 0 ? (int32_t)((((uint32_t)t >> 7) * 43691u) >> 17) : -(int32_t)((((uint32_t)-t >> 7) * 43691u) >> 17);   /* (t / 128 / 3:
+                                                     * exact for |t| < 12.5 M; here |t| <= 384 x 383) */
         y = (int32_t)JN_OTA_SAT[i] + q;
     }
     return x < 0 ? -y : y;
@@ -161,6 +170,20 @@ static void jn_vcf_coef(jn_coef_t *c, uint32_t dac, uint32_t res)
     c->ifb = JN_INV_FB_SCALE[res];
 }
 
+/* a x c >> 15 (floor) for 0 <= c <= 32768 and |a| < 2^23, in 32 bits: a split at its 8th bit (the 64-bit product's value) */
+static inline int32_t jn_mul15(int32_t a, int32_t c)
+{
+    return ((a >> 8) * c + (((a & 255) * c) >> 8)) >> 7;
+}
+/* a x c >> 15 (floor) for 0 <= c < 32768 and |a| < 2^28: a split at its 12th bit (the 64-bit product's value) */
+static inline int32_t jn_mul15w(int32_t a, int32_t c)
+{
+    return ((a >> 12) * c + (((a & 4095) * c) >> 12)) >> 3;
+}
+#define JN_DIFF_MAX 124832           /* the saturator's input x JN_FB_SCALE's largest within 32 bits (beyond, it saturates
+                                      * whatever the scale: the same output) */
+/* (4 Dec 2026) in 32 bits, FM-106's values exactly: each product that needs more is split (jn_mul15, jn_mul15w; the sum
+ * of the integrators' terms the same way), for any input the DCO and the DC coupling give (|input| < 2^19) */
 static inline int32_t jn_vcf_run(jn_vcf_t *f, const jn_coef_t *c, int32_t input)
 {
     int32_t in_abs = input < 0 ? -input : input, decay = (f->env_follow * 32734) >> 15;
@@ -181,18 +204,20 @@ static inline int32_t jn_vcf_run(jn_vcf_t *f, const jn_coef_t *c, int32_t input)
         }
     }
     if (c->k) {
-        int32_t sum_z = (int32_t)(((int64_t)z0 * c->g1_3 + (int64_t)z1 * c->g1_2 + (int64_t)z2 * c->g1) >> 15) + z3;
-        int32_t S = (int32_t)(((int64_t)(32768 - c->g1) * sum_z) >> 15);
-        int32_t diff = (int32_t)(((int64_t)input * 2130) >> 15) - S;
-        int32_t sat = jn_ota_sat((int32_t)(((int64_t)diff * c->fb) >> 12));
-        int32_t ota = (int32_t)(((int64_t)sat * c->ifb) >> 12);
-        fb = (int32_t)(((int64_t)c->k * ota) >> 12);
+        int32_t sum_z = ((((z0 >> 8) * c->g1_3 + (z1 >> 8) * c->g1_2 + (z2 >> 8) * c->g1) +
+                          (((z0 & 255) * c->g1_3 + (z1 & 255) * c->g1_2 + (z2 & 255) * c->g1) >> 8)) >> 7) + z3;
+        int32_t S = jn_mul15(sum_z, 32768 - c->g1);
+        int32_t diff = ((input * 2130) >> 15) - S;
+        int32_t sat;
+        diff = diff > JN_DIFF_MAX ? JN_DIFF_MAX : diff < -JN_DIFF_MAX ? -JN_DIFF_MAX : diff;
+        sat = jn_ota_sat((diff * c->fb) >> 12);
+        fb = (c->k * ((sat * c->ifb) >> 12)) >> 12;
     }
-    direct = (int32_t)(((int64_t)input * 4653) >> 15);
-    u = (int32_t)(((int64_t)(direct + fb) * c->invden) >> 12);
+    direct = (input * 4653) >> 15;
+    u = ((direct + fb) * c->invden) >> 12;          /* (|direct + fb| < 2^18, invden <= 4096) */
     uq = u << 9;
     for (j = 0; j < 4; j++) {
-        int32_t delta = (int32_t)(((int64_t)c->g1 * (uq - f->z[j])) >> 15), y = f->z[j] + delta, nz = y + delta;
+        int32_t delta = jn_mul15w(uq - f->z[j], c->g1), y = f->z[j] + delta, nz = y + delta;
         if (nz > 134217727)
             nz = 134217727;
         else if (nz < -134217728)
@@ -200,7 +225,7 @@ static inline int32_t jn_vcf_run(jn_vcf_t *f, const jn_coef_t *c, int32_t input)
         f->z[j] = nz;
         uq = y;
     }
-    return (int32_t)(((int64_t)(uq >> 9) * 8796LL) >> 10);
+    return ((uq >> 9) * 8796) >> 10;
 }
 
 /* ---------------------------------------------------------- chorus --- */
@@ -217,10 +242,9 @@ static inline int32_t jn_hermite(int32_t fr, int32_t y0, int32_t y1, int32_t y2,
 {
     int32_t c1 = (y2 - y0) >> 1, c2 = y0 - y1 + (y2 - y1) - ((y1 - (y2 << 1) + y3) >> 1);
     int32_t c3 = ((y3 - y0) >> 1) + y1 - y2 + ((y1 - y2) >> 1);
-    int64_t acc = (((int64_t)c3 * fr) >> 15) + c2;
-    acc = ((acc * fr) >> 15) + c1;
-    acc = ((acc * fr) >> 15) + y1;
-    return (int32_t)acc;
+    int32_t acc = jn_mul15(c3, fr) + c2;            /* (|c3| < 2^18, |acc| < 2^20: jn_mul15's range, FM-106's values) */
+    acc = jn_mul15(acc, fr) + c1;
+    return jn_mul15(acc, fr) + y1;
 }
 /* one sample, the left channel of FM-106's fm106_chorus_process */
 static inline int32_t jn_chorus(jn_chorus_t *c, uint32_t mode, int32_t in)
@@ -249,5 +273,6 @@ static inline int32_t jn_chorus(jn_chorus_t *c, uint32_t mode, int32_t in)
     v2 = c->ic2 + ((27066 * v1) >> 15);
     c->ic1 = (v1 << 1) - c->ic1;
     c->ic2 = (v2 << 1) - c->ic2;
-    return jn_soft_limit((int32_t)(((int64_t)x * 21209LL + (int64_t)v2 * 30892LL) >> 15));
+    return jn_soft_limit((x * 10604 + v2 * 15446 + (x >> 1)) >> 14);   /* ((x 21209 + v2 30892) >> 15 exactly, in 32 bits:
+                                                     * |x| < 2^15, |v2| < 2^16) */
 }

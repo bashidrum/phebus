@@ -18,8 +18,8 @@
  * random every time behind the Phebus boot and for the screensaver on the home button": boot_choose, vis_open.)
  * Everything is computed into the canvas pixel by pixel (no pictures, no frame buffer), mostly in 2x2 blocks, from
  * what the audio already leaves for the UI: the tracks' peaks (fx.c / drums.c, as the TRACKS meters read them), the
- * notes that started and the kick (voice.c vis_hit). Drawn in the main loop every other frame, in two bands of 120
- * rows: no cost to the audio. */
+ * notes that started and the kick (voice.c vis_hit). Drawn in the main loop every other frame (every 4th while CPU0 is
+ * busy: vis_draw), in two bands of 120 rows: no cost to the audio. */
 static const char *const VIS_NAME[VIS_N] = {"FLOW", "EYES", "DESERT", "THIRD EYE", "BEACH"};
 /* vis_on, vis_shown_last, vis_name_t: ui_draw.c; vis_style, VIS_N: panel.c (kept with the settings) */
 static struct {
@@ -124,9 +124,11 @@ static int32_t vis_tear(uint32_t sy)
 /* ---- the frame's data ---- */
 /* the levels (0..256 a voice, or -1: the peaks, read here), the notes that started, the kick; the clock runs when go (the
  * screensaver: always; HOME's band: while playing or a voice sounds). Returns 1 while anything moves */
-static uint32_t vis_step(const int32_t *lv, uint32_t go)
+static uint32_t vis_step_n(const int32_t *lv, uint32_t go, uint32_t steps)   /* (steps: the draws' worth this one stands
+                                                                                * for: the earlier ones decay, the last
+                                                                                * takes the hits, as drawn one by one) */
 {
-    uint32_t i, hit, now = fm1_ms, dt, emax = 0, fl = 0;
+    uint32_t i, k, hit, kick, now = fm1_ms, dt, emax = 0, fl = 0;
     int32_t pk[4];
     fm1_irq_off();                                  /* the tracks' peaks since the last look, the notes that started */
     if (!lv) {
@@ -139,22 +141,26 @@ static uint32_t vis_step(const int32_t *lv, uint32_t go)
     }
     hit = vis_hit;
     vis_hit = 0;
-    if (vis_kick_hit) {
-        vis_kick_hit = 0;
-        vs.kick = 255;
-    }
+    kick = vis_kick_hit;
+    vis_kick_hit = 0;
     fm1_irq_on();
-    for (i = 0; i < 4u; i++) {
-        int32_t v = lv ? lv[i] : trk_level(i) && !trk[i].p[P_MUTE] ? vis_lvl(pk[i]) * 256 / 1000 : 0;   /* (as the TRACKS meters) */
-        vs.e[i] = (uint16_t)(v > vs.e[i] ? vs.e[i] + (v - vs.e[i]) / 2 : v == vs.e[i] ? v : vs.e[i] - ((vs.e[i] - v) / 12 ? (vs.e[i] - v) / 12 : 1));   /* (at least 1 a step: a level of 1..11 never stuck, the strip never stops) */
-        vs.flash[i] = (uint8_t)((hit >> i) & 1u ? 8u : vs.flash[i] ? vs.flash[i] - 1u : 0u);
-        fl |= vs.flash[i];
-        if (vs.e[i] > emax)
-            emax = vs.e[i];
+    for (k = 0; k < steps; k++) {                   /* (4 Dec 2026: drawn every 4th frame, two steps: the same pace) */
+        uint32_t last = k + 1u == steps;
+        if (last && kick)
+            vs.kick = 255;
+        fl = emax = 0;
+        for (i = 0; i < 4u; i++) {
+            int32_t v = lv ? lv[i] : trk_level(i) && !trk[i].p[P_MUTE] ? vis_lvl(pk[i]) * 256 / 1000 : 0;   /* (as the TRACKS meters) */
+            vs.e[i] = (uint16_t)(v > vs.e[i] ? vs.e[i] + (v - vs.e[i]) / 2 : v == vs.e[i] ? v : vs.e[i] - ((vs.e[i] - v) / 12 ? (vs.e[i] - v) / 12 : 1));   /* (at least 1 a step: a level of 1..11 never stuck, the strip never stops) */
+            vs.flash[i] = (uint8_t)(last && (hit >> i) & 1u ? 8u : vs.flash[i] ? vs.flash[i] - 1u : 0u);
+            fl |= vs.flash[i];
+            if (vs.e[i] > emax)
+                emax = vs.e[i];
+        }
+        vs.kick = (uint8_t)(vs.kick > 20 ? vs.kick - 20 : 0);
+        if (vs.kick == 235u && now - vs.kt >= 8000u && (vis_hash(now, 0x1CEu) >> 24) < 2u)   /* (a kick just came: rarely, a tear) */
+            vs.kt = now | 1u;
     }
-    vs.kick = (uint8_t)(vs.kick > 20 ? vs.kick - 20 : 0);
-    if (vs.kick == 235u && now - vs.kt >= 8000u && (vis_hash(now, 0x1CEu) >> 24) < 2u)   /* (a kick just came: rarely, a tear) */
-        vs.kt = now | 1u;
     dt = now - vs.last_ms;                          /* the clock: gentle when quiet, a little quicker when loud */
     vs.last_ms = now;
     if (dt > 200u)
@@ -162,10 +168,11 @@ static uint32_t vis_step(const int32_t *lv, uint32_t go)
     go |= emax | fl | vs.kick;
     if (go)
         vs.tq += dt * (40u * 256u + emax * 48u) / 1000u;
-    vs.rip += 1u + vs.kick / 40u;
+    vs.rip += steps * (1u + vs.kick / 40u);
     return go != 0u;
 }
-static void vis_update(void) { vis_step(0, 1); }
+static uint32_t vis_step(const int32_t *lv, uint32_t go) { return vis_step_n(lv, go, 1u); }
+static void vis_update(uint32_t steps) { vis_step_n(0, 1, steps); }
 /* the voices' colours for this picture, from their levels (a quiet voice breathes, dim, near black) */
 static void vis_palette(void)
 {
@@ -720,9 +727,9 @@ static void vis_caption(uint32_t st)
     str_cpy(n + str_len(n), VIS_NAME[st], 12);
     str_cpy(n + str_len(n), "   SEL: NEXT", 14);
     x = 120 - text_w(&FONT_S, n) / 2;
-    if (k > 96)                                         /* (review V5: on black, as wide as the words: readable over FLOW
-                                                         * and THIRD EYE; it goes as the words fade) */
-        cv_rect(x - 5, 0, text_w(&FONT_S, n) + 10, 19, C_BLACK);
+    if (k > 96)                                         /* (review V5: on black, readable over FLOW and THIRD EYE; it goes as
+                                                         * the words fade. Review of 1.0.15: a band the screen's width, 20 px) */
+        cv_rect(0, 0, 240, 20, C_BLACK);
     cv_text(x - 1, 2, &FONT_S, n, C_BLACK);
     cv_text(x + 1, 2, &FONT_S, n, C_BLACK);
     cv_text(x, 1, &FONT_S, n, C_BLACK);
@@ -775,8 +782,23 @@ static int vis_guard(void)
     uint32_t a = gld.ask_ms;
     return a && fm1_ms - (a & ~1u) < VIS_GUARD_MS;   /* (| 1 marks it set: the ms itself is a & ~1, or one before) */
 }
+/* (4 Dec 2026, Ben's pick "Only when busy") while CPU0 is busy, its average load as the LOAD screen measures it (audio.c:
+ * the last whole window of ~3 s and the one filling) above half a half buffer's time, the screensaver is drawn every 4th
+ * frame instead of every 2nd: half its cost on CPU0. Each draw then stands for two steps (vis_step): its levels, flashes
+ * and caption keep their pace; only the motion is coarser */
+#ifdef FM1_TICKS_PER_US
+#define VIS_TPU FM1_TICKS_PER_US
+#else
+#define VIS_TPU 24u                                     /* (the host: no timer, the sums stay 0: never busy) */
+#endif
+static int vis_busy(void)
+{
+    uint32_t n = gld.wn + gld.n, sum = gld.wsum0 + gld.sum0, half = (uint32_t)(HALF_FRAMES * 1000000u / FS) * VIS_TPU;
+    return n && sum / n * 2u > half;
+}
 static void vis_draw(void)
 {
+    uint32_t every = vis_busy() ? 4u : 2u;
     vis_drawn = 1, gld.saver = 1;                       /* (the LOAD screen: audio.c counts what happens while it shows) */
     if (!vis_shown_last || ui.force) {
         vis_shown_last = 1;
@@ -785,16 +807,15 @@ static void vis_draw(void)
             vs.last_ms = fm1_ms;
             return;
         }
-    } else if (ui.frame & 1u) {
+    } else if (ui.frame & (every - 1u)) {
         return;
     } else if (vis_guard()) {                           /* the guard at work: the picture held, its clock stopped */
         vs.last_ms = fm1_ms;
         return;
     }
-    vis_update();
+    vis_update(every / 2u);
     vis_paint();
-    if (vis_name_t)
-        vis_name_t--;
+    vis_name_t = (uint8_t)(vis_name_t > every / 2u ? vis_name_t - every / 2u : 0u);
 }
 
 /* ---- HOME's band (PHEBUS, Ben 21 Nov 2026: "I don't like how the tape reel looks"; picker "A strip of the flowing

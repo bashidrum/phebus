@@ -481,12 +481,12 @@ static void t_colours(void)
         ok &= px_count(0, OP_KNOB_Y, 240, OP_KNOB_H, TE_COL[k]) == 0u;
     check(ok && px_count(0, OP_KNOB_Y, 240, OP_KNOB_H, TE_G4) > 200u && px_count(0, OP_KNOB_Y, 240, OP_KNOB_H, TE_RED) == 0u,
           "colours: FX's knobs white and grey (the whole mix), no voice's colour, no red");
-    check(px_count(192, OP_BAR_Y + 24, 43, 3, TE_G4) == 43u * 3u && px_count(0, OP_BAR_Y + 24, 190, 3, TE_DRUM) == 0u &&
-          px_count(192, OP_BAR_Y + 4, 48, 18, C_WHITE) > 20u,
+    check(px_count(225, OP_BAR_Y + 24, 11, 3, TE_G4) == 11u * 3u && px_count(0, OP_BAR_Y + 24, 225, 3, TE_DRUM) == 0u &&   /* (1.0.15 review: 58 px places, FX the sliders at the right) */
+          px_count(224, OP_BAR_Y + 4, 16, 18, C_WHITE) > 20u,
           "colours: the strip on HOME has FX past DR, underlined white-grey while on it (DR not underlined)");
     check(px_count(0, OP_BODY_Y + HZ_DECK + 2 * HZ_H, 80, 18, C_WHITE) > 100u, "FX position: the PERFORM zone's name inverted (selected), white");
     turn(EN_ALGO, -1); ui.force = 1; frames(2);
-    check(px_count(145, OP_BAR_Y + 24, 43, 3, TE_DRUM) == 43u * 3u && px_count(192, OP_BAR_Y + 24, 43, 3, TE_G4) == 0u,
+    check(px_count(178, OP_BAR_Y + 24, 42, 3, TE_DRUM) == 42u * 3u && px_count(225, OP_BAR_Y + 24, 11, 3, TE_G4) == 0u,
           "colours: back on DR, DR underlined in teal, FX not");
 }
 

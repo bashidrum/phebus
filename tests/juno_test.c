@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* JUNO (firmware/src/juno_dsp.c) against FM-106's own code (github.com/PatttF/fm-106 firmware/src/fm106_osc.h,
- * fm106_vcf.h, fm106_chorus.h, in the reference checkout): the DCO, the filter (coefficients once a block here, per
- * sample there) and the chorus's left channel must give the same samples.
+ * fm106_vcf.h, fm106_chorus.h, in the reference checkout): the DCO, the DC coupling, the filter (coefficients once a block
+ * here, per sample there) and the chorus's left channel must give the same samples (juno_dsp.c computes in 32 bits only
+ * since 4 Dec 2026, FM-106 with 64-bit products: still the same samples).
  *   cc -O1 -w -Ifirmware/src -I$FM106/firmware/src -o build/host/juno_test tests/juno_test.c -lm
  *      (FM106: ~/fm1-firmware/ref/fm-106) */
 #include <stdio.h>
@@ -28,6 +29,8 @@ int main(void)
         fm106_chorus_t ca;
         jn_chorus_t cb;
         int saw = c & 1, pulse = (c >> 1) & 1 || !saw, bad = 0;
+        int64_t dca = 0;
+        int32_t dcb[2] = {0, 0};
         uint32_t sub = rnd() % 128u, noi = c % 3 ? 0 : rnd() % 128u, inc = 2000000u + rnd() % 400000000u;
         int32_t pw = (int32_t)(rnd() % 110u);
         uint32_t mode = (uint32_t)c % 4u;
@@ -54,6 +57,7 @@ int main(void)
             x = fm106_dco_process(&a, inc, (uint8_t)pw, 1, 0, 0);
             y = jn_dco(&b, inc, saw, pulse, pw, sub, noi);
             bad += x != y;
+            bad += fm106_dc_block(x, &dca) != jn_dc_block(y, dcb);
             ya = fm106_vcf_process(&fa, x, dac, res);
             yb = jn_vcf_run(&fb, &k, y);
             bad += ya != yb;
@@ -76,6 +80,6 @@ int main(void)
             fails++;
         }
     }
-    printf(fails ? "juno: FAILED\n" : "juno: DCO, VCF and chorus (L) as FM-106's, %ld samples x 3: all ok\n", n);
+    printf(fails ? "juno: FAILED\n" : "juno: DCO, DC coupling, VCF and chorus (L) as FM-106's, %ld samples x 4: all ok\n", n);
     return fails != 0;
 }

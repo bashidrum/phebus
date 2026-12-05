@@ -872,7 +872,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
     uint32_t nr = 0, fade = t->xf_on && t->xf;
     int32_t bendq, octq = (int32_t)clamp(p[P_OCT], -3, 3) * 12 * 4096 + p[P_TUNE] * 4096 / 100;   /* (wave 4) OCT, TUNE */
     int16_t pe_new[8];
-    int vgen;
+    int vgen, silent;
     /* (wave 5) the matrix: the cells acting on each voice (source, destination, amount), the macros' E indexes */
     uint8_t mxs[MX_NCELL], mxd[MX_NCELL], mxe[3] = {0xFF, 0xFF, 0xFF}, mxsh[3] = {0, 0, 0};
     int8_t mxa[MX_NCELL];
@@ -880,6 +880,9 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
     int32_t l2 = 0;
     for (i = 0; i < n; i++)
         out[i] = 0;
+    for (i = 0; i < NVOICE && !t->v[i].active; i++)    /* (4 Dec 2026) silent: no voice sounding, no engine switch */
+        ;
+    silent = i == NVOICE && !fade;
     if (fade)                                           /* engine switch: the old engine, its own values */
         for (i = 0; i < 8u; i++) {
             pe_new[i] = t->p[P_E0 + i];
@@ -887,12 +890,20 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         }
     track_lfo_tick(t);
     lfo2_tick(t);                                       /* (wave 5) the second LFO */
-    esync_coef(t);                                      /* this block's envelope steps for env_tick (ENV SYNC) */
+    if (!silent)
+        esync_coef(t);                                  /* this block's envelope steps for env_tick (ENV SYNC) */
     t->bend_s = (int16_t)(t->bend_s + ((t->bend - t->bend_s) >> 2) + (t->bend > t->bend_s) - (t->bend < t->bend_s));
     bendq = ((int32_t)t->bend_s * clamp(song.g[G_BEND], 1, 12)) >> 1;   /* MIDI pitch bend (2.6): 1/4096 semitone,
                                                                          * gliding (a quarter of the way a block) */
     if (e->block)                                       /* the engine's per-part work (DRAWBAR: bars, rotor) */
         e->block(t);
+    if (silent) {                                       /* only what runs on between notes (the LFOs, the bend's glide,
+                                                         * the engine's block and post work: their state and randoms as
+                                                         * if rendered); the matrix's cells are for voices only */
+        if (e->post)
+            e->post(t, out, n);
+        return 0;
+    }
     vgen = !vf_native(t, e) && !is_drum(t) && e != &ENG_GONE;   /* (wave 5) the voice filter, vfilt.c's */
     ti = (uint32_t)(t - trk);
     mxn = 0;

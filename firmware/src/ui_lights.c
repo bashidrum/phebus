@@ -159,7 +159,7 @@ static int combo_live(uint32_t h, uint32_t c)
                                                          * STUTTER lane - clears the lane's pads (28 Nov 2026), never a voice
                                                          * (EDIT + OCT- does, named), + dark: its length is its own KNOB 4 */
         if (c == B_PLAY)
-            return 1;
+            return (fm1_in.buttons >> panel.btn[B_SEQ]) & 1u;   /* (review of 1.0.15: the fill only with SEQ held) */
         if (c == B_OCTDN)
             return pd ? fill_lat != 0u : 1;
         if (c == B_OCTUP)
@@ -179,6 +179,8 @@ static int combo_live(uint32_t h, uint32_t c)
                                                          * voices on F#3 .. C#4 (whichever is selected); OCT+ held with a key:
                                                          * solo; OCT- every mute and solo off (when there is one); SEL its
                                                          * second page (the pans) */
+        if (c == B_OCTUP)
+            return glo_mkey_held();                     /* (review of 1.0.15: a key held first, OCT+ makes it a solo) */
         if (c == B_SCL)
             return 1;                                   /* (OCT+ alone does nothing: dark, as PERFORM's with no pad held; it
                                                          * is held with a key, and the screen's legend says [+] SOLO) */

@@ -7,6 +7,7 @@
  * turns it. MIDI LEARN's CLEAR moved beside LEARN (GLO > MIDI 3). TOOLS: CALIB (the hardware calibration) and ABOUT, opened
  * by a turn right; ABOUT is a screen over the page (ui.menu = 2), OCT- back to TOOLS. The settings are kept with the
  * settings (settings_later: saved once quiet, as GLO > SYSTEM's) */
+static uint8_t about_pg;                               /* ABOUT's page, 0 or 1 (draw_about) */
 static const char *const DISCO_NAME[DISCO_N] = {"QUIET", "NORMAL", "SHOW"};   /* (wave 11) how much the lights move */
 static const char *const LIGHTS_NAME[LIGHTS_N] = {"OFF", "LOW", "MID", "HIGH"};   /* every button lit, the labels readable */
 static const char *const KEYS_NAME[KEYS_N] = {"OFF", "C", "WHITE", "ALL"};   /* keys lit too, at the LIGHTS level (C: the C
@@ -97,7 +98,7 @@ static void dev_edit(uint32_t id, int32_t s)
         return;
     case V_ABOUT:
         if (s > 0) {
-            ui.menu = 2;
+            ui.menu = 2, about_pg = 0;
             ui.force = 1;
         }
         return;
@@ -123,22 +124,23 @@ static void dev_edit(uint32_t id, int32_t s)
 }
 
 /* ABOUT (GLO > DEVICE > TOOLS, a turn right): who made it, every upstream credit kept (a licence requirement), the build
- * date. In the GLO frame: the header GLO ABOUT; lines 15 px apart (the dim credits 14), clear of the bottom edge (review V5) */
+ * date. In the GLO frame: the header GLO ABOUT. (Review of 1.0.15, Ben 4 Dec 2026: rows 18 px apart) two pages, KNOB 2 turned
+ * right again for the second, left for the first (ui_input.c) */
 static void flash_chip(char *b);                       /* (felucca.c: the flash chip's name, 12 bytes) */
 static void draw_about(void)
 {
-    static const struct { uint8_t y; uint8_t c; const char *s; } L[] = {
-        {0, 1, "KARMA: ARIEL MUCHNIK"}, {15, 0, "FELUCCA: LEO KUROSHITA"}, {30, 0, "H\xDCGELTON INSTRUMENTS"},
-        {45, 1, "@KUROGEDELIC"}, {60, 0, "GPL-3.0, NO WARRANTY"}, {75, 1, "GITHUB: PHEBUS"},
-        {94, 2, "BASED ON SLOOP (ISOD89)"}, {108, 2, "303: X0X  JUNO: FM-106"}, {122, 2, "CODE: EMILIE GILLET"},
-        {136, 2, "DRUMS: LXR-02, ERICA SYNTHS"}, {150, 2, "FONT: TERMINUS (OFL)"},
+    static const struct { uint8_t pg, y; uint8_t c; const char *s; } L[] = {
+        {0, 0, 1, "KARMA: ARIEL MUCHNIK"}, {0, 18, 0, "FELUCCA: LEO KUROSHITA"}, {0, 36, 0, "H\xDCGELTON INSTRUMENTS"},
+        {0, 54, 1, "@KUROGEDELIC"}, {0, 72, 0, "GPL-3.0, NO WARRANTY"}, {0, 90, 1, "GITHUB: PHEBUS"},
+        {0, 112, 2, "BASED ON SLOOP (ISOD89)"}, {0, 130, 2, "303: X0X  JUNO: FM-106"},
+        {1, 0, 2, "CODE: EMILIE GILLET"}, {1, 18, 2, "DRUMS: LXR-02, ERICA SYNTHS"}, {1, 36, 2, "FONT: TERMINUS (OFL)"},
     };
     uint32_t i, pass;
-    if (!ui.force && ui.menu_sig == 2u)
+    if (!ui.force && ui.menu_sig == 2u + about_pg * 16u)
         return;
-    ui.menu_sig = 2u;
+    ui.menu_sig = 2u + about_pg * 16u;
     lcd_fill(0, 0, 240, 240, C_BLACK);
-    op_header("GLO", TE_G4, "ABOUT", &ui.head_sig);
+    op_header("GLO", TE_G4, about_pg ? "ABOUT 2/2" : "ABOUT 1/2", &ui.head_sig);
     for (pass = 0; pass < 2u; pass++) {                /* the canvas holds 124 rows: two bands, 22 .. 237 */
         cv_begin(240, pass ? 92u : 124u, C_BLACK);
         cv_oy = pass ? -124 : 0;
@@ -160,9 +162,15 @@ static void draw_about(void)
             cv_text(236 - text_w(&FONT_S, s), 32, &FONT_S, s, C_GRAY);
         }
         for (i = 0; i < sizeof L / sizeof L[0]; i++)
-            cv_text(4, 50 + L[i].y, &FONT_S, L[i].s, L[i].c == 1u ? C_AMB : L[i].c ? C_DIM : C_HI);
-        cv_text(236 - text_w(&FONT_S, "HUGELTON.COM"), 50 + 45, &FONT_S, "HUGELTON.COM", C_AMB);
-        cv_text(236 - text_w(&FONT_S, __DATE__), 50 + 75, &FONT_S, __DATE__, C_GRAY);   /* build date (by GITHUB's line) */
+            if (L[i].pg == about_pg)
+                cv_text(4, 54 + L[i].y, &FONT_S, L[i].s, L[i].c == 1u ? C_AMB : L[i].c ? C_GRAY : C_HI);
+        if (!about_pg) {
+            cv_text(236 - text_w(&FONT_S, "HUGELTON.COM"), 54 + 54, &FONT_S, "HUGELTON.COM", C_AMB);
+            cv_text(236 - text_w(&FONT_S, "KNOB 2: MORE"), 54 + 148, &FONT_S, "KNOB 2: MORE", C_GRAY);
+        } else {
+            cv_text(4, 54 + 58, &FONT_S, "BUILT", C_GRAY);
+            cv_text(236 - text_w(&FONT_S, __DATE__), 54 + 58, &FONT_S, __DATE__, C_GRAY);   /* build date */
+        }
         cv_oy = 0;
         cv_blit(0, 22 + pass * 124u);
     }
@@ -278,19 +286,31 @@ static void draw_load(void)
     for (pass = 0; pass < 2u; pass++) {                /* the canvas holds 124 rows: two bands, 22 .. 239 */
         cv_begin(240, pass ? 94u : 124u, C_BLACK);
         cv_oy = pass ? -124 : 0;
-        cv_text(4, 2, &FONT_S, "LAST 3 SECONDS", C_GRAY);
-        ld_core(16, "CPU0", 1, gld.wsum0, gld.wmax0, wn);
+        cv_text(4, 0, &FONT_S, "LAST 3 SECONDS", C_GRAY);
+        ld_core(18, "CPU0", 1, gld.wsum0, gld.wmax0, wn);
         ld_split(46, wn);
-        ld_core(60, "CPU1", c1, gld.wsum1, gld.wmax1, wn);
-        cv_text(4, 92, &FONT_S, "SINCE POWER-ON", C_GRAY);
-        ld_count(107, "OVERLOADS", gld.light + gld.hard, gld.hard, 1);
-        ld_saver(120);
-        ld_count(133, "DROPOUTS", gld.late, 0, 0);
-        ld_count(146, "EFFECTS THINNED", px_thin_n, 0, 0);
-        ld_count(159, "DRUM SOUNDS CUT", gld.drum, 0, 0);
-        ld_count(172, "TAILS FADED", gld.tail, 0, 0);
-        ld_count(185, "NOTES FADED", gld.note, 0, 0);
-        ld_count(198, "MODAL MODES CUT", gld.modal, 0, 0);
+        ld_core(64, "CPU1", c1, gld.wsum1, gld.wmax1, wn);
+        {   /* (review of 1.0.15, Ben 4 Dec 2026: rows 18 px apart, the counts that read 0 hidden, so it fits on one page) */
+            static const char *const NM[7] = {"DROPOUTS", "EFFECTS THINNED", "DRUM SOUNDS CUT", "TAILS FADED", "NOTES FADED",
+                                              "MODAL MODES CUT", 0};
+            uint32_t cnt[6], i, rows = 0, ov = gld.light + gld.hard;
+            int32_t y = 92;
+            cnt[0] = gld.late, cnt[1] = px_thin_n, cnt[2] = gld.drum, cnt[3] = gld.tail, cnt[4] = gld.note, cnt[5] = gld.modal;
+            rows = (ov != 0u) + (gld.sv_n != 0u);
+            for (i = 0; i < 6u; i++)
+                rows += cnt[i] != 0u;
+            if (rows < 7u) {                            /* (seven rows fit under the bars; the heading gives way to the seventh) */
+                cv_text(4, y, &FONT_S, rows ? "SINCE POWER-ON" : "SINCE POWER-ON: NONE", C_GRAY);
+                y += 18;
+            }
+            if (ov)
+                ld_count(y, "OVERLOADS", ov, gld.hard, 1), y += 18;
+            if (gld.sv_n)
+                ld_saver(y), y += 18;
+            for (i = 0; i < 6u; i++)
+                if (cnt[i] && y <= 200)
+                    ld_count(y, NM[i], cnt[i], 0, 0), y += 18;
+        }
         cv_oy = 0;
         cv_blit(0, 22 + pass * 124u);
     }

@@ -284,11 +284,21 @@ static void fm1_main(void)
 #if FELUCCA_ARRANGER
         sections_flush();                               /* live sections and the settings, when quiet */
 #endif
-        while (fm1_ms - m < 15u) {                               /* ~60 UI frames/s at most */
-            ui_input();
+        {   /* (4 Dec 2026) between frames the keys and the editor once a millisecond tick, not flat out: the timer
+             * interrupt debounces and latches every edge (hal/fm1_input.h), so nothing is missed, and a hold's time
+             * (HOLD_MS) is read from the same clock as before, at most one tick later. Fewer passes keep the audio's
+             * code and data in the cache. (No wait-for-interrupt: the HAL has no idle instruction to rely on) */
+            uint32_t polled = fm1_ms;
+            while (fm1_ms - m < 15u) {                           /* ~60 UI frames/s at most */
+                uint32_t now = fm1_ms;
+                if (now == polled)
+                    continue;
+                polled = now;
+                ui_input();
 #if FELUCCA_OTA
-            ed_service();                       /* editor replies without waiting for the next frame */
+                ed_service();                   /* editor replies without waiting for the next frame */
 #endif
+            }
         }
     }
 }

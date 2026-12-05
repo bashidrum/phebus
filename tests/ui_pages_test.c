@@ -1322,8 +1322,9 @@ int main(int argc, char **argv)
     { uint8_t was = song.playing; tap(B_PLAY); frames(2);
       check(ly_lock == LY_FX && song.playing != was, "locked: PLAY plays and keeps the lock"); tap(B_PLAY); frames(2); }
     tap(B_ENV); frames(2);
-    check(ly_lock == LY_PLAY && ui.layer == LY_PLAY && cur_page()->scope == SC_TRK,
-          "locked, ENV pressed: unlocked, and only that (no ENV page)");
+    check(ly_lock == LY_PLAY && ui.layer == LY_PLAY && PAGES[ui.page].fam == FAM_ENV,
+          "locked, ENV pressed: unlocked, and ENV does its job (its page; review of 1.0.15, Ben's pick)");
+    go_home(); frame();
     press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
     tap(B_HOME); frames(2);
     check(ly_lock == LY_PLAY && ui.layer == LY_PLAY && cur_page()->scope == SC_TRK, "locked, HOME tapped: unlocked");
@@ -1357,6 +1358,7 @@ int main(int argc, char **argv)
             song.sel = v; go_home(); frame();
             press(B_ARP); frames(F_SHOW);
             ok &= ui.layer == LY_ARP;                                   /* (the hold screen shows while held) */
+            ok &= !strcmp(layer_sub_shown, v ? "let go: follow" : "let go: prog");   /* (review of 1.0.15: what letting go does) */
             release(B_ARP); frames(3);
             ok &= ly_lock == LY_PLAY && ui.layer == LY_PLAY && cur_cat() == CT_KEY && !strcmp(cur_page()->title, v ? "FOLLOW" : "PROG");
             ok &= nav_cat(&k, &n) == CT_KEY && k == (v ? 3u : 2u) && n == (v ? 4u : 3u);
@@ -1368,6 +1370,14 @@ int main(int argc, char **argv)
             ok &= cur_cat() == CT_ARP;                                  /* (a tap: the arpeggiator, unchanged) */
         }
         check(ok, "ARP held 0.4 s untouched on voices 1, 2, 3, let go: KEY's last page (PROG 3/3 on voice 1, FOLLOW 4/4 on 2 and 3); + OCT-: no move; tapped: ARP");
+        song.sel = TRK_DRUM; go_home(); frame();
+        {   /* (review of 1.0.15, Ben 4 Dec 2026) the drums' ARP held: nothing (no empty layer, nothing kept open) */
+            uint32_t p0 = ui.page;
+            press(B_ARP); frames(F_SHOW);
+            ok = ui.layer == LY_PLAY;
+            release(B_ARP); frames(3);
+            check(ok && ly_lock == LY_PLAY && ui.layer == LY_PLAY && ui.page == p0, "drums: ARP held 0.4 s: nothing, no layer, nothing kept");
+        }
         song.sel = 0; go_home(); frame();
         press(B_ARP); frames(F_SHOW); fm1_in.notes = 1u << 4; frame(); fm1_in.notes = 0; frame(); release(B_ARP); frames(3);
         check(ly_lock == LY_PLAY && cur_cat() == CT_HOME, "ARP held 0.4 s + a key: momentary, no move");
@@ -1376,7 +1386,48 @@ int main(int argc, char **argv)
     press(B_SEQ); frames(F_SHOW); release(B_SEQ); frames(3);
     press(B_FX); frames(F_SHOW);
     check(ly_lock == LY_PLAY && ui.layer == LY_FX, "locked SEQ, FX held: unlocked, the FX layer");
-    release(B_FX); frames(2); check(ui.layer == LY_PLAY, "and FX let go: back to playing");
+    release(B_FX); frames(2); check(ly_lock == LY_FX && ui.layer == LY_FX, "and FX let go untouched: FX's own hold, kept (review of 1.0.15: the closing press does its job)");
+    tap(B_FX); frames(2); check(ly_lock == LY_PLAY && ui.layer == LY_PLAY, "FX tapped: back to playing");
+    {   /* (review of 1.0.15, Ben 4 Dec 2026, "Everywhere") PRESETS on a synth voice's sound page: its sound, undone by SAVE + OCT- */
+        uint32_t e0, p0;
+        song.sel = 0; go_home(); frame();
+        nav_go(CT_FILT, 0); frames(2);
+        e0 = trk[0].eng_req, p0 = trk[0].preset;
+        encs[panel.enc[EN_PRESET]] = 1; frames(2);
+        check(trk[0].eng_req != e0 || trk[0].preset != p0, "FILT page: PRESETS turned: voice 1's next sound (review of 1.0.15)");
+        frames(100);
+        press(B_SAVE); frames(F_SHOW);
+        edges_btn |= BT(B_OCTDN); fm1_in.buttons |= BT(B_OCTDN); frame(); fm1_in.buttons &= ~BT(B_OCTDN); frame();
+        release(B_SAVE); frames(2);
+        check(trk[0].eng_req == e0 && trk[0].preset == p0, "... SAVE + OCT-: the sound before");
+        go_home(); frames(100);
+    }
+    {   /* (review of 1.0.15, Ben 4 Dec 2026, "Fix all three") the kept mixer: SEL its pans, as with GLO held; kept SEQ: PLAY
+         * starts and stops (the fill only with SEQ held); a kept layer closed by another button: that button does its job */
+        uint8_t was;
+        go_home(); frame();
+        press(B_GLO); frames(F_SHOW); release(B_GLO); frames(3);
+        tap(B_SCL); frames(2);
+        check(ly_lock == LY_GLO && mix_pan, "kept mixer: SEL shows the pans and keeps it open");
+        tap(B_SCL); frames(2);
+        check(ly_lock == LY_GLO && !mix_pan, "kept mixer: SEL again, the levels");
+        tap(B_GLO); frames(2);
+        press(B_SEQ); frames(F_SHOW); release(B_SEQ); frames(3);
+        was = song.playing;
+        tap(B_PLAY); frames(3);
+        check(ly_lock == LY_SEQ && song.playing != was && !fill_held && !fill_lat, "kept SEQ: PLAY starts / stops, no fill");
+        tap(B_PLAY); frames(3);
+        if (song.playing) { tap(B_PLAY); frames(3); }
+        tap(B_SEQ); frames(2);
+        press(B_SEQ); frames(3); press(B_PLAY); frames(2);
+        check(fill_held, "SEQ held + PLAY: the fill, as before");
+        release(B_PLAY); release(B_SEQ); frames(3);
+        go_home(); frame();
+        press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
+        tap(B_SCL); frames(2);
+        check(ly_lock == LY_PLAY && cur_cat() == CT_HOME && ui.page != 0xFF, "kept FX, SEL: closes it and turns the page");
+    }
+    go_home(); frame();
     press(B_FX); frames(F_SHOW); release(B_FX); frames(3);
     press(B_HOME); frames(50); release(B_HOME); frames(2);
     check(!ui.menu && ly_lock == LY_PLAY, "locked, HOME held (wave 10: held, nothing): unlocked, no menu");
@@ -1418,13 +1469,16 @@ int main(int argc, char **argv)
           !dt_has(1, 2), "GRID + white keys 1, 5, 9: snare steps");
     tap(B_SEQ); frames(2);                            /* (PHEBUS wave 3) SEQ on the drum screen: its TRIG page */
     check(on_drum_page() && drum_pg == 0u, "drum screen: SEQ opens TRIG (the trig's own values on the knobs)");
-    fm1_in.notes = 1u << 7; frame();                  /* step 5 held + KNOB 1 / 2: VEL, RETRIG (PHEBUS wave 2: the trig's) */
-    encs[panel.enc[EN_K1]] = 27; frame();
+    fm1_in.notes = 1u << 7; frame();                  /* step 5 held + KNOB 3 VEL, then TRIG 2/2's KNOB 2 RETRIG (PHEBUS wave 2: the
+                                                       * trig's; review of 1.0.15: the synth TRIG's places) */
+    encs[panel.enc[EN_K3]] = 27; frame();
+    dpg_go(0, 1); frame();
     for (i = 0; i < 13u; i++) { encs[panel.enc[EN_K2]] = 1; frame(); }   /* (OFF 1/1 1/2 .. : the 13th, 1/32) */
+    dpg_go(0, 0); frame();
     fm1_in.notes = 0; frame();
     check(dt_vel(4, 2) == 127u && dtest_lvl(4, 2) == LV_HARD && dt_x(4, 2) >= 0 && dpat.x[dt_x(4, 2)].rrate == 13u &&
           dtest_rat(4, 2) == 1u && dt_vel(8, 2) == DT_VEL_DEF && dt_x(8, 2) < 0,
-          "GRID: step 5 held + KNOB 1 / 2: velocity 127, retrig 1/32 (two hits in the step); step 9 untouched");
+          "GRID: step 5 held + KNOB 3 (1/2) / KNOB 2 (2/2): velocity 127, retrig 1/32 (two hits in the step); step 9 untouched");
     key(0); check(!dt_has(0, 2), "step 1 again: off");
     tap(B_SCL); frames(2); check(drum_pg == 0u && dpg_half() == 1u, "drum screen: SEL (PAGE): TRIG 2/2");
     tap(B_SEQ); frames(2); check(drum_pg == 0u && dpg_half() == 2u && cur_cat() == CT_PATT, "drum screen: SEQ again: PATTERN");
@@ -1480,6 +1534,15 @@ int main(int argc, char **argv)
     key(PUNCH_BLACK[0]); check(trk[0].p[P_MUTE] == 1, "GLO + F#3 (wave 13: the voices on the black keys): voice 1 muted");
     press(B_OCTUP); key(PUNCH_BLACK[1]); release(B_OCTUP);
     check(song.solo == 2u && !trk[1].p[P_MUTE], "GLO + OCT+ held + G#3: voice 2 soloed (plus = only this)");
+    {   /* (review of 1.0.15, Ben 4 Dec 2026: "Either order") the key held first, then OCT+: the same solo, no mute left */
+        uint8_t s0 = song.solo;
+        fm1_in.notes |= 1u << PUNCH_BLACK[2]; frame();
+        check(trk[2].p[P_MUTE] == 1, "GLO + A#3 held: voice 3 muted (as a tap)");
+        press(B_OCTUP); frame(); release(B_OCTUP);
+        fm1_in.notes &= ~(1u << PUNCH_BLACK[2]); frame();
+        check(!trk[2].p[P_MUTE] && song.solo == (uint8_t)(s0 | 4u), "GLO + A#3 held, then OCT+: voice 3 soloed, its mute undone");
+        song.solo = s0;
+    }
     ppm("layer-mix");
     {   /* review 15 (Ben, 21 Nov: "A: heads, underline", "A: badges"): the track strip under the knobs: a yellow M badge
          * on the muted track, an ice-blue S on the soloed one, the selected track underlined in its colour; the mixer's
@@ -1574,7 +1637,11 @@ int main(int argc, char **argv)
     release(B_REC); tap(B_REC); frames(2);
     check(!rec_wait, "REC again: cancelled");
     press(B_EDIT); frames(F_SHOW);                        /* (28 Nov 2026) the voice cleared: EDIT + OCT-, at once */
+    ui.force = 1; frame();
+    check(pm_lm && !strcmp(pm_lm, "CLEAR"), "EDIT held: the legend's minus says CLEAR (review of 1.0.15: the next press)");
     edges_btn |= BT(B_OCTDN); fm1_in.buttons |= BT(B_OCTDN); frame(); fm1_in.buttons &= ~BT(B_OCTDN); frame();
+    frames(90); ui.force = 1; frame();                    /* (the big CLEARED overlay goes first) */
+    check(pm_lm && !strcmp(pm_lm, "RESET"), "EDIT + OCT- once: the legend says RESET (what the next press does)");
     release(B_EDIT);
     check(!trk[0].step[3].n && !ui.ask, "EDIT + OCT-: track 1 cleared at once, no question");
     press(B_SAVE); frames(30);
@@ -1716,8 +1783,8 @@ int main(int argc, char **argv)
             encs[panel.enc[EN_K1]] = 200; frame();
             check(drum_spice == 100u, "drum screen: SPICE up to 100 %, no further");
             drum_spice = 45; ui.force = 1; frame(); ppm("drum-spice");
-            dpg_go(0, 0); encs[panel.enc[EN_K1]] = 1; frame();
-            check(drum_spice == 45u && drum_newvel > nv, "drum screen: TRIG 1/2, KNOB 1: the new trigs' velocity, as before");
+            dpg_go(0, 0); encs[panel.enc[EN_K3]] = 1; frame();
+            check(drum_spice == 45u && drum_newvel > nv, "drum screen: TRIG 1/2, KNOB 3: the new trigs' velocity (review of 1.0.15: VEL where the synth's is)");
             drum_newvel = nv; drum_spice = 0; dpg_go(4, 0); frame();
         }
         {   /* (review 26 Nov, U3, Ben's picker "Each page its own picture") the drum sound pages: SRC and AMP the level over
@@ -1806,7 +1873,7 @@ int main(int argc, char **argv)
         check(dt_lk(4, 2, DSP_S0 + DS_DECAY) >= 0 && (int32_t)dpat.lk[dt_lk(4, 2, DSP_S0 + DS_DECAY)].val == dec + 3 && !kit_changed(),
               "drum lock: trig 5 held + KNOB 2 (DECAY) on the 606: locked on that trig (+3), the kit as it was");
         ui.force = 1; frame(); ppm("drum-held-lock");
-        check(px_count(80, SG_KNOB_Y + 21, 40, 34, TE_DRUM) > 300u, "drum lock: the locked value drawn inverted (a filled box)");
+        check(px_count(60, SG_KNOB_Y + 26, 40, 28, TE_DRUM) > 300u, "drum lock: the locked value drawn inverted (a filled box)");   /* (1.0.15 review: the bar, the value from the column's left) */
         check(px_count(4, 76, 120, 16, TE_DRUM) > 60u, "drum lock: the held step's locks named under STEP 5 HELD (LOCK DECAY)");
         {   /* (wave 12, Ben 23 Nov 13:35: "I don't need to see the sequence on screen, it's shown on my keys") no step row */
             uint32_t j2, rowpx = 0;
@@ -1948,7 +2015,7 @@ int main(int argc, char **argv)
                   "GRID: step held + ENV + KNOB 1: an ATK lock on step 5, the track's ATK unchanged");
         }
         ui.force = 1; frame();
-        check(px_count(2 + 60 * 0 + DIAL_VX - 3, SG_KNOB_Y + 21, 30, 34, TE_COL[0]) > 300u,
+        check(px_count(0, SG_KNOB_Y + 26, 40, 28, TE_COL[0]) > 300u,
               "GRID: the locked value drawn inverted (a box in the voice's colour)");
         tap(B_FX); frame();
         check(syn_tab == 4u && PAGES[syn_page()].fam == FAM_FX && cur_cat() == CT_INS && sg_held && ui.layer == LY_PLAY,
@@ -2091,24 +2158,27 @@ int main(int argc, char **argv)
         dtest_clear(1);
         fm1_in.notes |= 1u << key_of_white(1); frame();
         check(dt_has(1, 0) && sg_held == 2u, "DRUM GRID: an empty step pressed: set at once (as before)");
+        ui.force = 1; frame(); ppm("grid-drum-held");
+        tap(B_SCL); frame();
+        check(drum_pg == 0u && dpg_half() == 1u, "DRUM GRID: SEL with a step held: TRIG 2/2");
         for (i = 0; i < 13u; i++) { encs[panel.enc[EN_K2]] = 1; frame(); }
         encs[panel.enc[EN_K3]] = 5; frame();
         check(dtest_rat(1, 0) == 1u && dt_x(1, 0) >= 0 && dpat.x[dt_x(1, 0)].micro == 5 && !TDRUM->micro[1],
-              "DRUM GRID, TRIG: step held + KNOB 2 RETRIG 1/32 (x2), KNOB 3 NUDGE 5: the trig's own (not the step's)");
-        ui.force = 1; frame(); ppm("grid-drum-held");
+              "DRUM GRID, TRIG 2/2: step held + KNOB 2 RETRIG 1/32 (x2), KNOB 3 NUDGE 5 (the synth TRIG's places): the trig's own");
         {   /* (PHEBUS wave 2, restyled in wave 3) TRIG 2/2: the trig's CHANCE (the Rytm's steps), its retrig's LENGTH and
              * CURVE, and its NOTE (a pitch lock); the drum voice's own pages still lock per step (FX, a trig held) */
             const dtx_t *x = &dpat.x[dt_x(1, 0)];
-            tap(B_SCL); frame();
-            check(drum_pg == 0u && dpg_half() == 1u, "DRUM GRID: SEL with a step held: TRIG 2/2");
-            encs[panel.enc[EN_K1]] = -1; frame();
-            encs[panel.enc[EN_K2]] = 1; frame();
-            encs[panel.enc[EN_K3]] = -1; frame();
-            encs[panel.enc[EN_K4]] = 2; frame();
+            encs[panel.enc[EN_K1]] = 1; frame();       /* (2/2: LENGTH RETRIG NUDGE CURVE; 1/2: NOTE CHANCE VEL COND) */
+            encs[panel.enc[EN_K4]] = -1; frame();
+            ui.force = 1; frame(); ppm("grid-drum-held-2");
+            dpg_go(0, 0); frame();
+            encs[panel.enc[EN_K2]] = -1; frame();
+            encs[panel.enc[EN_K1]] = 2; frame();
+            dpg_go(0, 1); frame();
             check(x->prob == 41 && x->rlen == 24 && x->rfade < 0 && x->rrate == 13 && x->micro == 5 &&
                   dt_lk(1, 0, DSP_NOTE) >= 0 && (int8_t)dpat.lk[dt_lk(1, 0, DSP_NOTE)].val == 2,
                   "DRUM GRID, TRIG 2/2: CHANCE 50 -> 41 %, the retrig's LENGTH 1 -> 1.5 steps, CURVE down, NOTE +2");
-            ui.force = 1; frame(); ppm("grid-drum-held-2");
+            ui.force = 1; frame();
             tap(B_SCL); frame();
             tap(B_FX); frames(2);                       /* (wave 9) FX, a step held: the drum voice's FX (INS), the GRID stays */
             check(drum_pg == DPG_FX && cur_cat() == CT_DINS && sg_held,
@@ -3602,7 +3672,7 @@ int main(int argc, char **argv)
         lane_set_ui(12, 0), lane_set_ui(13, 0);
         stl_sel_put(PF_S4);                                /* (the old lit 1/4 steps the pad picked: the 1/8 span another's) */
         ui.force = 1; frame(); ppm("stut-fx");
-        check(px_count(4 + 4 * 29, 22 + 85, 2 * 29 - 2, 11, TE_G1) > 300u && px_count(4, 22 + 85, 4 * 29 - 2, 11, TE_G1) == 0u,
+        check(px_count(4 + 4 * 29, 22 + 80, 2 * 29 - 2, 11, TE_G1) > 300u && px_count(4, 22 + 80, 4 * 29 - 2, 11, TE_G1) == 0u,   /* (1.0.15 review: rows 18 apart) */
               "V7: STUTTER lane: a recorded pad drawn under its steps' columns, the same rows of 8 (1/8 on 5-6: row 1, columns 5-6)");
         check(pev_count() == 4u && px_count(120, OP_KNOB_Y + 26, 54, 26, TE_G4) > 20u,
               "STUTTER lane: KNOB 3 says how many are recorded (FX 4)");
@@ -4844,12 +4914,12 @@ int main(int argc, char **argv)
                     live_sec = 0; live_req = 1; ui.force = 1; frame();
                     ppm(v2 ? "u4-drum-ad" : "u4-synth-ad");
                     ok4 &= px_count(1, ty, 58, 3, C_WHITE) > 150u;                    /* A: PLAYING, a white bar */
-                    ok4 &= px_count(61, ty, 58, 1, C_WHITE) > 50u && px_count(61, ty + 33u, 58, 1, C_WHITE) > 50u;   /* B: QUEUED */
+                    ok4 &= px_count(61, ty, 58, 1, C_WHITE) > 50u && px_count(61, ty + 35u, 58, 1, C_WHITE) > 50u;   /* B: QUEUED (1.0.15 review: 36 tall) */
                     ok4 &= px_count(121, ty + 4u, 58, 28, TE_G1) > 900u && px_count(181, ty + 4u, 58, 28, TE_G1) > 900u;   /* C D EMPTY */
                     ok4 &= px_count(1, ty + 4u, 58, 28, TE_G2) > 900u;                /* A: STORED's grey */
                     for (o = 0; o < NTRK; o++) ok4 &= px_count(0, ty, 240, 34, TE_COL[o]) == 0u;
                     live_req = -1; ui.force = 1; frame();
-                    ok4 &= px_count(61, ty + 4u, 58, 28, TE_G2) > 900u && px_count(61, ty + 33u, 58, 1, C_WHITE) == 0u;   /* B: STORED */
+                    ok4 &= px_count(61, ty + 4u, 58, 28, TE_G2) > 900u && px_count(61, ty + 35u, 58, 1, C_WHITE) == 0u;   /* B: STORED */
                     if (!v2) ok4 &= px_count(0, SG_BODY_Y, 240, 109, TE_COL[0]) == 0u && px_count(0, SG_BODY_Y, 240, 109, TE_DIM[0]) == 0u;   /* (no steps) */
                 }
                 track_select(0); frames(2);
@@ -5761,7 +5831,7 @@ int main(int argc, char **argv)
             {"FILT: OCT+", su_filt, B_OCTUP}, {"FILT: a key (C4) held", su_filt, 14u + 7u},
             {"HOME: LFO (pair)", su_home, B_LFO}, {"HOME: ENV (pair)", su_home, B_ENV}, {"HOME: SEQ", su_home, B_SEQ},
             {"HOME, drums: SEQ", su_home_drum, B_SEQ}, {"HOME, drums: GLO", su_home_drum, B_GLO},
-            {"HOME, drums: ARP", su_home_drum, B_ARP}, {"HOME, drums: OCT-", su_home_drum, B_OCTDN},
+            {"HOME, drums: OCT-", su_home_drum, B_OCTDN},   /* (review of 1.0.15: the drums' ARP held is no hold) */
             {"HOME, drums: OCT+", su_home_drum, B_OCTUP}, {"HOME, drums: FX", su_home_drum, B_FX},
             {"HOME, drums: a key held", su_home_drum, 14u + 2u},
             {"PERFORM, a pad latched: FX", su_perf_lat, B_FX},
@@ -5770,7 +5840,7 @@ int main(int argc, char **argv)
             {"STUT (v1): EDIT", su_lane, B_EDIT}, {"STUT (v1): GLO", su_lane, B_GLO}, {"STUT (v1): SAVE", su_lane, B_SAVE},
             {"STUT (v1): ENV", su_lane, B_ENV}, {"STUT (v1): LFO", su_lane, B_LFO}, {"STUT (v1): OCT-", su_lane, B_OCTDN},
             {"STUT (v1): OCT+", su_lane, B_OCTUP}, {"STUT (v1): a lane step held", su_lane_s, 14u + 2u},
-            {"STUT (drums): SEQ", su_lane_drum, B_SEQ}, {"STUT (drums): ARP", su_lane_drum, B_ARP},
+            {"STUT (drums): SEQ", su_lane_drum, B_SEQ},
         };
         uint32_t i, c;
         static uint32_t litset[NELEM(LT)][2];
@@ -5786,7 +5856,7 @@ int main(int argc, char **argv)
                 }
             printf("%s (%u)\n", b, (unsigned)n);
         }
-        check(!lt_bad, "w11, w14: the lights under every hold (38 holds x 40 controls, 13 on FX's STUT): each lit control does something with it, each dark one nothing");
+        check(!lt_bad, "w11, w14: the lights under every hold (36 holds x 40 controls, 13 on FX's STUT; the drums' ARP is no hold): each lit control does something with it, each dark one nothing");
         go_home(); frames(4);
     }
     {   /* ---- wave 12 (Ben, 23 Nov 2026, 11:02 and 11:10): sounds on the drum screen, kits on HOME, SAVE > KITS */

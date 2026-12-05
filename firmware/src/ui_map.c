@@ -153,18 +153,6 @@ static void map_remove(void)
 
 /* ---- drawing */
 /* a bipolar ring: the track dim, from the top an arc to the amount (right +, left -) in c, a tick at the top */
-static void map_ring(int32_t cx, int32_t cy, int32_t r, int32_t amt, uint16_t c, uint16_t dim)
-{
-    int32_t i, end = 384 + amt * 384 / 64, lo = end < 384 ? end : 384, hi = end < 384 ? 384 : end;
-    for (i = 0; i <= 768; i += 8) {
-        uint32_t a = (uint32_t)(384 + i) & 1023u;
-        int32_t co = SINE[(a + 256u) & 1023u], si = SINE[a], k;
-        uint16_t col = amt && i >= lo && i <= hi ? c : dim;
-        for (k = r - 2; k <= r; k++)
-            cv_pset(cx + ((co * k) >> 15), cy + ((si * k) >> 15), col);
-    }
-    cv_rect(cx, cy - r - 2, 1, 3, C_WHITE);              /* (0: the top) */
-}
 /* the four dials while mapping (the pages' columns, ui_drum.c op_dials): an amount set in the voice's colour in an outline
  * box (a lock is inverted; a map is boxed), 0 grey, a knob that cannot be mapped dark grey "--" */
 static void map_dials(const page_t *pg, uint32_t s, uint16_t col, uint32_t *cache)
@@ -192,33 +180,21 @@ static void map_dials(const page_t *pg, uint32_t s, uint16_t col, uint32_t *cach
     cv_begin(240, 58, C_BLACK);
     cv_rect(0, 1, 240, 1, TE_G1);
     if (ui.msg_t) {                                     /* a message: a white bar */
-        cv_rect(0, 14, 240, 32, C_WHITE);
+        cv_rect(0, 14, 240, 32, msg_rec() ? TE_RED : C_WHITE);   /* (review of 1.0.15: red while recording) */
         cv_text((240 - text_w(&FONT_S, ui.msg)) / 2, 22, &FONT_S, ui.msg, C_BLACK);
         cv_blit(0, dials_y);
         return;
     }
     for (k = 0; k < 4u; k++) {
-        int32_t x0 = 2 + 60 * (int32_t)k, vx = x0 + dial_vx(v[k]), vw = dial_w(v[k]);
+        int32_t x0 = 2 + 60 * (int32_t)k;
         uint32_t hot = ui.hot_t && ui.hot_col == k;
-        uint16_t lc = st[k] == 2u ? col : TE_G2, vc = st[k] == 2u ? (amt[k] ? col : TE_G3) : TE_G2;
+        uint16_t lc = st[k] == 2u ? col : TE_G3, vc = TE_G3;
+        if (st[k] == 2u && amt[k])
+            vc = col;
         if (!st[k])
             continue;
-        if (hot && st[k] == 2u) {
-            cv_rect(x0, 4, text_w(&FONT_S, lab[k]) + 2, 16, lc);
-            cv_text(x0 + 1, 4, &FONT_S, lab[k], C_BLACK);
-        } else {
-            cv_text(x0 + 1, 4, &FONT_S, lab[k], lc);
-        }
-        if (st[k] == 2u)
-            map_ring(x0 + 7, 38, 6, amt[k], col, TE_G2);
-        else
-            te_dial(x0 + 7, 38, 6, -1, TE_G1, TE_G1);
-        dial_over += dial_wide(v[k]);
-        if (st[k] == 2u && amt[k])                      /* set: boxed (a lock is inverted) */
-            op_box(vx - 3, 21, vw + 5, 34, col);
-        cv_text_tall_n(vx, 22, v[k], vc, dial_adv(v[k]));
-        if (hot)
-            cv_rect(vx - 1, 56, vw + 1, 2, lc);
+        dial_col(x0, lab[k], lc, hot && st[k] == 2u, st[k] == 2u ? 2u : 0u, amt[k], col, v[k], vc,
+                 st[k] == 2u && amt[k] ? 2u : 0u, 0u);   /* (an amount set: boxed; a lock is inverted) */
     }
     cv_blit(0, dials_y);
 }
